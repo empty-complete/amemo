@@ -5,6 +5,7 @@ from dataclasses import asdict
 
 from psycopg.types.json import Jsonb
 
+from . import spending
 from .dispatch import Refused
 
 DIMENSIONS = ("cost", "tokens", "calls")
@@ -13,11 +14,15 @@ CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
 DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
 PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
 SIGNIN = ("claude-code", "codex")
-# cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
-# separately ("runs", per rolling 24 hours), each run bounded in time by the adapter.
+# cost bounds API keys: cents of a rolling day, 0 — nothing is spent. tokens and calls bound them further only when a
+# number is set; 0 is no limit, the money alone holds. A subscription has no per-token price: its runs are counted
+# separately ("runs", per rolling 24 hours), each run bounded in time by the adapter. Background work gives way to every
+# start: jobs, chat, cards and passes together. A job the person waits for is held back only by the steps of jobs.
 # enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
+# followups — «Вопросы под ответом» of the chat (agents.chat.preferences): off, the model is not asked for them.
 DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
-            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
+            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True,
+            "followups": True}
 
 
 def runs_reserve(policy):
@@ -28,6 +33,36 @@ def runs_reserve(policy):
 def background_runs(policy):
     """Runs of the day a background job may use."""
     return policy["runs"] - runs_reserve(policy)
+
+
+def job_runs(conn, owner):
+    """Runs of Claude Code and Codex in the last 24 hours that were steps of jobs, by the ledger: a step holds its run
+    until it is settled."""
+    return int(conn.execute(
+        """SELECT coalesce(sum(coalesce(b.calls,r.calls)),0) FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
+           JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
+           LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
+           WHERE j.owner=%s AND r.client=ANY(%s)
+             AND (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours')""",
+        (owner, list(SIGNIN))).fetchone()[0])
+
+
+def runs_used(conn, owner):
+    """Every run of Claude Code and Codex in the last 24 hours: the steps of jobs, and the other starts by the
+    journal."""
+    return job_runs(conn, owner) + spending.runs_today(conn)
+
+
+def owner_of(conn, agent):
+    """The owner of the jobs and settings of agent, the person this computer writes as: app.state.catalyst_owner."""
+    base = conn.execute("SELECT value #>> '{}' FROM meta WHERE key='base_id'").fetchone()[0]
+    return f"{base}/{agent}"
+
+
+def background_left(conn, agent):
+    """Runs of the day left for work nobody asked for; agent — the person this computer writes as."""
+    owner = owner_of(conn, agent)
+    return background_runs(settings(conn, owner)) - runs_used(conn, owner)
 
 
 def admit(remaining, reserve, upper_bound, needs_consent):
@@ -49,7 +84,7 @@ def limits(data, *, settings=False):
             raise Refused("invalid_limits")
     if not 1 <= data.get("parallel", 1) <= 4:
         raise Refused("invalid_limits")
-    if "enabled" in data and type(data["enabled"]) is not bool:
+    if any(key in data and type(data[key]) is not bool for key in ("enabled", "followups")):
         raise Refused("invalid_limits")
     return data
 
@@ -96,16 +131,27 @@ def configure(conn, owner, registry, body):
         if result != before:
             # The stop switch refuses only new jobs; the order and the limits are read again whenever the next step
             # picks its connection: a step already running is fenced on the revision and must not end because one
-            # of them moved.
+            # of them moved. The questions under an answer of the chat are nothing to a job.
             def fenced(policy):
                 out = {k: v for k, v in policy.items()
-                       if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel")}
+                       if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel",
+                                    "followups")}
                 out["roles"] = {r: a for r, a in policy["roles"].items() if valid(r, a)}
                 return out
 
             bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
             conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))
             conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
+            # A question no press can move: a greater number helps it, and so does another connection of the step. The
+            # job only looks again; a paid turn still needs its consent.
+            moved = order != before["order"] or roles != before["roles"]
+            wake = ["runs_limit"] if moved or result["runs"] > before["runs"] else []
+            if moved or result["cost"] > before["cost"] or result["chat_reserve"] < before["chat_reserve"] or any(
+                    before[k] and (not result[k] or result[k] > before[k]) for k in ("calls", "tokens")):
+                wake.append("key_budget")
+            if wake:
+                conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_user' "
+                             "AND proposal->>'switch'=ANY(%s)", (owner, wake))
         return result
 
 
@@ -225,12 +271,20 @@ def ordered(definition, policy):
 
 
 def available(conn, owner, job, policy, budget, conn_spec, *, background):
+    return admission(conn, owner, job, policy, budget, conn_spec, background=background)[0]
+
+
+def admission(conn, owner, job, policy, budget, conn_spec, *, background):
+    """State and the first time a charge holding this turn can leave the rolling day. A job ceiling,
+    or a turn too large even for an empty day, has no reset time."""
     # Job ceilings last for the job. The owner's window is rolling 24h, with
     # outstanding/uncertain reservations retained until billing is reconciled.
     row = conn.execute(
         """WITH ledger AS (
              SELECT j.id=%s AS same_job, s.status='running' AS active, r.client=ANY(%s) AS signin,
                     (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours') AS in_window,
+                    CASE WHEN b.attempt_id IS NOT NULL THEN b.recorded_at + interval '24 hours'
+                         WHEN s.status='running' THEN now() + interval '1 minute' END AS opens,
                     coalesce(b.cost,r.cost) AS cost, coalesce(b.tokens,r.tokens) AS tokens,
                     coalesce(b.calls,r.calls) AS calls
              FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
@@ -242,25 +296,42 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
                   coalesce(sum(calls) FILTER (WHERE in_window AND NOT signin),0),
                   coalesce(sum(cost) FILTER (WHERE same_job),0),
                   coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0),
-                  coalesce(sum(calls) FILTER (WHERE in_window AND signin),0)
+                  min(opens) FILTER (WHERE in_window AND cost>0), min(opens) FILTER (WHERE in_window AND tokens>0),
+                  min(opens) FILTER (WHERE in_window AND calls>0 AND NOT signin),
+                  min(opens) FILTER (WHERE in_window AND calls>0 AND signin)
            FROM ledger""", (job, list(SIGNIN), owner, job)).fetchone()
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
-        return "busy"
+        return "busy", None
     signin = conn_spec.client in SIGNIN
-    # a quarter of the day's runs stays for the open chat: a background job (a revision) does not use them up
-    if signin and admit(policy["runs"] - row[8], runs_reserve(policy) if background else 0, conn_spec.calls,
-                        False) != "ready":
-        return "runs_limit"     # amemo's own runs of the day
+    if signin:
+        # A quarter of the day's runs stays for the open chat.
+        used, reserve = (runs_used(conn, owner), runs_reserve(policy)) if background else (job_runs(conn, owner), 0)
+        if admit(policy["runs"], reserve, conn_spec.calls, False) != "ready":
+            return "runs_limit", None
+        if admit(max(policy["runs"] - used, 0), reserve, conn_spec.calls, False) != "ready":
+            retry = row[11]
+            if background:
+                other, = conn.execute(
+                    "SELECT min(started_at)+interval '24 hours' FROM model_run WHERE started_at>now()-interval "
+                    "'24 hours' AND client=ANY(%s) AND ref_kind IS DISTINCT FROM 'job' "
+                    "AND (reason IS NULL OR reason<>ALL(%s))", (list(SIGNIN), list(spending.UNUSED))).fetchone()
+                if other:
+                    retry = min(other, retry or other)
+            return "runs_limit", retry
+    opens = []
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)
         if upper == 0 or (signin and key == "calls"):
             continue    # a turn that uses none of it is not held back by it (a sign-in's calls are its runs)
-        reserve = policy["chat_reserve"] if background and key == "tokens" else 0
-        if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
-            return "waiting_budget"
         if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":
-            return "waiting_budget"
-    return "ready"
+            return "waiting_budget", None
+        if key == "cost" or policy[key]:
+            reserve = policy["chat_reserve"] if background and key == "tokens" else 0
+            if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
+                if admit(policy[key], reserve, upper, False) != "ready" or not row[8+i]:
+                    return "waiting_budget", None
+                opens.append(row[8+i])
+    return ("waiting_budget", min(opens)) if opens else ("ready", None)
 
 
 def record(conn, attempt, event, spec, amounts, observed=None):

@@ -4,7 +4,8 @@ amemo — из PATH: колесо этой ветки, поставленное 
 DSN — первый аргумент. Шаги — как в docs/install-agent.md: amemo init, amemo install claude-code (глобально),
 amemo doctor; хуки запускаются так, как их запускает Claude Code (форма exec: command и args, без оболочки);
 токены общей службы (два token create разом — замок файла); amemo serve: /health и поиск с токеном (журнал запросов);
-копии: amemo backup create и create --snapshot, обе — amemo backup verify (pg_dump и pg_restore 18 из AMEMO_PG_BIN).
+копии: amemo backup create, create --snapshot и автобэкап, все — amemo backup verify (pg_dump и pg_restore 18 из
+AMEMO_PG_BIN); первый запуск другого пользователя из этого автобэкапа — amemo setup --restore.
 Клиенты агентов (claude, codex, opencode) через обёртки .cmd, как их ставит npm: те же командные строки, что у Каталиста,
 доходят до программы без изменений (check_client_shims).
 
@@ -69,7 +70,7 @@ def check_install() -> list[dict]:
         (handler,) = group["hooks"]
         assert handler["args"] == ["hook", event] and Path(handler["command"]).is_file(), handler
         handlers.append(handler)
-    for name in ("amemo-remember", "amemo-answer", "amemo-verify"):
+    for name in ("amemo-remember", "amemo-answer", "amemo-link"):
         assert (PROFILE / ".claude" / "skills" / name / "SKILL.md").is_file(), name
     return handlers
 
@@ -162,6 +163,48 @@ def check_backup() -> None:
         amemo("backup", "verify", source)
 
 
+def check_autobackup() -> None:
+    """Две копии автобэкапа (amemo/autobackup.py) в папке с пробелом и кириллицей; verify из этой папки: такой дамп
+    pg_restore читает из stdin."""
+    import psycopg
+
+    from amemo import autobackup, settings
+
+    chosen = TMP / "Бэкапы amemo"
+    chosen.mkdir()
+    with psycopg.connect(DSN) as conn:
+        base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
+    backup = autobackup.Autobackup(settings.load, base_id)
+    backup.save(folder=str(chosen))
+    for _ in range(2):
+        backup.press()
+        backup.look()
+        backup.run.thread.join(300)
+        view = backup.view()
+        assert (view["state"], view["reason"]) == ("idle", None) and view["last"], view
+    assert len(list(chosen.glob("amemo-*/*.json"))) == 2 and not list(chosen.rglob("*.tmp"))
+    amemo("backup", "verify", str(chosen))
+
+
+def check_restore() -> None:
+    """Кристалл начинается с этих копий на компьютере с другим именем пользователя: база и человек — из копии, новый
+    автобэкап пойдёт в ту же папку, а сама она только читается."""
+    from amemo.settings import PERSON
+
+    chosen, new = TMP / "Бэкапы amemo", TMP / "restored"
+    before = {p: p.stat().st_mtime_ns for p in chosen.rglob("*")}
+    copy = json.loads(max(chosen.glob("amemo-*/*.json")).read_text(encoding="utf-8"))
+    env = os.environ | {"AMEMO_CONFIG": str(new / "amemo.toml"), "LOGNAME": "boris", "USERNAME": "boris"}
+    done = json.loads(amemo("setup", "--pg-bin", os.environ["AMEMO_PG_BIN"], "--data", str(new / "amemo-data"),
+                            "--restore", str(chosen), "--no-auto-update", "--json", env=env))
+    amemo("pg", "stop", env=env)
+    agent = tomllib.loads((new / "amemo.toml").read_text(encoding="utf-8")).get("agent")
+    assert done["base_id"] == copy["base_id"] and agent == copy["agent"] and PERSON.fullmatch(agent), (done, agent)
+    backup = json.loads((new / "amemo-data" / "state" / "autobackup.json").read_text(encoding="utf-8"))
+    assert backup["on"] and Path(backup["folder"]) == chosen, backup
+    assert {p: p.stat().st_mtime_ns for p in chosen.rglob("*")} == before
+
+
 ECHO_PY = """import json, sys
 stdin = sys.stdin.buffer.read().decode("utf-8")
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "OK", "args": sys.argv[1:],
@@ -244,6 +287,8 @@ def main() -> None:
     check_hooks(handlers)
     check_serve(*check_tokens())
     check_backup()
+    check_autobackup()
+    check_restore()
     print("amemo на Windows: всё прошло")
 
 

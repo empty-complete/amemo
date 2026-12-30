@@ -1,11 +1,7 @@
-// «Отправить» in Zotero against the real service and the fake local Zotero on Zotero's own port (literature,
-// lit-37): only by a press, «Файлы» chosen beforehand. With a one-time permission the items are created and the files
-// wait in «Файлы не переданы» with «Ссылками» and «Без файлов»; with a remembered one a file that did not go has
-// «Передать файлы». One press of «Ссылками» or «Без файлов» ends the count, so each run presses one of them. Each run adds its own document, so the second run has a card to create.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { addByPath, chooseRow, filesFolder } from "./documents";
+import { addByPath, chooseRow, filesFolder, readZotero } from "./documents";
 import { fakeZotero } from "./fake-zotero";
 
 const pdf = (text: string) =>
@@ -23,25 +19,12 @@ async function addDocument(page: Page, name: string) {
   await addByPath(page, file);
 }
 
-/** The Zotero section switched on, the whole library read; then the window «Отправить в Zotero». */
-async function sendWindow(page: Page) {
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Zotero", exact: true })
-    .click();
-  const zotero = page.locator(".zotero");
-  const toggle = zotero.getByRole("switch", { name: "Zotero" });
-  if (!(await toggle.isChecked())) await toggle.click();
-  const whole = zotero.getByText("Вся библиотека", { exact: true });
-  await expect(whole).toBeVisible();
-  if (!(await zotero.getByRole("checkbox", { name: "Вся библиотека" }).isChecked())) await whole.click();
-  await zotero.getByRole("button", { name: /^(Прочитать|Обновить)$/ }).click();
-  await expect(zotero.getByRole("status")).toBeVisible({ timeout: 30_000 });
-  await zotero.getByRole("button", { name: "Отправить", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
-  await expect(dialog.getByText(/^Уже есть: \d+$/)).toBeVisible({ timeout: 30_000 });
-  return dialog;
+async function sendWindow(page: Page, name: string) {
+  await page.goto("./documents");
+  await page.locator(".docs-row").filter({ hasText: name }).getByRole("link").first().click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Отправить в Zotero" }).click();
+  return page.getByRole("dialog", { name: "Отправить в Zotero" });
 }
 
 test.describe("a one-time permission", () => {
@@ -50,18 +33,13 @@ test.describe("a one-time permission", () => {
   test("creates the items; the files wait, and «Ссылками» answers them", async ({ page }) => {
     const name = `send-once-${Date.now()}`;
     await addDocument(page, name);
-    await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
-    // its own card only: a one-time key goes after the first write, so the whole library of the tests would need a
-    // window of Zotero for every part, and Zotero gives five a minute
-    await page.goto("./documents");
-    await chooseRow(page, `Report ${name}`);
-    await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
-    const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
-    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await readZotero(page);
+    const dialog = await sendWindow(page, name);
+    await expect(dialog.getByRole("button", { name: "Отправить 1" })).toBeVisible({ timeout: 30_000 });
     // «Файлы» is chosen before anything is written
     await dialog.getByText("Без файлов", { exact: true }).click();
     await dialog.getByText("С файлами", { exact: true }).click();
-    await dialog.getByRole("button", { name: "Создать " }).click();
+    await dialog.getByRole("button", { name: "Отправить 1" }).click();
     const result = dialog.getByRole("status");
     await expect(result.getByText(/^Создано: \d+\.$/)).toBeVisible({ timeout: 30_000 });
     await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible();
@@ -78,15 +56,17 @@ test.describe("a remembered permission", () => {
   fakeZotero(["--window", "always", "--wrong-md5"]);
 
   test("a file that did not go has «Передать файлы», and «Без файлов» lets it be", async ({ page }) => {
-    await addDocument(page, `send-always-${Date.now()}`);
-    const dialog = await sendWindow(page);
+    const name = `send-always-${Date.now()}`;
+    await addDocument(page, name);
+    await readZotero(page);
+    const dialog = await sendWindow(page, name);
     await dialog.getByText("С файлами", { exact: true }).click();
-    await dialog.getByRole("button", { name: "Создать " }).click();
+    await dialog.getByRole("button", { name: "Отправить 1" }).click();
     const result = dialog.getByRole("status");
     await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible({ timeout: 30_000 });
     // the window is closed and opened again: the file still waits there with its «Передать файлы»
     await dialog.getByRole("button", { name: "Закрыть" }).click();
-    await sendWindow(page);
+    await sendWindow(page, name);
     await expect(dialog.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible();
     await dialog.getByRole("button", { name: "Передать файлы" }).click();
     await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible({ timeout: 30_000 });
@@ -99,41 +79,33 @@ test.describe("a remembered permission", () => {
 test.describe("the chosen rows and the card", () => {
   fakeZotero(["--window", "allow"]);
 
-  test("«Отправить в Zotero» in the bar sends only the chosen card; the row then opens it in Zotero", async ({
-    page,
-  }) => {
+  test("the selection sends only the chosen card and no files", async ({ page }) => {
     const name = `send-bar-${Date.now()}`;
     await addDocument(page, name);
-    // the switch on and the library read: the button shows only then
-    await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
+    await readZotero(page);
     await page.goto("./documents");
-    // the row is named by its card, the largest text of page 1 (lit-20)
     await chooseRow(page, `Report ${name}`);
-    await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
-    const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
-    // exactly the chosen card: one to create
-    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
-    await dialog.getByText("Без файлов", { exact: true }).click();
-    await dialog.getByRole("button", { name: "Создать 1" }).click();
-    await expect(dialog.getByRole("status").getByText("Создано: 1.")).toBeVisible({ timeout: 30_000 });
-    await dialog.getByRole("button", { name: "Закрыть" }).click();
-    await expect(dialog).toHaveCount(0);
-    const row = page.locator(".docs-row").filter({ hasText: name });
-    await expect(row.getByRole("link", { name: "В Zotero" })).toHaveAttribute(
-      "href",
-      /^zotero:\/\/select\/library\/items\/[A-Z0-9]{8}$/,
-    );
+    await page.locator(".docs-select").getByRole("button", { name: "Ещё" }).click();
+    await page.getByRole("menuitem", { name: "Отправить в Zotero…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Отправить 1 карточку в Zotero?" });
+    const sending = page.waitForRequest("**/api/v1/zotero/send");
+    await dialog.getByRole("button", { name: "Отправить", exact: true }).click();
+    const body = (await sending).postDataJSON();
+    expect(body.records).toHaveLength(1);
+    expect(body.files).toBe("none");
+    await expect(page.getByText("Отправлено в Zotero")).toBeVisible({ timeout: 30_000 });
   });
 
-  test("«Отправить в Zotero» on the card sends this card", async ({ page }) => {
+  test("«Отправить в Zotero» of a document sends this one", async ({ page }) => {
     const name = `send-card-${Date.now()}`;
     await addDocument(page, name);
-    await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
+    await readZotero(page);
     await page.goto("./documents");
     await page.locator(".docs-row").filter({ hasText: name }).getByRole("link").first().click();
-    await page.locator(".card-page").getByRole("button", { name: "Отправить в Zotero" }).click();
+    await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
-    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole("button", { name: "Отправить 1" })).toBeVisible({ timeout: 30_000 });
     await dialog.getByRole("button", { name: "Отмена" }).click();
     await expect(dialog).toHaveCount(0);
   });

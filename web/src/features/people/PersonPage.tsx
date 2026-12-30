@@ -1,31 +1,26 @@
-// Страница человека (net-4): из «Людей» и по нажатию на имя у записи. «Знакомы» — где писал; «Имя у меня» — своё имя
-// для него, только здесь; «Похожее имя» · «Разные люди»; меню «Один человек с…» и «Убрать»; убранный — «Вернуть».
-// Строки «Id», «раньше», «по словам» стоят, только когда кристалл назвал id (net-6); визитка — с net-12.
+// Страница человека (net-4): из «Людей» и по нажатию на имя у записи. Сверху его Pass Card, та же, что у него дома.
+// «Общие кристаллы» — где писал; «Имя у меня» — своё имя для него, только здесь; «Похожее имя» · «Разные люди»; меню «Один
+// человек с…» и «Скрыть у себя»; убранный — «Вернуть». Строки «Номер», «раньше», «по словам» стоят, только когда кристалл
+// назвал id (net-6); карточки других его id — словами: чужой рисунок рядом сошёл бы за второго человека.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import {
-  Dialog,
-  Heading,
-  Menu,
-  MenuItem,
-  MenuTrigger,
-  Modal,
-  ModalOverlay,
-  Popover,
-} from "react-aria-components";
+import { useEffect, useRef, useState } from "react";
+import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
-import { IconButton } from "../../ui/IconButton";
+import { Field } from "../../ui/Field";
+import { dayText } from "../../ui/format";
+import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
-import { shownId } from "../settings/identity/api";
+import { Window, WindowFoot } from "../../ui/Window";
 import { settingsWindow, teamOf } from "../settings/store";
 import {
   apart,
   closeOnServer,
   crystalsOf,
+  isShown,
   keepDraft,
   nameOf,
   ownCard,
@@ -38,15 +33,18 @@ import {
   separate,
   setLabel,
   shortId,
+  signedCard,
 } from "./api";
 import { Claim } from "./Claim";
 import { CopyId } from "./CopyId";
+import { PassCard } from "./lazy";
 import { personPage, usePersonPage } from "./store";
 import "./i18n/load";
 import "./people.css";
 
-const day = (iso: string | null | undefined, lang: string) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { day: "numeric", month: "long" }) : "";
+const LINES = ["about", "site", "link"] as const;
+
+const day = (iso: string | null | undefined, lang: string) => (iso ? dayText(`${iso}T00:00:00`, lang) : "");
 
 function Label({ page }: { page: Page }) {
   const { t } = useTranslation();
@@ -67,40 +65,36 @@ function Label({ page }: { page: Page }) {
     }
   };
   return (
-    <label className="people__label">
-      <span>{t("people.my_name")}</span>
-      <input
-        className="fld"
-        maxLength={80}
-        value={text ?? page.label ?? ""}
-        aria-invalid={error ? true : undefined}
-        onChange={(e) => {
-          setError("");
-          setText(e.target.value);
-        }}
-        onBlur={() => void save()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void save();
-          }
-          if (e.key === "Escape" && text !== null) {
-            e.preventDefault();
-            e.stopPropagation();
-            setText(null);
-          }
-        }}
-      />
-      {error && (
-        <span className="fielderr" role="alert">
-          {error}
-        </span>
+    <Field label={t("people.my_name")} wrong={error ? { text: error, quiet: true } : null}>
+      {(input) => (
+        <input
+          {...input}
+          className="fld"
+          maxLength={80}
+          value={text ?? page.label ?? ""}
+          onChange={(e) => {
+            setError("");
+            setText(e.target.value);
+          }}
+          onBlur={() => void save()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void save();
+            }
+            if (e.key === "Escape" && text !== null) {
+              e.preventDefault();
+              e.stopPropagation();
+              setText(null);
+            }
+          }}
+        />
       )}
-    </label>
+    </Field>
   );
 }
 
-/** «Один человек с…»: a short list of the other people here to choose from. */
+/** «Объединить с…»: a short list of the other people here to choose from. */
 function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   const { t } = useTranslation();
   const list = useQuery(people.list());
@@ -109,7 +103,7 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
   return (
     <MenuTrigger>
-      <Button size="sm" variant="ghost">
+      <Button className="people__merge" size="sm" variant="outline">
         {t("people.one")}
       </Button>
       <Popover className="palette ctxmenu" placement="bottom start">
@@ -129,7 +123,7 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
-/** «Мой прежний id» (net-13): on a card of nobody here, its id goes into `was` of the own draft; it leaves the
+/** «Мой прежний номер» (net-13): on a card of nobody here, its id goes into `was` of the own draft; it leaves the
  * computer only with «Показать» or «Готово». */
 function OldId({ page }: { page: Page }) {
   const { t } = useTranslation();
@@ -141,11 +135,7 @@ function OldId({ page }: { page: Page }) {
   const take = async () => {
     const d = own.data;
     if (!d) return;
-    await keepDraft({
-      about: d.draft.about ?? d.card?.about ?? "",
-      where: d.draft.where ?? [],
-      was: [...was, id].slice(-3),
-    });
+    await keepDraft({ where: d.draft.where ?? [], was: [...was, id].slice(-3) });
     await qc.invalidateQueries({ queryKey: PEOPLE });
   };
   return (
@@ -247,7 +237,7 @@ function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
-/** «Тот же id: Анна (2)»: the service says it only to an administrator of the crystal. Who has left is known to the
+/** «Тот же номер: Анна (2)»: the service says it only to an administrator of the crystal. Who has left is known to the
  * server alone, so the line stands while both are members; a press opens «Команда», where the extra one is removed. */
 function SameId({ who, twin }: { who: string; twin: NonNullable<Page["same_id"]> }) {
   const { t } = useTranslation();
@@ -280,68 +270,66 @@ function SameId({ who, twin }: { who: string; twin: NonNullable<Page["same_id"]>
   );
 }
 
-/** The title and the cross: they stand while the answer is on its way and when it did not come, too. */
-function Bar({ title }: { title: string }) {
+/** «Видите только вы»: the own card is signed and no crystal has it. */
+function OnlyYou() {
   const { t } = useTranslation();
-  return (
-    <div className="setwin__bar">
-      <Heading slot="title" className="setwin__title">
-        {title}
-      </Heading>
-      <IconButton icon="cross" label={t("window.close")} onPress={() => personPage.close()} />
-    </div>
-  );
+  const own = useQuery(ownCard).data;
+  if (!own || !signedCard(own) || isShown(own)) return null;
+  return <p className="people__muted">{t("people.card.only_you")}</p>;
 }
 
-function Body({ who }: { who: string }) {
+function Body({ p }: { p: Page }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const page = useQuery(people.one(who));
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
   const act = useMutation({ mutationFn: (run: () => Promise<void>) => run(), onSuccess: refresh });
-  const p = page.data;
-  if (!p)
-    return (
-      <>
-        <Bar title={t("people.title")} />
-        {page.isError ? (
-          <RegionState state="error" message={t("people.failed")} retry={() => void page.refetch()} />
-        ) : (
-          <RegionState state="loading" />
-        )}
-      </>
-    );
+  // a page to read: the focus starts on the window, not in the field «Имя у меня»
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = top.current?.closest<HTMLElement>('[role="dialog"]');
+    if (box && !box.contains(document.activeElement)) box.focus();
+  }, []);
   const where = crystalsOf(p.met);
+  const card = p.card && !p.card.gone ? p.card : null;
   return (
     <>
-      <Bar title={p.me ? t("people.you") : nameOf(p)} />
-      <div className="people__page">
-        {p.me && <p>{nameOf(p)}</p>}
-        {p.me && !p.card && <p className="people__muted">{t("people.card_gone")}</p>}
+      <div ref={top} className="people__page">
+        {card && (
+          <div className="people__own">
+            <PassCard
+              name={card.name ?? p.name ?? ""}
+              about={card.about}
+              site={card.site}
+              link={card.link}
+              id={card.id}
+              issued={card.at}
+              verified={!!card.verified}
+              sig={card.sig}
+            />
+          </div>
+        )}
+        {p.me && !card && <p>{nameOf(p)}</p>}
+        {!card && (p.me || p.card) && <p className="people__muted">{t("people.card_gone")}</p>}
+        {p.me && card && <OnlyYou />}
         {p.label && <p className="people__muted">{nameOf({ ...p, label: null })}</p>}
         {/* about oneself «Не встречались» says nothing */}
         {(where || !p.me) && <p>{where ? t("people.met_in", { crystals: where }) : t("people.not_met")}</p>}
-        {p.card &&
-          (p.card.gone ? (
-            <p className="people__muted">{t("people.card_gone")}</p>
-          ) : (
-            <div className="people__about">
-              {p.card.name && p.card.name !== p.name && (
-                <p className="people__muted">{t("people.on_card", { name: p.card.name })}</p>
-              )}
-              {p.card.about && <p className="people__abouttext">{p.card.about}</p>}
-              <p className="people__muted">
-                {t("people.of", { date: day(p.card.at, i18n.language) })}
-                {p.card.others?.length && p.card.by ? ` · ${t("people.by", { crystal: p.card.by })}` : ""}
-              </p>
-            </div>
-          ))}
+        {card?.by && !!card.others?.length && (
+          <p className="people__muted">{t("people.by", { crystal: card.by })}</p>
+        )}
         {p.card?.others?.map((o) => (
           <div key={`${o.by}-${o.at}`} className="people__about">
             {o.gone ? (
               <p className="people__muted">{t("people.card_gone")}</p>
             ) : (
-              o.about && <p className="people__abouttext">{o.about}</p>
+              LINES.map(
+                (line) =>
+                  o[line] && (
+                    <p key={line} className="people__abouttext">
+                      {o[line]}
+                    </p>
+                  ),
+              )
             )}
             <p className="people__muted">
               {o.at ? `${t("people.of", { date: day(o.at, i18n.language) })} · ` : ""}
@@ -369,7 +357,7 @@ function Body({ who }: { who: string }) {
             </p>
           ) : (
             <p key={id.id} className="people__id">
-              <CopyId id={id.id}>{t("people.id", { id: shownId(id.id) })}</CopyId>
+              <CopyId id={id.id} label={t("people.id")} />
               {id.by && p.ids.filter((x) => !x.until).length > 1 && (
                 <span className="people__muted"> · {t("people.by", { crystal: id.by })}</span>
               )}
@@ -413,33 +401,35 @@ function Body({ who }: { who: string }) {
             </Button>
           </p>
         )}
-        {!p.me && (
-          <div className="crymerge__actions">
-            {p.removed ? (
-              <>
-                <span className="people__muted">{t("people.removed")}</span>
-                <Button size="sm" variant="outline" onPress={() => act.mutate(() => restore(p.who))}>
-                  {t("people.return")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <SameAs page={p} onDone={() => void refresh()} />
-                <FromServer page={p} onDone={() => void refresh()} />
-                <OldId page={p} />
-                <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
-                  {t("people.remove")}
-                </Button>
-              </>
-            )}
-          </div>
-        )}
         {act.isError && (
           <p className="fielderr" role="alert">
             {t("people.failed")}
           </p>
         )}
       </div>
+      {!p.me && (
+        <WindowFoot>
+          {p.removed ? (
+            <>
+              <span className="people__muted">{t("people.removed")}</span>
+              <Button size="sm" variant="outline" onPress={() => act.mutate(() => restore(p.who))}>
+                {t("people.return")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <SameAs page={p} onDone={() => void refresh()} />
+              <FromServer page={p} onDone={() => void refresh()} />
+              <OldId page={p} />
+              <More
+                deeds={[
+                  { id: "hide", label: t("people.remove"), run: () => act.mutate(() => remove(p.who)) },
+                ]}
+              />
+            </>
+          )}
+        </WindowFoot>
+      )}
     </>
   );
 }
@@ -447,18 +437,21 @@ function Body({ who }: { who: string }) {
 export default function PersonPage() {
   const { t } = useTranslation();
   const who = usePersonPage();
+  const page = useQuery({ ...people.one(who ?? ""), enabled: who != null });
+  const p = page.data;
   return (
-    <ModalOverlay
+    <Window
+      title={p ? (p.me ? t("people.you") : nameOf(p)) : t("people.title")}
       isOpen={who != null}
       onOpenChange={(o) => !o && personPage.close()}
-      isDismissable
-      className="modal-overlay"
     >
-      <Modal className="modal people__modal">
-        <Dialog className="modal__in" aria-label={t("people.title")}>
-          {who != null && <Body key={who} who={who} />}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      {p ? (
+        <Body key={who} p={p} />
+      ) : page.isError ? (
+        <RegionState state="error" message={t("people.failed")} retry={() => void page.refetch()} />
+      ) : (
+        <RegionState state="loading" />
+      )}
+    </Window>
   );
 }

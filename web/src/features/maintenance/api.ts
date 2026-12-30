@@ -1,4 +1,4 @@
-// Фоновая работа Хранителя: GET/PUT /maintenance и POST /maintenance/run службы
+// Фоновая работа Хранителя: GET/PUT /maintenance и POST /maintenance/run, /maintenance/stop службы
 // (amemo/service/maintenance_http.py, схема MaintenanceStatus в контракте v1). Своей политики здесь нет: кто может
 // менять и что значит каждое состояние, решает служба.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,10 +18,14 @@ export type MaintenanceChange = {
   allow_clarity?: boolean;
   independent_review?: boolean;
   keeper_writes?: boolean;
-  /** «Каталист проверяет записи» (стадия проверки обхода). */
+  /** «Сравнивать с документами» (стадия проверки обхода). */
   catalyst_verifies?: boolean;
   verify_budget?: number;
   auto_merge?: boolean;
+  tidies?: boolean;
+  when?: MaintenanceStatus["when"];
+  week_share?: MaintenanceStatus["week_share"];
+  offers?: boolean;
   linker?: string | null;
   reviewer?: string | null;
 };
@@ -66,17 +70,42 @@ export function useMaintenance(fast = false) {
   });
 }
 
+/** What the background work waits for; without it, or with the button alone, nothing waits. */
+export const heldOf = (s?: Pick<MaintenanceStatus, "enabled" | "when" | "held">) =>
+  (s?.enabled && s.when !== "button" && s.held) || null;
+
 /** Включить, выключить, приостановить, продолжить, сменить исполнителя, запустить проход — обычным входом. */
 export function useMaintenanceActions() {
   const qc = useQueryClient();
   const put = (s: MaintenanceStatus) => qc.setQueryData(MAINTENANCE_KEY, s);
+  const flag = async (paused: boolean) => {
+    const status = data(await api.PUT("/maintenance", { body: { paused } }));
+    put(status);
+    return status;
+  };
   return {
     change: useMutation({
+      // each answer is the whole state: an older one must not come last
+      scope: { id: "maintenance" },
       mutationFn: async (body: MaintenanceChange) => data(await api.PUT("/maintenance", { body })),
       onSuccess: put,
     }),
+    pause: useMutation({
+      mutationFn: async () => {
+        // Сначала закрываем путь следующему обходу, затем просим идущий закончить текущую запись.
+        await flag(true);
+        passRequest.set(null);
+        return data(await api.POST("/maintenance/stop"));
+      },
+      onSuccess: put,
+      onError: () => qc.invalidateQueries({ queryKey: MAINTENANCE_KEY }),
+      onSettled: () => qc.invalidateQueries({ queryKey: q.maintenanceProgress().queryKey }),
+    }),
     run: useMutation({
-      mutationFn: async () => data(await api.POST("/maintenance/run")),
+      mutationFn: async () => {
+        if (qc.getQueryData<MaintenanceStatus>(MAINTENANCE_KEY)?.paused) await flag(false);
+        return data(await api.POST("/maintenance/run"));
+      },
       onMutate: () => passRequest.set(Date.now()),
       onSuccess: put,
       // проход уже идёт (409 maintenance_running) — свежий статус покажет его

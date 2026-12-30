@@ -3,6 +3,7 @@ on the subscription — no child ever gets the service's ANTHROPIC_API_KEY or AN
 added and chose an API-key account; keys are stored in the vault, masked in every answer and left out of dumps."""
 import json
 import os
+import urllib.error
 import uuid
 
 import pytest
@@ -62,6 +63,13 @@ def test_background_run_env_strips_the_key_for_claude_code_only():
     assert accounts.CLAUDE_KEY not in codex
 
 
+def test_every_claude_run_keeps_its_prompt_cache_for_five_minutes_only():
+    env = {**AMBIENT, "Claude_Code_Prompt_Cache_TTL": "1h"}
+    for child in (chat._client_env(env, "claude-code"), runner._child_env(env, "linker", "amr_secret", "claude-code")):
+        assert {k.upper(): v for k, v in child.items()}[accounts.CACHE_TTL] == "5m"
+    assert accounts.CACHE_TTL not in chat._client_env(AMBIENT, "codex")
+
+
 def test_background_pass_spawns_claude_code_without_the_key(kb):
     from test_maintenance_runner import go
 
@@ -98,7 +106,7 @@ def test_chat_completion_probe_and_alias_resolution_strip_the_key(monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
-def test_system_login_shows_email_and_plan_read_without_the_key(tmp_path):
+def test_system_login_shows_the_email_without_a_plan_name_read_without_the_key(tmp_path):
     from test_agent_providers import tool
 
     tool(tmp_path, "claude", "import os\nassert args == ['--setting-sources=', 'auth', 'status']\n"
@@ -107,7 +115,7 @@ def test_system_login_shows_email_and_plan_read_without_the_key(tmp_path):
                              "'email': 'ann@example.com', 'subscriptionType': 'max'}))\n")
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path), "ANTHROPIC_API_KEY": "sk-ant-ambient-0000"}
     claude = {p["id"]: p for p in providers.listing(env)["providers"]}["claude"]
-    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com", "plan": "max"}
+    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com"}
 
 
 def test_login_opens_a_terminal_on_windows_without_the_key(tmp_path):
@@ -162,11 +170,30 @@ def test_openai_account_becomes_the_api_key_of_the_openai_client(kb):
 
 
 def test_keys_never_go_into_a_backup_dump():
-    assert "keeper_account" in backup.NO_DATA
+    assert {"keeper_account", "own_model"} <= set(backup.NO_DATA)
+
+
+def test_a_key_its_provider_does_not_know_is_not_kept(serve, pg, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    c, code = serve(), 401
+    assert c.get(V1 + "/session", headers=SAME).json()["owner"]
+
+    def answer(url, headers):
+        assert url.startswith("https://api.openai.com/") and headers == {"Authorization": "Bearer " + ACCOUNT_KEY}
+        raise urllib.error.HTTPError(url, code, "", None, None)
+
+    monkeypatch.setattr(providers, "_answer", answer)
+    body = {"label": "Work", "key": ACCOUNT_KEY}
+    r = c.post(V1 + "/chat/providers/openai/accounts", json=body, headers=SAME)
+    assert (r.status_code, r.json()["code"]) == (400, "invalid_key") and ACCOUNT_KEY not in r.text
+    assert pg.execute("SELECT count(*) FROM keeper_account").fetchone() == (0,)
+    code = 403                                      # it may not list the models: no word about the key itself
+    assert c.post(V1 + "/chat/providers/openai/accounts", json=body, headers=SAME).status_code == 200
 
 
 def test_http_accounts_are_owner_only_and_never_return_the_key(serve, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(providers, "_answer", lambda *_: {"data": []})
     c = serve()
     assert c.post(V1 + "/chat/providers/claude/accounts", json={"label": "Work", "key": ACCOUNT_KEY}).status_code == 403
     assert c.get(V1 + "/session", headers=SAME).json()["owner"]

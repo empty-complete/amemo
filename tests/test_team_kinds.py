@@ -62,7 +62,7 @@ def supersedes(target: str) -> list[dict]:
 def test_the_team_pack_is_shipped_and_loaded(kb):
     assert [packs.manifest_name(p) for p in packs.discover()[:2]] == ["core", "team"]
     assert kb.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'deviation'").fetchone() == ("team",)
-    assert kb.execute("SELECT version FROM template_active WHERE code = 'deviation'").fetchone() == ("1.0.0",)
+    assert kb.execute("SELECT version FROM template_active WHERE code = 'deviation'").fetchone() == ("1.0.1",)
 
 
 @pytest.mark.parametrize("missing, code", [("body", "template"), ("description", "template"), ("about", "template"),
@@ -229,10 +229,10 @@ def test_a_deviation_by_a_person_supersedes_the_original(kb, store, docs):
     row = kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s AND status = 'superseded'",
                      (uuid.UUID(original[4:]),)).fetchone()
     assert row == (PERSON, f"superseded by deviation {ref(made)}")
-    # «Виды записей»: число записей кристалла по видам
+    # «Виды записей»: число записей кристалла по видам, без выведенной из оборота
     main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
     counts = api.crystal_kinds(kb, main, counts="true")["counts"]
-    assert counts["decision"] == 1 and counts["deviation"] == 1
+    assert "decision" not in counts and counts["deviation"] == 1
     # без ?counts — без подсчёта: поле записи спрашивает список видов на каждой новой записи
     assert "counts" not in api.crystal_kinds(kb, main)
 
@@ -271,6 +271,17 @@ def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):
                       (uuid.UUID(original[4:]),)).fetchone()[0] == PERSON
 
 
+def test_a_deviation_from_what_a_program_decided_asks_nobody(kb, store, docs):
+    original = ref(write(kb, store, docs, decision(basis="assumed"), agent=MODEL))
+    made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))
+    record = uuid.UUID(ref(made)[4:])
+    assert status(kb, ref(made)) == "draft" and status(kb, original) == "draft"       # обе остаются в обороте
+    [item] = kb.execute("SELECT id FROM review_item WHERE record_id = %s", (record,)).fetchone()
+    assert review.lane(kb, item) == "quiet"
+    records_.set_status(kb, "atom", uuid.UUID(original[4:]), "verified", agent=PERSON)
+    assert review.lane(kb, item) == "person"                        # человек подтвердил решение — вопрос появился
+
+
 def test_a_refuted_deviation_leaves_the_original(kb, store, docs):
     original = ref(write(kb, store, docs, decision()))
     made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))
@@ -280,10 +291,11 @@ def test_a_refuted_deviation_leaves_the_original(kb, store, docs):
     assert status(kb, original) == "verified"
 
 
-def test_a_document_is_not_superseded(kb, store, docs):
-    document = ref(write(kb, store, docs, node()))
-    write(kb, store, docs, deviation(document), links=supersedes(document))
-    assert status(kb, document) != "superseded"
+@pytest.mark.parametrize("kind", ["document", "object"])            # «Объект» есть только в схеме кристалла
+def test_a_thing_is_not_superseded(kb, store, docs, kind):
+    thing = ref(write(kb, store, docs, {**node(), "kind": kind}))
+    write(kb, store, docs, deviation(thing), links=supersedes(thing))
+    assert status(kb, thing) != "superseded"
 
 
 # --- маршруты видов: только администратор; участник — через сервер ---

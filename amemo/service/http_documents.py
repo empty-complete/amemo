@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, document_list, documents, objects, team, visibility
+from .. import api, document_list, documents, moved, objects, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from ..ocfl_store import StoreError
@@ -95,6 +95,7 @@ async def endpoint(request):
             raw.extend(chunk)
     elif request.method == "POST":
         body = await _body(request)
+    cut: list = []                          # the file that moved was not looked for everywhere (moved.relocate)
 
     def call(conn):
         if team.initialised(conn):
@@ -107,16 +108,14 @@ async def endpoint(request):
             # (6.5), and both actions then find it inside (read-4 moved-select-6)
             try:
                 with visibility.using(every):
-                    objects.locate(conn, state.store, oid, body["version"])
+                    objects.locate(conn, state.store, oid, body["version"], cut=cut)
             except (StoreError, objects.ObjectError, OSError, ValueError):
                 pass
-        with conn.transaction(), visibility.using(every):
-            if path.endswith("/attachments"):
-                return documents.attach(conn, principal, oid, bytes(raw))
-            if path.endswith("/versions"):
-                if set(body) != {"expected_version", "attachment"}:
-                    raise Refused("invalid_replacement")
-                return documents.replace(
+        if path.endswith("/versions"):
+            if set(body) != {"expected_version", "attachment"}:
+                raise Refused("invalid_replacement")
+            with conn.transaction(), visibility.using(every):
+                made = documents.replace(
                     conn,
                     state.store,
                     principal,
@@ -124,6 +123,14 @@ async def endpoint(request):
                     body["expected_version"],
                     body["attachment"],
                 )
+            # outside the transaction: the new text is read, and the records that cite the document are compared with it
+            (digest,) = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                     (oid, made["version"])).fetchone()
+            moved.arrived(conn, state.store, digest)
+            return made
+        with conn.transaction(), visibility.using(every):
+            if path.endswith("/attachments"):
+                return documents.attach(conn, principal, oid, bytes(raw))
             if path.endswith("/preference"):
                 return documents.consequences(conn, principal, oid, body)
             if path.endswith("/open"):
@@ -176,7 +183,11 @@ async def endpoint(request):
     try:
         result = await _call(request, call)
     except Refused as exc:
-        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        away = {"cut": True} if cut and exc.code == "edition_not_in_documents" else {}
+        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " "), **away) from None
+    except api.CopyMissing as exc:
+        exc.cut = bool(cut)
+        raise
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

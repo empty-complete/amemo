@@ -77,10 +77,7 @@ def _failure(e) -> str:
 def _way(conn, remote, seconds: float):
     """The transport of a crystal in brief, waiting at most seconds for an answer."""
     from . import sync
-    transport = sync.transport_for(conn, remote.name)
-    if hasattr(transport, "timeout"):
-        transport.timeout = min(transport.timeout, seconds)
-    return transport
+    return sync.within(sync.transport_for(conn, remote.name), seconds)
 
 
 STATE_EVERY, STATE_AGAIN = 600.0, 60.0      # s: a click reads the state of a server at most so often; after a failure
@@ -398,7 +395,7 @@ def own(conn: psycopg.Connection, crystal_id, wire, *, agent: str, target=None, 
     return actions.own_far(conn, remote.crystal, wire, body, page, agent=agent, target=target, objects=objects)
 
 
-# --- «Искать в других» ---
+# --- «Искать в чужих кристаллах» ---
 
 def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     """The query, without its <private> parts, to every crystal in brief at once (at most FAR_SEARCH_AT_ONCE
@@ -408,8 +405,10 @@ def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
 
     from . import person_keys, sync
     from .sync_ids import Ids
-    if not isinstance(q, str) or not q.strip() or len(q) > 2000:
+    if not isinstance(q, str) or not q.strip():
         raise FarError("q: the text of the query is required")
+    if len(q) > 2000:
+        raise FarError("q: at most 2000 characters", code="too_long")
     query = private.strip(q).strip()
     if not query:
         raise FarError("q: the text of the query is required")
@@ -421,15 +420,20 @@ def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     remotes = [sync.get(conn, n) for (n, cid) in conn.execute(
         f"SELECT r.name, r.crystal FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
         "ORDER BY r.name").fetchall() if named is None or str(cid) in named]
-    ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
+    ways, headers = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes], {}
     for r, transport in ways:                   # no request when no closing waits there; the key goes with a page
         person_keys.retry_closing(conn, r, transport)
-    headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+        try:
+            headers[r.id] = sync.program_header(conn, r, transport, agent)
+        except sync.SyncError:                  # the name of the member is not known yet, and the server is silent
+            continue
 
     def one(way):
         remote, transport = way
+        if remote.id not in headers:
+            return remote, "no_connection", None, None
         try:
-            answer = transport.request("GET", "/api/v1/search", headers=headers,
+            answer = transport.request("GET", "/api/v1/search", headers=headers[remote.id],
                                        params={"q": query, "quiet": "1", "limit": limits.FAR_FOUND})
             if answer.status in (401, 403):
                 return remote, "closed", None, None

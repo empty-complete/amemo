@@ -9,12 +9,13 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/errors";
 import { q } from "../api/queries";
 import { atomRef } from "../features/record/ref";
-import { kindLabel } from "../features/records/RecordList";
+import { kindLabel } from "../features/records/RecordLinks";
 import { CrystalLabel } from "./CrystalLabel";
 import { plainPreview } from "./format";
 import { KindChip } from "./KindChip";
 import { pickText } from "./lang";
 import { RelativeTime } from "./RelativeTime";
+import { sameText, summaryOf, textOf } from "./textOf";
 import "./ui.css";
 import "./RecordCard.css";
 import { useKindVocab } from "../features/crystals/kindVocab";
@@ -22,7 +23,7 @@ import { useKindVocab } from "../features/crystals/kindVocab";
 /** event — only on a card of a news answer: what happened, who did it and when, one muted line. */
 export type RecordSummary = { label?: string | null; snippet?: string | null; event?: string | null };
 
-type Payload = { kind?: string; label?: unknown; body?: unknown; summary_plain?: unknown };
+type Payload = { kind?: string; label?: unknown };
 
 /** Причина, по которой карточку нельзя открыть: нет доступа или записи больше нет. */
 export function unavailable(error: unknown): "forbidden" | "missing" | null {
@@ -42,11 +43,11 @@ export function RecordCard({ refId, summary }: { refId: string; summary?: Record
   const payload = (view.data?.payload ?? {}) as Payload;
   const title = pickText(payload.label as never, i18n.language) || summary?.label || ref;
   // разметка Markdown и исходник формул в двух строках превью не нужны: их знаки убираются
+  const known = summary?.snippet ?? "";
   const text = plainPreview(
-    pickText(payload.body as never, i18n.language) ||
-      pickText(payload.summary_plain as never, i18n.language) ||
-      summary?.snippet ||
-      "",
+    textOf(payload, i18n.language) ||
+      summaryOf(payload, i18n.language) ||
+      (sameText(known, title) ? "" : known),
   );
   if (reason)
     return (
@@ -58,7 +59,7 @@ export function RecordCard({ refId, summary }: { refId: string; summary?: Record
   const crystal = (view.data as { crystal?: { name: string } } | undefined)?.crystal;
   const many = (crystals.data?.crystals.length ?? 0) > 1;
   return (
-    <Link className="reccard" to="/atom/$ref" params={{ ref }} search={{ view: "human" } as never}>
+    <Link className="reccard" to="/atom/$ref" params={{ ref }}>
       <span className="reccard__head">
         {payload.kind && (
           <KindChip kind={payload.kind} label={kindLabel(vocab.data, payload.kind, i18n.language)} />

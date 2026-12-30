@@ -30,7 +30,7 @@ def view(conn: psycopg.Connection, object_id, digest: str | None) -> dict | None
     if stored_ is not None:
         stored = bool(stored_)
     elif mine:
-        # the own file: on the server when the tick «Отправить файл» was on, or sent before lit-31 (no choice)
+        # the own file: on the server when the tick «Отправить» was on, or sent before lit-31 (no choice)
         stored = send is not False
     else:
         stored = True                       # an older server names no state: a pulled file is there, as before
@@ -61,7 +61,7 @@ def taken(conn: psycopg.Connection, object_id) -> list[int]:
 
 def absence(conn: psycopg.Connection, object_id, n: int) -> str:
     """Why the server holds no bytes of this version: «taken» — the author took them back; «not_sent» — they never went
-    (a document cited without «Отправить файл»), which must not be told as somebody's act."""
+    (a document cited without «Отправить»), which must not be told as somebody's act."""
     return "taken" if n in taken(conn, object_id) else "not_sent"
 
 
@@ -97,22 +97,25 @@ def settle(conn: psycopg.Connection, store, object_id, *, remove: bool, by: str)
 def witnesses(conn: psycopg.Connection, revision_id) -> dict[int, dict]:
     """«Сверено у автора» / «Сверено у участника» и «Анна, 21 декабря» у источников ревизии (lit-31, литература
     10.6): по месту источника — {by: author или member, name, at}. Свой итог первым, иначе новейший (как
-    witness.best). Читает строки source_witness, которые пишут lit-30a (приём) и lit-30b (recheck)."""
+    witness.best). Читает строки source_witness, которые пишут lit-30a (приём) и lit-30b (recheck). Id сменили — своя
+    сверка стоит под прежним uid (он подписан), а ревизия — под нынешним: это один человек (person_was)."""
     from . import witness
     if revision_id is None or conn.execute("SELECT to_regclass('source_witness')").fetchone()[0] is None:
         return {}
-    row = conn.execute(
-        "SELECT coalesce(r.origin, r.id), c.person, (SELECT m.member FROM remote m WHERE m.crystal = a.crystal "
-        "ORDER BY m.added_at LIMIT 1) FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-        "JOIN atom a ON a.id = r.atom_id WHERE r.id = %s", (revision_id,)).fetchone()
+    row = conn.execute("SELECT coalesce(r.origin, r.id), c.person FROM atom_revision r JOIN changeset c "
+                       "ON c.id = r.changeset_id WHERE r.id = %s", (revision_id,)).fetchone()
     if row is None:
         return {}
-    wire, author, me = row
+    wire, author = row
+    mine = witness._mine(conn)[0]
+    if mine:                                    # on a server nobody is «me»
+        mine |= {r[0] for r in conn.execute("SELECT uid FROM person_was").fetchall()}
     out = {}
     for position, person, at, name in conn.execute(
             "SELECT DISTINCT ON (w.position) w.position, w.person, w.checked_at, p.name FROM source_witness w "
             f"LEFT JOIN person p ON p.uid = w.person WHERE w.revision_wire = %s AND {witness.counted('w')} "
-            "ORDER BY w.position, (w.person = %s) DESC, w.checked_at DESC", (wire, me)).fetchall():
-        out[position] = {"by": "author" if author is not None and person == author else "member", "name": name,
-                         "at": at.isoformat()}
+            "ORDER BY w.position, (w.person = ANY(%s::uuid[])) DESC, w.checked_at DESC",
+            (wire, list(mine))).fetchall():
+        same = person == author or {person, author} <= mine
+        out[position] = {"by": "author" if same else "member", "name": name, "at": at.isoformat()}
     return out

@@ -1,11 +1,16 @@
 import {
   agentName,
+  creditName,
+  dayText,
   effortTitle,
   formatSize,
   formatValue,
   modelTitle,
   plainPreview,
+  programOf,
   unitLabel,
+  valueBesideTitle,
+  writerLine,
 } from "./format";
 
 test("значения словами", () => {
@@ -15,6 +20,22 @@ test("значения словами", () => {
   expect(formatValue({ value_text: "IP65" })).toBe("IP65");
   expect(formatValue({ upper_bound: 90, unit: "%" })).toBe("до 90 %");
   expect(unitLabel("hPa", "en")).toBe("hPa");
+});
+
+test("only a whole trailing quantity with the same sign and unit replaces the value", () => {
+  expect(valueBesideTitle("Допуск: +/- 2\u202f%", "±2 %")).toBe("");
+  expect(valueBesideTitle("Height −1 800mm", "-1800 mm")).toBe("");
+  expect(valueBesideTitle("Range: 0 ... 100 %", "0…100 %")).toBe("");
+  for (const title of ["12 %", "1 002 %", "0…2 %", "− 2 %", "±2 %", "до 2 %", "2 % max", "2 V"]) {
+    expect(valueBesideTitle(title, "2 %")).toBe("2 %");
+  }
+  expect(valueBesideTitle("Power: 2 MW", "2 mW")).toBe("2 mW");
+});
+
+test("a spaced dash separates the title from a positive value", () => {
+  expect(valueBesideTitle("Порог – 20 °C", "20 °C")).toBe("");
+  expect(valueBesideTitle("Порог – 20 °C", "−20 °C")).toBe("−20 °C");
+  expect(valueBesideTitle("Порог − 20 °C", "20 °C")).toBe("20 °C");
 });
 
 test("составные единицы UCUM словами", () => {
@@ -34,6 +55,13 @@ test("размер и агент", () => {
   expect(agentName("model:extractor")).toBe("Extractor");
   expect(agentName("model:keeper")).toBe("Каталист");
   expect(agentName("model:keeper", "en")).toBe("Catalyst");
+  // on a server a program carries its member; the address of a site has a dot of its own
+  expect(programOf("model:claude-code.anna")).toBe("model:claude-code");
+  expect(programOf("model:cloud-claude.ai-00dd")).toBe("model:cloud-claude.ai-00dd");
+  expect(programOf("model:cloud-claude.ai-00dd.anna-k.2")).toBe("model:cloud-claude.ai-00dd");
+  expect(agentName("model:cloud-claude.ai-00dd.anna-k.2")).toBe("Claude Cloud");
+  expect(agentName("model:cloud-chatgpt.com-1234", "en")).toBe("ChatGPT Cloud");
+  expect(agentName("model:cloud-my-site.example-2afe")).toBe("my-site.example");
   expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
   expect(agentName("person:anna")).toBe("anna");
 });
@@ -42,15 +70,45 @@ test("агент и человек ревизии", () => {
   const anna = { uid: "0190b5a0-0000-7000-8000-000000000001", name: "Анна" };
   expect(agentName("person:anna", "ru", anna)).toBe("Анна");
   expect(agentName("model:claude-code", "ru", anna)).toBe("Анна, Claude Code");
-  expect(agentName("model:claude-code", "ru", anna, "claude-opus-5-6", "xhigh")).toBe("Анна, Opus 5.6 XHigh");
+  expect(agentName("model:claude-code", "ru", anna, "claude-opus-5-6", "xhigh")).toBe(
+    "Анна, Opus\u00a05.6 XHigh",
+  );
   expect(agentName("model:codex", "en", anna, "gpt-5.2-codex")).toBe("Анна, GPT-5.2 Codex");
   expect(agentName("model:claude", "ru", null)).toBe("Claude");
   expect(agentName("person:anna", "ru", { uid: anna.uid, name: null })).toBe("anna");
 });
 
+test("a program of a server is named without the member at its end", () => {
+  expect(agentName("model:claude-code.anna")).toBe("Claude Code");
+  expect(agentName("model:gpt-5.2-codex.anna-k.2")).toBe("GPT 5.2 Codex");
+  expect(agentName("model:gpt-5.2")).toBe("GPT 5.2");
+  expect(agentName("model:keeper.anna")).toBe("Каталист");
+  expect(agentName("person:anna.k")).toBe("anna.k");
+  expect(creditName({ writer: "model:keeper.anna" } as never, ((key: string) => key) as never)).toBe(
+    "search.writerRole.catalyst",
+  );
+});
+
+test("кто записал — одной строкой: программа своим именем, в скобках тот, для кого", () => {
+  const [me, misha] = ["0190b5a0-0000-7000-8000-000000000001", "0190b5a0-0000-7000-8000-000000000002"];
+  const orlov = { uid: misha, name: "Михаил Орлов" };
+  expect(writerLine("person:misha", orlov, me)).toEqual({ text: "Михаил Орлов" });
+  expect(writerLine("model:claude-code", orlov, me)).toEqual({
+    text: "Claude Code (Михаил)",
+    hint: "Claude Code (Михаил Орлов)",
+  });
+  expect(writerLine("model:claude-code", { uid: me, name: "Анна Белова" }, me).text).toBe("Claude Code");
+  expect(writerLine("model:codex", null, me).text).toBe("Codex");
+  expect(writerLine("model:keeper", orlov, me).text).toBe("Каталист");
+  // amemo itself is not somebody's agent
+  expect(writerLine("model:amemo-migrations", orlov, me).text).toBe("amemo");
+  expect(agentName("model:amemo-link-review", "ru", orlov)).toBe("amemo");
+});
+
 test("model ids and efforts as people say them", () => {
-  expect(modelTitle("claude-opus-5-6")).toBe("Opus 5.6");
-  expect(modelTitle("claude-sonnet-5-6")).toBe("Sonnet 5.6");
+  expect(modelTitle("claude-opus-5-6")).toBe("Opus\u00a05.6");
+  expect(modelTitle("claude-sonnet-5")).toBe("Sonnet\u00a05");
+  expect(modelTitle("claude-sonnet-5-6")).toBe("Sonnet\u00a05.6");
   expect(modelTitle("gpt-5.2-codex")).toBe("GPT-5.2 Codex");
   expect(modelTitle("mistral-large")).toBe("mistral-large");
   expect(effortTitle("xhigh")).toBe("XHigh");
@@ -99,4 +157,32 @@ test("signs that only look like Markdown stay, its marks go", () => {
     "до 90 %. Суть источника. Погрешность нормируется",
   );
   expect(plainPreview("| Марка | Цена |\n|---|---|\n| А1 | 5 |")).toBe("Марка Цена А1 5");
+});
+
+test("a preview line reads callouts, tasks, marked words and links as the page does", () => {
+  expect(plainPreview("> [!warning] Не готово\n> Ответа нет 3 дня.")).toBe("Не готово. Ответа нет 3 дня.");
+  expect(plainPreview("> [!tip]-\n> Смазать")).toBe("Совет. Смазать");
+  // a part of a longer text in one line, as the search gives it
+  expect(plainPreview("… до 5 мм. > [!note] Зазор …")).toBe("… до 5 мм. Зазор …");
+  expect(plainPreview("- [x] Снять трос")).toBe("- Снять трос");
+  expect(plainPreview("==важно== и x==1 и y==2")).toBe("важно и x==1 и y==2");
+  expect(plainPreview("[[Мачта\\|верх]], [[Мачта#Расчёт 2]]")).toBe("верх, Мачта#Расчёт 2");
+});
+
+test("день другого года назван с годом, и все дни на экране идут отсюда", () => {
+  const now = new Date();
+  const old = new Date(now.getFullYear() - 1, 4, 12);
+  expect(dayText(new Date(now.getFullYear(), 4, 12), "ru")).toBe("12 мая");
+  expect(dayText(old, "ru", { month: "short" })).toContain(String(old.getFullYear()));
+  expect(dayText("no date", "ru")).toBe("Invalid Date");
+  const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!./format.ts"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  expect(Object.keys(sources).length).toBeGreaterThan(200);
+  // a day and a month written out without a year elsewhere: last year would look like this one
+  const noYear = /day: "numeric"(?![^;]*year:)/;
+  const bare = Object.keys(sources).filter((file) => noYear.test(sources[file] ?? ""));
+  expect(bare).toEqual([]);
 });

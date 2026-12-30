@@ -1,7 +1,9 @@
 """HTTP экспорта карточек (литература 8.1, lit-26).
 
-POST /references/export — {source, format, paths} → {text, name, mime, count}: «Сохранить» окна «Экспорт». source —
-одно из refs, folder, tag, keys, text, all (вся библиотека); format — bibtex, ris, csl; paths — «С путями».
+POST /references/export — {source, format, paths} → {text, name, mime, count}: «Сохранить файл» окна «Экспорт».
+source — одно из refs, folder, tag, keys, text, all (вся библиотека); format — bibtex, ris, csl; paths — «Указать, где
+лежат файлы». Чего в файле нет, называют необязательные missing, left и no_path (exchange.text_of) — у каждой записи
+файла.
 GET /references/files — запомненные файлы; POST /references/files — {ticket} окна папки приложения или {path} поля
 пути (правило раздела 6.2), с source, format, paths: файл пишется в первый раз, имя ставит amemo; DELETE
 /references/files/{id} — amemo его больше не пишет, файл на диске остаётся; POST /references/files/{id}/refresh —
@@ -12,7 +14,7 @@ GET /references/files — запомненные файлы; POST /references/fi
 ничего этого нет (access.LOC). Отказы: export_changed (409), path_* правила пути, ticket_*.
 
 Импорт (8.2, lit-27): POST /references/import/inspect?name=&encoding= — байты файла (application/octet-stream) →
-предпросмотр, ничего не пишется; POST /references/import?name=&encoding= — те же байты → «Импортировать»;
+предпросмотр, ничего не пишется; POST /references/import?name=&encoding= — те же байты → «Добавить»;
 POST /references/import/{id}/undo — отменить импорт целиком; POST /references/import/{id}/files — «Привязать
 файлы»: пути, названные в списке, проходят правило пути (6.2) только по этому нажатию. Отказы: import_too_large (413), import_format (422),
 import_slow (422), import_busy (409: другой импорт ещё идёт). Только человек своего приложения.
@@ -34,7 +36,7 @@ from .http_v1 import _body, _call
 
 STATUS = {"bad_request": 400, "not_found": 404, "export_changed": 409, "path_invalid": 422, "path_not_found": 404,
           "path_in_amemo": 422, "path_not_document": 422, "import_too_large": 413, "import_format": 422,
-          "import_slow": 422, "import_busy": 409}
+          "import_slow": 422, "import_busy": 409, "export_full": 409}
 
 
 def _refusing(fn):
@@ -149,7 +151,8 @@ async def import_run(request: Request) -> JSONResponse:
     state = request.app.state
     agent, store, docs = request.state.agent, state.store, state.settings.docs
     return JSONResponse(await _call(request, _refusing(
-        lambda conn: exchange.run(conn, store, docs, data, name, chosen, agent=agent))),
+        lambda conn: exchange.run(conn, store, docs, data, name, chosen, agent=agent,
+                                  new_only=request.query_params.get("new_only") == "1"))),
         headers={"Cache-Control": "no-store"})
 
 

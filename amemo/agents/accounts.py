@@ -26,6 +26,7 @@ KEY_PROVIDERS = ("claude", "openai")
 CLAUDE_KEY = "AMEMO_KEEPER_ANTHROPIC_KEY"          # private: the key of the active Claude API-key account
 OPENAI_ACCOUNT = "AMEMO_KEEPER_OPENAI_KEY"         # private: set while an OpenAI API-key account is active
 CLAUDE_STRIP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+CACHE_TTL = "CLAUDE_CODE_PROMPT_CACHE_TTL"          # documented by Claude Code: 5m or 1h; older versions ignore it
 PRIVATE = (CLAUDE_KEY, OPENAI_ACCOUNT)
 LABEL_MAX = 80
 KEY_MIN, KEY_MAX = 8, 400
@@ -45,9 +46,13 @@ def drop_private(env) -> dict:
 def claude_env(env) -> dict:
     """The environment of a Claude Code child: no ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN from the service
     environment, so Claude Code uses its own login (the subscription). Only the key of an API-key account the owner
-    added and chose (CLAUDE_KEY, set by effective()) becomes ANTHROPIC_API_KEY."""
+    added and chose (CLAUDE_KEY, set by effective()) becomes ANTHROPIC_API_KEY.
+
+    The prompt cache lives five minutes: every call of a run comes sooner and nobody returns to a run that is over,
+    while the hour that a subscription takes by default writes at twice the input price instead of 1.25."""
     key = next((v for k, v in env.items() if k.upper() == CLAUDE_KEY), "")
-    out = {k: v for k, v in env.items() if k.upper() not in CLAUDE_STRIP and k.upper() not in PRIVATE}
+    out = {k: v for k, v in env.items() if k.upper() not in (*CLAUDE_STRIP, *PRIVATE, CACHE_TTL)}
+    out[CACHE_TTL] = "5m"
     if isinstance(key, str) and key.strip():
         out["ANTHROPIC_API_KEY"] = key.strip()
     return out
@@ -97,6 +102,11 @@ def listing(conn) -> dict[str, list[dict]]:
     return out
 
 
+def keyed(conn) -> frozenset:
+    """The providers that run on an API key the owner chose: their own sign-in and its limit are not used."""
+    return frozenset(p for p, rows in listing(conn).items() if any(r["active"] and r["id"] != SYSTEM for r in rows))
+
+
 def _provider(provider) -> str:
     if provider not in KEY_PROVIDERS:
         raise AccountError(404, "not_found", "this provider has no API-key accounts")
@@ -110,11 +120,13 @@ def _text_ok(value: str) -> bool:
 def add(conn, provider, label, secret, *, activate: bool = True) -> str:
     """Add an API-key account; by default it becomes the provider's active account. Returns its id."""
     provider = _provider(provider)
-    if not isinstance(label, str) or not label.strip() or len(label.strip()) > LABEL_MAX or not _text_ok(label):
-        raise AccountError(400, "bad_request", f"label: 1-{LABEL_MAX} characters")
+    if not isinstance(label, str) or not label.strip() or not _text_ok(label):
+        raise AccountError(400, "bad_request", "label: a name is required")
+    if len(label.strip()) > LABEL_MAX:
+        raise AccountError(400, "too_long", f"label: at most {LABEL_MAX} characters")
     if (not isinstance(secret, str) or not KEY_MIN <= len(secret.strip()) <= KEY_MAX
             or any(c.isspace() for c in secret.strip()) or not secret.strip().isprintable()):
-        raise AccountError(400, "bad_request", "key: the API key as the provider issued it")
+        raise AccountError(400, "invalid_key", "key: the API key as the provider issued it")
     secret = secret.strip()
     account = uuid7()
     with conn.transaction():

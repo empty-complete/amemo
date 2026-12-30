@@ -1,179 +1,140 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, problemTitle } from "../../api/errors";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { desktop, updateNow } from "../../ui/desktop";
-import { RelativeTime } from "../../ui/RelativeTime";
-import { Row, Switch } from "../settings/Row";
-import { canInstall, readMessage, useUpdateActions, useUpdates } from "./updates";
+import { announce } from "../settings/Message";
+import { Item, Row, Switch } from "../settings/Row";
+import { intoView } from "../settings/turn";
+import { type UpdateStatus, useUpdateActions, useUpdates } from "./updates";
+import { type Press, versionRow } from "./version";
+import "./i18n/load";
 import "./updates.css";
 
-function ServiceDetails({ message }: { message: string }) {
+/** Plain version for a person without /updates. */
+export function VersionRow({ shown }: { shown?: boolean }) {
   const { t } = useTranslation();
+  const session = useQuery(q.session());
+  if (!session.data) return null;
   return (
-    <dl className="upd__details">
-      <dt>{t("updates.details")}</dt>
-      <dd>{message}</dd>
-    </dl>
+    <Row ref={shown ? intoView : undefined} label={t("updates.row")} value={session.data.amem_version} />
   );
 }
 
-/** «Настройки → Версия и обновления»: текущая версия, итог проверки, доступная версия, переключатель. */
-export function UpdatesSection() {
+/** «Общие → Программа»: the version with one line of its state and one button, and the switch of the updates.
+ * shown — the person came for this row: it is scrolled into view. */
+export function UpdatesSection({ shown }: { shown?: boolean }) {
+  const s = useUpdates().data;
+  return s ? <Updates s={s} shown={shown} /> : <VersionRow shown={shown} />;
+}
+
+function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   const { t } = useTranslation();
-  const u = useUpdates();
   const session = useQuery(q.session());
   const act = useUpdateActions();
-  // the Windows app updates itself: «Обновить» asks it to check and install now, whatever its tray switch says
+  // «Обновить» asks the Windows app to check and install now, whatever its tray switch says.
   const app = !!desktop();
   const qc = useQueryClient();
   const appUpdate = useMutation({
     mutationFn: updateNow,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["updates"] }),
   });
-  const s = u.data;
-  if (!s) return null; // служба без /updates: версия — в строке «Версия amemo» ниже
   const write = session.data?.can_write !== false;
-  const busy = s.state === "checking" || s.state === "installing" || s.state === "restarting";
-  const err = act.toggle.error ?? act.check.error ?? act.install.error ?? act.retry.error;
-  const msg = readMessage(s.message);
-  const rolled = s.rolled_back;
-  const releaseLabel =
-    s.latest &&
-    t(s.state === "available" ? "updates.available" : "updates.release", {
-      v: s.latest.version,
-    });
+  const [press, setPress] = useState<Press>();
+  const windows = app && press?.action === "install";
+  const step = press && (windows ? appUpdate : act[press.action]);
+  const error = step?.isError
+    ? windows
+      ? String(step.error)
+      : errorText(step.error, t("region.offline"))
+    : undefined;
+  const updated = windows && !!appUpdate.data;
+  const attempt = press && step && { ...press, state: step.status, error, updated };
+  const row = versionRow(s, t, { app, write, press: attempt });
+  const { action, button, busy } = row;
+  useEffect(() => {
+    if (!press || busy) return;
+    if (press.status !== s || (step?.isSuccess && !windows)) setPress(undefined);
+  }, [press, busy, s, step?.isSuccess, windows]);
+  const version = useRef(s.current);
+  useEffect(() => {
+    if (version.current !== s.current) announce({ text: t("updates.now", { v: s.current }) });
+    version.current = s.current;
+  }, [s.current, t]);
+  const start = () => {
+    if (!action || !button || busy) return;
+    setPress({ action, button, status: s });
+    if (action === "install" && app) appUpdate.mutate();
+    else act[action].mutate();
+  };
+  const ref = shown ? intoView : undefined;
+  if (s.install === "docker")
+    return <Row ref={ref} label={t("updates.row")} info={row.info} value={row.value} />;
   return (
-    <section className="upd" aria-labelledby="upd-title">
-      <h3 id="upd-title" className="settings__sub">
-        {t("updates.title")}
-      </h3>
-      <p className="upd__now">
-        <span className="upd__ver">amemo {s.current}</span>
-        {s.channel === "pre" && <span className="muted"> · {t("updates.pre")}</span>}
-      </p>
-      <p className="muted upd__checked">
-        {s.checked_at ? (
-          <>
-            {t("updates.checked")} <RelativeTime at={s.checked_at} />
-          </>
-        ) : (
-          t("updates.never")
-        )}
-      </p>
-      {s.latest && (
-        <div className="upd__avail" data-state={s.state}>
-          <p>
-            {s.latest.url ? (
-              <a href={s.latest.url} target="_blank" rel="noopener noreferrer">
-                {releaseLabel}
+    <>
+      <Row
+        ref={ref}
+        label={t("updates.row")}
+        info={row.info}
+        tone={row.tone}
+        value={
+          <span role="status">
+            {row.url ? (
+              <a href={row.url} target="_blank" rel="noopener noreferrer">
+                {row.value}
               </a>
             ) : (
-              releaseLabel
+              row.value
             )}
-          </p>
-          {app && s.state === "available" && write && (
-            <Button
-              className="pillbtn"
-              isPending={appUpdate.isPending}
-              isDisabled={appUpdate.isSuccess && !!appUpdate.data}
-              onPress={() => appUpdate.mutate()}
-            >
-              {t("updates.install")}
-            </Button>
-          )}
-          {!app && canInstall(s) && s.state === "available" && write && (
-            <Button
-              className="pillbtn"
-              isPending={act.install.isPending}
-              onPress={() => act.install.mutate()}
-            >
-              {t("updates.install")}
-            </Button>
-          )}
-        </div>
-      )}
-      {/* «idle» says nothing the lines below do not: «Обновлений нет», the time of the check */}
-      {s.state !== "available" && s.state !== "idle" && (
-        <p className="upd__msg" role="status" data-state={s.state}>
-          {t(`updates.state_${s.state}`)}
-        </p>
-      )}
-      {rolled && (
-        <div className="upd__rolled" role="alert">
-          <p>{t("updates.rolled_back", { v: rolled.version, reason: rolled.reason })}</p>
-          {write && (
-            <>
-              {rolled.by === "app" && <p className="muted">{t("updates.retry_app")}</p>}
-              <Button
-                variant="outline"
-                isDisabled={busy}
-                isPending={act.retry.isPending}
-                onPress={() => act.retry.mutate()}
-              >
-                {t("updates.retry")}
-              </Button>
-            </>
-          )}
-        </div>
-      )}
-      {appUpdate.isSuccess && (
-        <p className="muted" role="status">
-          {appUpdate.data ? t("updates.app_restarting") : t("updates.msg.none")}
-        </p>
-      )}
-      {appUpdate.isError && (
-        <p className="fielderr" role="alert">
-          {t("updates.app_failed", { reason: String(appUpdate.error) })}
-        </p>
-      )}
-      {msg.known.map((m) => (
-        <p key={m.key} className="muted">
-          {t(m.key, { v: m.v })}
-        </p>
-      ))}
-      {/* откат службы: её сообщение «Update to X failed» — та же причина, что в блоке выше */}
-      {/* the Windows app (auto_locked) updates itself: the service's English advice about the install method is
-          not for this person */}
-      {msg.raw && rolled?.by !== "service" && !s.auto_locked && <ServiceDetails message={msg.raw} />}
-      {s.auto_locked ? (
-        // службу обновляет тот, кто её ставил (приложение для Windows): переключатель здесь не действует
-        <p className="muted upd__locked">{t("updates.locked")}</p>
-      ) : (
-        <>
-          <Row label={t("updates.auto")}>
-            <Switch
-              label={t("updates.auto")}
-              checked={s.auto}
-              disabled={!write || act.toggle.isPending}
-              onChange={(v) => act.toggle.mutate(v)}
-            />
-          </Row>
-          {/* how to update by hand: only when there is something to update */}
-          {!canInstall(s) && s.latest && <p className="muted">{t(`updates.manual_${s.install}`)}</p>}
-        </>
-      )}
-      <div>
-        <Button
-          variant="outline"
-          isDisabled={busy}
-          isPending={act.check.isPending}
-          onPress={() => act.check.mutate()}
-        >
-          {t("updates.check")}
-        </Button>
-      </div>
-      {err && (
-        <div className="fielderr" role="alert">
-          <p>
-            {err instanceof ApiError && err.status
-              ? problemTitle(err.code, err.status, err.title)
-              : t("region.offline")}
-          </p>
-          {err instanceof ApiError && err.detail && <ServiceDetails message={err.detail} />}
-        </div>
-      )}
-    </section>
+            {row.advice && ` · ${row.advice}`}
+          </span>
+        }
+        fault={row.fault}
+        why={row.why && <span className="upd__raw">{row.why}</span>}
+      >
+        {button && (
+          <Button
+            size="sm"
+            variant={button === "install" || button === "restart" ? "primary" : "outline"}
+            isPending={busy}
+            onPress={start}
+          >
+            {busy && <span className="setwheel" aria-hidden="true" />}
+            {t(`updates.${button}`)}
+          </Button>
+        )}
+      </Row>
+      {!s.auto_locked && <Auto s={s} write={write} />}
+    </>
   );
+}
+
+function Auto({ s, write, way }: { s: UpdateStatus; write: boolean; way?: string }) {
+  const { t } = useTranslation();
+  const { toggle } = useUpdateActions();
+  const name = t("updates.auto");
+  const fault = toggle.error && errorText(toggle.error, t("region.offline"));
+  const control = (
+    <Switch
+      label={name}
+      checked={s.auto}
+      disabled={!write || toggle.isPending}
+      onChange={(v) => toggle.mutate(v)}
+    />
+  );
+  if (way) return <Item name={name} state={way} action={control} fault={fault} />;
+  return (
+    <Row label={name} fault={fault}>
+      {control}
+    </Row>
+  );
+}
+
+export function AutoResult({ way }: { way: string }) {
+  const s = useUpdates().data;
+  const session = useQuery(q.session());
+  if (!s || s.auto_locked || s.install === "docker") return null;
+  return <Auto s={s} write={session.data?.can_write !== false} way={way} />;
 }

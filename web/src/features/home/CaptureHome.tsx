@@ -2,17 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { findWindow } from "../../app/shell/find";
+import { tabs } from "../../app/tabs/store";
 import { Icon } from "../../ui/icons";
-import { canWave, playSaveWave, stopSaveWave } from "../../ui/motion/saveWave";
+import { playSaveWave, stopSaveWave, warmSaveWave } from "../../ui/motion/saveWave";
 import { useProfileName } from "../settings/profile";
-import { DictationButton } from "../speech/DictationButton";
 import { QuickWrite } from "../write/QuickWrite";
+import { failed, UNDO_MS } from "../write/submitQueue";
 import { ThoughtSuggestions } from "./ThoughtSuggestions";
 import "./capture.css";
 
-const searchInput = '[role="search"] input';
-const returnFocus = new Map<number, { key: string; selector: string; noteRef?: string }>();
+// where the focus stood, by the key of the history entry
+const returnFocus = new Map<string, { selector: string; noteRef?: string }>();
 
 function greeting(hour: number) {
   if (hour < 5) return "capture.night";
@@ -21,26 +24,60 @@ function greeting(hour: number) {
   return "capture.evening";
 }
 
-export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
+interface Receipt {
+  scope: string;
+  ref: string;
+  title: string;
+  wave: boolean;
+  undo?: () => Promise<void>;
+}
+
+export function CaptureHome() {
   const { t } = useTranslation();
   const { name } = useProfileName();
   const session = useQuery(q.session());
   const scope = JSON.stringify([session.data?.base, session.data?.agent]);
   const canWrite = session.data?.can_write;
-  const [receipt, setReceipt] = useState<{ scope: string; ref: string; wave?: boolean } | null>(null);
-  useEffect(() => stopSaveWave, []);
-  const saved = receipt?.scope === scope ? receipt.ref : undefined;
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   useEffect(() => {
-    if (canWrite && window.matchMedia("(pointer: fine)").matches && document.activeElement === document.body)
+    if (!receipt?.undo) return;
+    const timer = setTimeout(() => {
+      setReceipt((now) => (now === receipt ? { ...receipt, undo: undefined } : now));
+    }, UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [receipt]);
+  const undo = async (saved: Receipt) => {
+    if (!saved.undo) return;
+    setReceipt({ ...saved, undo: undefined });
+    try {
+      await saved.undo();
+      setReceipt((now) => (now?.ref === saved.ref ? null : now));
+    } catch (error) {
+      failed(errorText(error, t("write.not_undone")));
+    }
+  };
+  useEffect(() => {
+    if (!canWrite) return;
+    const idle = window.setTimeout(warmSaveWave, 600);
+    return () => {
+      window.clearTimeout(idle);
+      stopSaveWave();
+    };
+  }, [canWrite]);
+  const saved = receipt?.scope === scope ? receipt : undefined;
+  useEffect(() => {
+    const at = document.activeElement;
+    // nobody has the focus yet; after the search window the page itself has it
+    const free = at === document.body || at?.id === "main";
+    if (canWrite && free && window.matchMedia("(pointer: fine)").matches)
       document
         .querySelector<HTMLTextAreaElement>("textarea[data-home-input]")
         ?.focus({ preventScroll: true });
   }, [canWrite]);
   const router = useRouter();
   useLayoutEffect(() => {
-    const entry = router.state.location.state;
-    const previous = returnFocus.get(entry.__TSR_index);
-    if (previous?.key && previous.key === entry.__TSR_key) {
+    const previous = returnFocus.get(router.state.location.state.__TSR_key ?? "");
+    if (previous) {
       const source =
         previous.noteRef &&
         Array.from(document.querySelectorAll<HTMLElement>("[data-thought-ref]")).find(
@@ -50,24 +87,15 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
     }
     return router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
       const state = fromLocation?.state;
-      if (!state?.__TSR_key || state.__TSR_index === toLocation.state.__TSR_index) return;
+      if (!state?.__TSR_key || tabs.stays(state, toLocation.state)) return;
       const active = document.activeElement;
       const noteRef = active instanceof HTMLElement ? active.dataset.thoughtRef : undefined;
-      const selector = noteRef
-        ? ".thought-suggestions h2"
-        : [searchInput, ".map-entry"].find((candidate) => active?.closest(candidate));
-      if (selector) returnFocus.set(state.__TSR_index, { key: state.__TSR_key, selector, noteRef });
-      else returnFocus.delete(state.__TSR_index);
+      if (noteRef) returnFocus.set(state.__TSR_key, { selector: ".thought-suggestions h2", noteRef });
+      else returnFocus.delete(state.__TSR_key);
     });
   }, [router]);
   return (
     <div className="capture-home">
-      {mapEnabled && (
-        <Link to="/" search={{ view: "map" }} className="map-entry">
-          <Icon name="mapNodes" />
-          {t("map.name")}
-        </Link>
-      )}
       <section className="capture-center" aria-labelledby="capture-greeting">
         <h1 id="capture-greeting">
           {name
@@ -78,46 +106,42 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
           <QuickWrite
             key={scope}
             about={null}
-            focusSearch={() => document.querySelector<HTMLInputElement>(searchInput)?.focus()}
+            focusSearch={findWindow.open}
             home={{
               scope,
               belowComposer: (text) => (
                 <>
                   {saved && (
-                    <div key={saved} className="capture-receipt" role="status">
-                      {!receipt?.wave && (
+                    <div key={saved.ref} className="capture-receipt" role="status">
+                      {!saved.wave && (
                         <span className="capture-flight" aria-hidden="true">
                           ✦
                         </span>
                       )}
-                      <Icon name="check" />
-                      <span>{t("capture.saved")}</span>
-                      <Link to="/atom/$ref" params={{ ref: saved }} search={{ view: "human" }}>
-                        {t("capture.open")}
+                      <Icon name="tick" />
+                      <Link to="/atom/$ref" params={{ ref: saved.ref }}>
+                        {saved.title}
                       </Link>
+                      {saved.undo && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button type="button" className="navlink" onClick={() => void undo(saved)}>
+                            {t("write.undo")}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                   <ThoughtSuggestions text={text} scope={scope} />
                 </>
               ),
-              onSaved: (ref) => {
-                // the wave starts at the save button, read now: the button goes once the field is empty
-                const button = document.querySelector<HTMLElement>(".thought-submit");
-                const root = button?.closest("main");
-                const content = root?.firstElementChild;
-                const wave = !!button && !!root && content instanceof HTMLElement && canWave();
-                setReceipt({ scope, ref, wave });
-                if (wave) void playSaveWave(root, content, button.getBoundingClientRect());
+              onSaved: (ref, title, undo) => {
+                // the wave leaves the text field itself, whichever way the thought was sent
+                const field = document.querySelector<HTMLElement>(".thought-composer");
+                const root = field?.closest("main");
+                const wave = !!field && !!root && playSaveWave(root, field);
+                setReceipt({ scope, ref, title, wave, undo });
               },
-              // dictation belongs to the device of a local service: off on a team server (Session.off)
-              dictation: (onTranscript, disabled, onBusyChange) =>
-                session.data?.off?.includes("speech") ? null : (
-                  <DictationButton
-                    onTranscript={onTranscript}
-                    disabled={disabled}
-                    onBusyChange={onBusyChange}
-                  />
-                ),
             }}
           />
         ) : session.isPending ? (

@@ -1,6 +1,6 @@
 import en from "./i18n/en.json";
 import ru from "./i18n/ru.json";
-import { liveLine, others, sinceTime } from "./state";
+import { liveLine, others } from "./state";
 
 const me = "u-me";
 const p = (uid: string, name: string, since: string, device?: string) => ({
@@ -33,18 +33,16 @@ test("my other computer is said only when nobody else edits", () => {
   expect(others([p(me, "Я", "1", "Ноутбук")], me)).toHaveLength(1);
 });
 
-test("a person without a name is someone, and the time is the clock of the person", () => {
+test("a person without a name is someone", () => {
   expect(liveLine([{ uid: "x", name: null, since: "1" }], me, false, "Кто-то")).toMatchObject({
     a: "Кто-то",
   });
-  expect(sinceTime("2026-12-26T14:05:00Z", "ru")).toMatch(/\d\d:\d\d/);
-  expect(sinceTime("nonsense", "ru")).toBeNull();
 });
 
 test("the words fit a phone line in both languages, the longest names put in", () => {
   const long = "Александра Константиновна";
-  for (const words of [ru.live, en.live]) {
-    for (const text of Object.values(words)) {
+  for (const { why, ...words } of [ru.live, en.live]) {
+    for (const text of [...Object.values(words), ...Object.values(why)]) {
       const filled = text.replace("{{names}}", `${long}, ${long}`).replace(/\{\{\w+\}\}/g, long.slice(0, 12));
       expect(filled.length).toBeLessThanOrEqual(90);
     }

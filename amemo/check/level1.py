@@ -20,6 +20,10 @@ submit перечитывает под блокировкой в транзак�
 Запись одна — атом (спецификация objects-as-atoms): предложение с устаревшим target entity переводится в атом
 (legacy_entities.as_atom_payload) со сведением deprecated_target (info: статус не меняет); ссылки ent: — постоянный псевдоним atm:.
 Место замечания — метка записи (@имя, items[i], links[i]) и путь поля через «: »: «@a1: sources[0].selectors».
+
+outside — пакет пришёл от программы через внешний вход (инструмент, HTTP, команда): судится ещё и то, как написана
+запись (writing.py). tidy — у записи программы, и своей (Каталист), поправляется оформление текста (textform.py), до
+суда. Человек, обмен, импорт, личная копия и карточка документа ни того ни другого не видят.
 """
 from __future__ import annotations
 
@@ -27,18 +31,21 @@ import functools
 import json
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, lang, legacy_entities, model_v1, packs
+from .. import (authorship, canon, cards, lang, legacy_entities, model_v1, packs, records, textform, verbatim,
+               visibility)
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
-from . import templates, units
+from . import templates, units, writing
 from .report import Report
 from .templates import Rules
+from .writing import LABEL_MAX
 
 LEVEL = 1
 MODELS = {"atom": model_v1.AtomPayload}
@@ -55,9 +62,6 @@ VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifi
 NAME = re.compile(r"@[a-z0-9_]+")
 UUID7 = re.compile(canon.UUID7)
 WHAT = {"atom": "an atom"}
-# название — предмет записи, а не утверждение целиком: длиннее — замечание «сведения» (статус не меняет, в очередь
-# не ставит), чтобы агент перенёс утверждение в текст
-LABEL_MAX = 80
 # semantic relations between thoughts that a model may only propose for independent review (amemo/link_review.py)
 REVIEWED_RELS = frozenset({"answers", "refines", "example_of", "depends_on", "contradicts", "see_also"})
 
@@ -102,6 +106,7 @@ class Prepared:
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
     distinct_from: list[dict] = field(default_factory=list)
     distinct_ok: list[dict] = field(default_factory=list)   # те из них, что уровень 4 назвал той же вещью
+    text_refs: records.TextRefs = field(default_factory=dict)   # новые ссылки на записи этой же пачки
 
 
 @dataclass
@@ -142,13 +147,115 @@ class _Link:
     symmetric: bool
 
 
+def unknown_link(number: int) -> str:
+    return f"No such record: link {number} in this text. Use amemo_search or leave plain words."
+
+
+def _link_reader(conn, crystal=None, *, program=None):
+    """У входов и шагов Каталиста предел чтения уже задан. При прямом вызове нужны права у владельца."""
+    from .. import crystals, identity, rights, team
+    from ..versions import store
+    if team.initialised(conn):
+        return visibility.using([crystals.main_id(conn)])
+    allowed = visibility.current()
+    if allowed is None:
+        owner = identity.current()
+        who = rights.program_of(program) if program is not None else rights.CATALYST
+        allowed = rights.of(conn, owner, who).visible if owner else frozenset()
+    if crystal is not None and store.is_cloud(conn, crystal):
+        allowed = allowed.intersection([crystal])
+    return visibility.using(allowed)
+
+
+def visible_text_refs(conn, refs: Collection[str]) -> dict[str, uuid.UUID]:
+    """Записи, которые можно открыть по этим адресам, без исключения для прежних ссылок в about."""
+    ids = records.resolve_many(conn, sorted(refs))
+    if not ids:
+        return {}
+    current = {rid for rid, in conn.execute(
+        f"SELECT a.id FROM atom a JOIN {records.present_sql('a.id')} c ON true "
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (list(ids.values()),))}
+    return {ref: rid for ref, rid in ids.items() if rid in current}
+
+
+def catalyst_text(conn, text: str, before: str = "", *, crystal=None) -> str:
+    """В новом тексте Каталиста от ссылки, которую он не может открыть, остаются её слова. crystal — кристалл записи:
+    в облачном откроется только то, что есть и там (_cloud_links)."""
+    if "[[" not in text:
+        return text
+    # Правка подписи не меняет адрес ссылки, и цель может быть за пределами выбранных записей.
+    kept = Counter(ref for _, _, _, ref, _ in textform.link_spans(before))
+    added, targets = [], set()
+    for start, end, _, ref, _ in textform.link_spans(text):
+        if kept[ref]:
+            kept[ref] -= 1
+            continue
+        added.append((start, end, ref))
+        try:
+            records.parse_ref(ref)
+        except RecordError:
+            continue
+        targets.add(ref)
+    if not added:
+        return text
+    with _link_reader(conn, crystal):
+        visible = set(visible_text_refs(conn, targets))
+    if crystal is not None:
+        visible |= _cloud_links(conn, crystal, targets - visible, program=None, forwarding=True).keys()
+    parts, last = [], 0
+    for start, end, ref in added:
+        if ref not in visible:
+            parts.extend((text[last:start], textform.link_words(text[start:end])))
+            last = end
+    return "".join(parts) + text[last:]
+
+
+def _cloud_links(conn, crystal, refs: set[str], *, program: str | None, forwarding=False) -> dict[str, str]:
+    """Своя запись по UUID годится, если автору видны и она, и её версия в облачном кристалле."""
+    from .. import sync_ids
+    from ..versions import store
+    if not refs or not store.is_cloud(conn, crystal):
+        return {}
+    with _link_reader(conn, program=program):
+        named = {r: rid for r in refs if (rid := records.parse_ref(r)[1]) is not None}
+        own = visible_text_refs(conn, named.keys())
+        if forwarding:
+            # Ids.body_out отправит именно написанный id, даже после объединения записей.
+            own = {r: named[r] for r in own}
+        held = sync_ids.held(conn, crystal, own.values(), outside=True)
+        ids = sync_ids.Ids(conn, None, crystal)
+        there = {ref: f"atm:{local}" for ref, rid in own.items()
+                 if rid in held and (local := ids.record(held[rid])) is not None}
+        with visibility.using([crystal]):
+            visible = visible_text_refs(conn, set(there.values()))
+    return {ref: addr for ref, addr in there.items() if addr in visible}
+
+
+def forwarded_text_refs(conn, crystal, refs: set[str], agent: str) -> set[str]:
+    """Адреса из текста программы, которые откроются в облачном кристалле после перевода id при отправке."""
+    valid = set()
+    for ref in refs:
+        try:
+            records.parse_ref(ref)
+        except RecordError:
+            continue
+        valid.add(ref)
+    with _link_reader(conn, crystal, program=agent):
+        here = set(visible_text_refs(conn, valid))
+    return here | _cloud_links(conn, crystal, valid - here, program=agent, forwarding=True).keys()
+
+
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
-          redirects: bool = False, crystal=None) -> Batch:
+          redirects: bool = False, crystal=None, outside: bool = False, tidy: bool = False) -> Batch:
     """Уровень 1 над пачкой: замечания — в report, разобранная пачка — уровням 2–4. В базу ничего не пишет.
 
     proposals — check.Proposal (target, payload, record_id), links — тела связей LinkPayload. agent — кто пишет
-    (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются."""
+    (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются.
+    outside — пакет программы с внешнего входа: судится и то, как написаны записи (writing.py). tidy — оформление
+    её текста поправляет служба (textform.py)."""
     run = _Level1(conn, report, agent, crystal)
+    program = not (agent or "").startswith("person:")
+    run.outside, run.tidy = outside and program, tidy and program
     run.redirects = redirects             # подборка переносит объединения как есть (M5 рецензии)
     for i, proposal in enumerate(proposals):
         run.prepare(i, proposal)
@@ -166,6 +273,7 @@ class _Level1:
     def __init__(self, conn, report: Report, agent: str | None = None, crystal=None):
         from ..ontology import registry
         self.conn, self.report, self.agent = conn, report, agent
+        self.outside = self.tidy = False
         self.scoped = registry.available(conn)
         self.home = crystal
         if self.scoped and crystal is None:
@@ -242,8 +350,8 @@ class _Level1:
             return
         if deprecated:
             self.add("info", "deprecated_target", f"{label}: target",
-                     "target entity is deprecated: an object is an atom of a preset kind (kind instead of "
-                     "entity_class); the proposal was read as an atom", target="entity")
+                     "target entity is deprecated: write target atom, with kind instead of "
+                     "entity_class; the proposal was read as an atom", target="entity")
         if named:
             if ref in self.names:
                 self.schema(f"{label}: ref", ["ref"],
@@ -259,12 +367,22 @@ class _Level1:
             item.base_revision = getattr(proposal, "base_revision", None)
             item.propose = getattr(proposal, "propose", None)
             item.together = getattr(proposal, "together", None)
-            item.basis_kept = getattr(proposal, "basis_kept", False)
+            item.basis_kept = getattr(proposal, "basis_kept", False) or self.catalyst_keeps(item, payload)
         self.select(item.crystal)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
         if item.ok:
             item.rules = self.rules(target, item.code)
+
+    def catalyst_keeps(self, item: Prepared, payload) -> bool:
+        """Каталист участника меняет на сервере слово или вид записи, а её основание остаётся прежним: он его не
+        ставил. В своём кристалле его правка этой проверки не проходит (enrichment)."""
+        basis = payload.get("basis") if isinstance(payload, dict) else None
+        if not (self.agent or "").startswith(authorship.KEEPER_THERE) or not isinstance(basis, str) \
+                or item.record_id is None or type(item.base_revision) is not int:
+            return False
+        return self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s AND payload->>'basis' = %s",
+                                 (item.record_id, item.base_revision, basis)).fetchone() is not None
 
     def distinct(self, item: Prepared, declared) -> None:
         """Форма distinct_from: список {ref, reason}; reason — от DISTINCT_REASON_MIN до DISTINCT_REASON_MAX знаков.
@@ -300,7 +418,6 @@ class _Level1:
             self.schema(f"{item.label}: record_id", ["record_id"], str(e))
             return
         t = item.target
-        from .. import visibility
         # облачный вызов: запись вне выдачи — «нет такой записи», как несуществующая (повтор ревью NEW-1)
         seen = visibility.sql(t) if t == "atom" else "TRUE"
         home_column = "crystal" if self.scoped else "NULL::uuid"
@@ -361,13 +478,11 @@ class _Level1:
         by_uuid = bool(UUID7.fullmatch(rest))
         by = "id" if by_uuid else "key"
         if by == "key" and self.scoped:
-            from .. import records
             try:
                 _, resolved = records.resolve(self.conn, ref, self.selected)
             except RecordError:
                 return None
             by, rest = "id", resolved
-        from .. import visibility
         home_column = "crystal" if self.scoped else "NULL::uuid"
         # A cloud edit can carry over an existing hidden UUID. Never resolve a
         # hidden label or use this exception to select the record being edited.
@@ -405,6 +520,7 @@ class _Level1:
     # --- записи ---
 
     def check_item(self, item: Prepared) -> None:
+        said = self.written(item) if self.outside or self.tidy else frozenset()
         body, label, target = item.payload, item.label, item.target
         scheme = CODE_FIELD[target]
         if item.code not in self.vocab[scheme]:
@@ -418,12 +534,101 @@ class _Level1:
                     self.resolve(ref, f"{label}: {where}", TARGET[prefixes[0]])
         self.field_rules(label, target, body, item.rules)
         self.hard_rules(label, target, body)
-        self.label_length(label, body)
+        self.label_length(label, body, said)
         self.basis_rules(label, body, kept=item.basis_kept)
 
-    def label_length(self, label: str, body: dict) -> None:
+    def written(self, item: Prepared) -> frozenset[tuple[str, str]]:
+        """Как написана запись (writing.py): текст из description переезжает в body, оформление поправляется
+        (textform.py), остальное — замечания. Правка судится по тому, что она меняет в ревизии, от которой начата
+        (base_revision): на сервере команды текущая может быть уже другой — тогда правка станет расхождением. Ответ —
+        (код, путь поля) сказанного, чтобы не повторять."""
+        row = None
+        if item.record_id is not None and item.base_revision is not None:
+            row = self.conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                    (item.record_id, item.base_revision)).fetchone()
+        if item.record_id is not None and row is None:
+            row = self.conn.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s",
+                                    (item.record_id,)).fetchone()
+        before = row[1] if row else None
+        fields = item.rules.fields
+        card = cards.is_card(item.code, item.payload)
+        judge = self.outside and not card
+        moved = writing.to_body(item.payload, fields=fields, before=before) if judge else None
+        if moved is not None:
+            item.payload = moved
+            self.add("info", "text_place", f"{item.label}: description",
+                     "description was moved to body: all text of a record goes there.")
+        if self.tidy and not card:
+            exact = verbatim.overlay(self.conn, "atom", row[0], before) if row else None
+            item.payload, tidied = textform.tidied(item.payload, exact)
+            for path in tidied:
+                self.add("info", "text_form", f"{item.label}: {path}",
+                         "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")
+        self.text_links(item, before)
+        found = writing.judge(item.payload, fields=fields, before=before) if judge else []
+        for f in found:
+            self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)
+        return frozenset((f.code, f.path) for f in found)
+
+    def text_links(self, item: Prepared, before: dict | None) -> None:
+        """Только добавленные ссылки, в том числе в тексте карточки и у Каталиста."""
+        kept = Counter((link.ref, link.words) for link in textform.links(before or {}))
+        added = []
+        for link in textform.links(item.payload):
+            if kept[link.ref, link.words]:
+                kept[link.ref, link.words] -= 1
+                if link.ref not in self.names:      # старый сервер мог оставить ссылку на @имя как есть
+                    continue
+            added.append(link)
+        if not added:
+            return
+        # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.
+        with _link_reader(self.conn, item.crystal, program=self.agent or "") as allowed:
+            targets = {}
+            seen = set()
+            for ref in {link.ref for link in added}:
+                if ref.startswith("@"):
+                    node = self.node(ref)
+                    if node is None or node.target != "atom":
+                        continue
+                    other = self.items[node.identity[1]]
+                    if not other.ok:                 # ошибка в самой записи уже отклоняет пачку
+                        seen.add(ref)
+                        continue
+                    if other.crystal not in allowed or \
+                            (other.payload.get("scope") or {}).get("visibility") == "private":
+                        continue
+                    if other.record_id is None:
+                        if visibility.current_atoms() is None:
+                            seen.add(ref)
+                    else:
+                        targets[ref] = f"atm:{other.record_id}"
+                    continue
+                try:
+                    records.parse_ref(ref)
+                except RecordError:
+                    continue
+                targets[ref] = ref
+            visible = visible_text_refs(self.conn, set(targets.values()))
+            seen.update(ref for ref, addr in targets.items() if addr in visible)
+        others = {r for r in targets.keys() - seen if not r.startswith("@")}
+        there = _cloud_links(self.conn, item.crystal, others, program=self.agent or "")
+        for link in added:
+            ref = link.ref
+            if ref not in seen and ref not in there:
+                where = f"{item.label}: {link.field}.{link.slot}"
+                self.add("violation", "ref_unknown", where, unknown_link(link.number),
+                         link=link.number, skill=writing.SKILL)
+            elif ref.startswith("@") or ref in there:
+                item.text_refs.setdefault((link.field, link.slot), []).append((link.at, ref, there.get(ref, ref)))
+
+    def label_length(self, label: str, body: dict, said: Collection[tuple[str, str]] = ()) -> None:
+        """Название — предмет записи, а не утверждение целиком: длиннее LABEL_MAX — замечание «сведения» (статус не
+        меняет, в очередь не ставит), чтобы агент перенёс утверждение в текст; said — о чём уже сказано отказом."""
         names = body.get("label")
         for slot, text in (names.items() if isinstance(names, dict) else []):
+            if ("label_long", f"label.{slot}") in said:
+                continue
             if isinstance(text, str) and len(text) > LABEL_MAX:
                 self.add("info", "label_long", f"{label}: label.{slot}",
                          f"the label is {len(text)} characters, more than {LABEL_MAX}: a label names the subject of "
@@ -560,7 +765,10 @@ class _Level1:
                      "Only a person (agent person:) can set basis author — the author's own statement.",
                      basis=basis, agent=self.agent)
         if basis in ("default", "assumed") and not body.get("derived_from"):
-            self.add("warning", "basis_without_rule", f"{label}: basis",
+            # a program writes down a decision or a lesson of a talk: there is no rule to name, and a warning would
+            # send every such record to the person
+            talk = self.outside and self.families.get(body.get("kind")) != "source"
+            self.add("info" if talk else "warning", "basis_without_rule", f"{label}: basis",
                      f"basis {basis} without derived_from: the rule of the method it rests on is not named.",
                      basis=basis)
         if body.get("confidence") is not None and person:
@@ -571,6 +779,7 @@ class _Level1:
 
     def check_link(self, i: int, payload) -> _Link | None:
         """Тело связи, вид, концы и пара их видов; связь, годная для правил шаблонов, — _Link."""
+        from ..ontology.registry import same_relation
         self.select(self.home)
         label = f"links[{i}]"
         if not self.parse(model_v1.LinkPayload, payload, label):
@@ -582,7 +791,7 @@ class _Level1:
         target_concept = self.vocab['rel'].get(rel)
         self.select(self.home_of(src))
         concept = self.vocab["rel"].get(rel)
-        if src and dst and target_concept != concept:
+        if src and dst and target_concept != concept and not same_relation(rel, concept, target_concept):
             self.add('violation', 'link_pair', label, 'The endpoint ontologies disagree on the relation.', rel=rel)
         if concept is None:
             self.add("violation", "unknown_code", f"{label}: rel",
@@ -618,6 +827,10 @@ class _Level1:
                      f"A model does not write the link {rel} between atoms directly: propose it for independent "
                      f"review (amemo_link_propose) with a quote from each revision.", rel=rel, agent=self.agent)
             return None
+        if self.outside:
+            finding = writing.link_sort(rel, writing.sort_of(src.code), writing.sort_of(dst.code))
+            if finding is not None:
+                self.add(finding.severity, finding.code, label, finding.message, **finding.details)
         return _Link(label, rel, src, dst, bool(concept.get("symmetric")))
 
     def node_rules(self, node: _Node) -> Rules | None:

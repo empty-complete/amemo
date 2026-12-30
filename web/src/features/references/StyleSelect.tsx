@@ -4,8 +4,10 @@ import { useTranslation } from "react-i18next";
 import type { ReferenceStyle } from "../../api/references";
 import { Select } from "../../ui/Select";
 import { settingsWindow } from "../settings/store";
+import { styleGroups } from "./styleGroups";
+import "../styles/i18n/load";
 
-/** The last row «Стили…»: it opens Settings → «Стили», it is not a style. */
+/** The last row «Стили…»: it opens «Библиография» of the settings, it is not a style. */
 const MANAGE = "__styles__";
 
 export function styleName(t: TFunction, s: ReferenceStyle, lang: string): string {
@@ -27,12 +29,16 @@ export function StyleSelect({
     <Select
       label={t("refs.style")}
       value={value}
-      onChange={(id) => (id === MANAGE ? settingsWindow.open("styles") : onChange(id))}
+      onChange={(id) => (id === MANAGE ? settingsWindow.open("documents/library/style") : onChange(id))}
     >
-      {styles.map((s) => (
-        <option key={`${s.origin}:${s.id}`} value={s.id}>
-          {styleName(t, s, i18n.language)}
-        </option>
+      {styleGroups(styles).map(({ key, items }) => (
+        <optgroup key={key} label={t(`styles.${key}`)}>
+          {items.map((s) => (
+            <option key={s.id} value={s.id}>
+              {styleName(t, s, i18n.language)}
+            </option>
+          ))}
+        </optgroup>
       ))}
       <option value={MANAGE}>{t("refs.do.styles")}</option>
     </Select>

@@ -1,68 +1,83 @@
-.changes {
-  display: grid;
-  gap: var(--s-md);
-}
-.changes__filters {
+.change,
+.change-link,
+.change-chips {
   display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.change-chips {
   flex-wrap: wrap;
-  gap: var(--s-sm);
 }
-.day h2 {
-  margin: 0 0 var(--s-2xs);
-  font-size: var(--t-label);
-  font-weight: 500;
-  color: var(--muted);
-}
-.ev {
-  display: grid;
-  grid-template-columns: 3.5rem minmax(0, 20rem) minmax(0, 1fr);
-  gap: var(--s-sm);
-  align-items: baseline;
-  padding: var(--s-xs) var(--s-2xs);
-  border-bottom: 1px solid var(--separator);
-  font-size: var(--t-label);
-}
-.ev time {
-  color: var(--muted);
+.change-count,
+.change time {
   font-variant-numeric: tabular-nums;
 }
-.ev__what {
-  color: var(--ink-2);
-}
-.ev__revert {
-  display: block;
-  margin-top: var(--s-2xs);
+.change-count,
+.change {
   color: var(--muted);
 }
-button.ev__revert,
-.ev__revert button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
+.change {
+  display: grid;
+  grid-template-columns: 3rem 8.5rem minmax(0, 1fr) 8.5rem 10.5rem;
+  gap: 0 var(--s-sm);
+  min-height: 2.5rem;
 }
-button.ev__revert:hover,
-.ev__revert button:hover {
-  text-decoration: underline;
+.change + .change {
+  border-top: 1px solid var(--separator);
 }
-.ev__rec {
-  min-width: 0;
+.change-name,
+.change-crystal,
+.change-link [data-name] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--foreground);
-  text-decoration: none;
 }
-.ev__rec:hover {
+.change-title,
+.change-link {
+  min-width: 0;
+  color: var(--foreground);
+}
+.change-link {
+  min-height: 2.5rem;
+}
+.change-link > :last-child,
+.change-link > :nth-child(2) {
+  flex: none;
+  max-width: 55%;
+  color: var(--ink-2);
+}
+.change-link:hover [data-name] {
   text-decoration: underline;
 }
-@media (max-width: 40rem) {
-  .ev {
-    grid-template-columns: 3.5rem minmax(0, 1fr);
+.change > .unfold {
+  grid-column: 3 / -1;
+}
+@container news (width < 60rem) {
+  .change {
+    grid-template-columns: 3rem 7rem minmax(0, 1fr) 6.5rem 5rem;
   }
-  .ev__rec {
-    grid-column: 2;
+  .change .need-actions {
+    gap: var(--s-2xs);
+    flex-wrap: wrap;
+  }
+}
+@container news (width < 44rem) {
+  .change {
+    grid-template-columns: 3rem auto minmax(0, 1fr) auto;
+    padding-block: var(--s-xs);
+  }
+  .change-title {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .change:has(.need-actions) .change-title {
+    grid-column-end: 4;
+  }
+  .change > .need-actions {
+    grid-area: 1 / 4 / 2 / 5;
+    gap: var(--s-xs);
+  }
+  .change > .unfold {
+    grid-column: 1 / -1;
+    padding-inline-start: var(--s-sm);
   }
 }

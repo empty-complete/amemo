@@ -178,12 +178,15 @@ def test_the_roles_of_a_unit_are_read_together_and_are_those_of_each_revision(si
         return [r[0] for r in a.conn.execute("SELECT id FROM atom_revision WHERE changeset_id = %s",
                                              (made["changeset_id"],)).fetchall()]
 
-    typed = written(doc("Ель одна"), doc("Ель две"), {**doc("Ель три"), "tags": ["ель"]})
+    typed = written(doc("Ель одна"), doc("Ель две", body={"ru": "Срок  14 дней."}),
+                    {**doc("Ель три"), "tags": ["ель"]})
     model = written(doc("Сосна от модели"), agent="model:claude")
     tags.rename(a.conn, "ель", "ёлка", agent=a.agent)           # a rename keeps the role of the text under it
+    [untidy] = a.conn.execute("SELECT atom_id FROM atom_current WHERE payload->'label'->>'ru' = 'Ель две'").fetchone()
+    assert tags.tidy(a.conn, untidy, 1, agent=a.agent) == (2, True)             # and a tidied layout too
     renamed = [r[0] for r in a.conn.execute("SELECT r.id FROM atom_revision r JOIN changeset c ON c.id = "
-                                            "r.changeset_id WHERE c.check_report->>'format' = 'amem.tags/1'")]
-    assert len(typed) == 3 and len(model) == len(renamed) == 1
+                                            "r.changeset_id WHERE c.report_format IN ('amem.tags/1', 'amem.form/1')")]
+    assert len(typed) == 3 and len(model) == 1 and len(renamed) == 2
     everything = typed + model + renamed
     want = {**{r: "author" for r in typed + renamed}, model[0]: "agent"}
     many, few = _Counted(a.conn), _Counted(a.conn)
@@ -249,6 +252,66 @@ def test_an_edit_sent_twice_with_one_client_key_keeps_one_revision_and_one_signa
                        typed=True)
     assert again.get("replayed") is True and first["changeset_id"] == again["changeset_id"]
     assert [r[1] for r in _server_rows(two)] == ["author", "author"]      # публикация и одна правка
+
+
+def test_an_edit_of_a_program_is_tidied_before_it_is_signed(signing):
+    """Оформление поправляет компьютер программы, до подписи: на сервере подпись по-прежнему от этого текста. Прежний
+    абзац человека — буква в букву."""
+    from sync_support import doc
+    two = signing
+    a = two["a"]
+    record = _published(a, doc("Сушка сосны", body={"ru": "Срок\u00a0 14 дней."}))["records"][0]["record_id"]
+    api.submit(a.conn, a.store, a.docs, agent="model:claude", outside=True, tidy=True, proposals=[
+        {"target": "atom", "record_id": record, "base_revision": 1,
+         "payload": doc("Сушка сосны", body={"ru": "Срок\u00a0 14 дней.\n\nНужно:\n• штабель\n• навес"})}])
+    _, role, _, fits, payload = _server_rows(two)[-1]
+    assert (role, fits) == ("agent", True)
+    assert payload["body"] == {"ru": "Срок\u00a0 14 дней.\n\nНужно:\n\n- штабель\n- навес"}
+
+
+def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_the_person(signing):
+    """Сервер восстановили из старой копии, а человек правит текст, который программа написала после неё."""
+    from amemo import sync
+    from sync_support import doc
+    from test_sync_recheck import _lost_revision, _of_a_program
+    two = signing
+    a, b, server = two["a"], two["b"], two["server"]
+
+    def edited(record, label) -> None:
+        api.submit(a.conn, a.store, a.docs, agent=a.agent, typed=True, proposals=[
+            {"target": "atom", "record_id": record, "base_revision": 2, "payload": doc(label)}])
+
+    def texts(record, state="none") -> list:
+        return server.execute(
+            "SELECT r.payload->'label'->>'ru', c.agent, s.role FROM atom_revision r JOIN changeset c "
+            "ON c.id = r.changeset_id LEFT JOIN revision_signature s ON s.revision = r.id WHERE r.atom_id = %s "
+            "AND r.review_state = %s ORDER BY r.n", (record, state)).fetchall()
+
+    record = str(_of_a_program(a, "Сушка дуба"))
+    lost = _lost_revision(a, uuid.UUID(record), "Сушка дуба, по нормам", agent="model:claude")
+    edited(record, "Сушка дуба, по нормам и опыту")
+    assert texts(record)[1:] == [("Сушка дуба, по нормам", "model:claude.alex", "agent"),
+                                 ("Сушка дуба, по нормам и опыту", a.agent, "author")]
+    assert server.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone()
+    # новейший текст программы над текстом человека сервер оставляет ждать: подпись программы стоит и под ним
+    record = _published(a, doc("Сушка клёна"))["records"][0]["record_id"]
+    _lost_revision(a, uuid.UUID(str(record)), "Сушка клёна, по нормам", agent="model:claude")
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert texts(record, "pending") == [("Сушка клёна, по нормам", "model:claude.alex", "agent")]
+    # над текстом человека слова программы ждали бы там решения, и правка стала бы расхождением: они уходят с ней
+    record = _published(a, doc("Сушка ели"))["records"][0]["record_id"]
+    _lost_revision(a, uuid.UUID(str(record)), "Сушка ели, по нормам", agent="model:claude")
+    edited(record, "Сушка ели, по нормам и опыту")
+    assert texts(record) == [("Сушка ели", a.agent, "author"), ("Сушка ели, по нормам и опыту", a.agent, "sender")]
+    # сервер успел уйти вперёд: слова программы уходят с правкой, но человек их автором не назван
+    record = _published(a, doc("Сушка липы"))["records"][0]["record_id"]
+    b.exchange()
+    _lost_revision(a, uuid.UUID(str(record)), "Сушка липы, по нормам", agent="model:claude")
+    b.write(records=[(record, 1, doc("Сушка липы у коллеги"))])
+    a.exchange()
+    edited(record, "Сушка липы, по нормам и опыту")
+    assert texts(record)[1:] == [("Сушка липы у коллеги", b.agent, None)]
+    assert texts(record, "pending") == [("Сушка липы, по нормам и опыту", a.agent, "sender")]
 
 
 # --- подборка: подписи и keys.jsonl (часть 8) ---

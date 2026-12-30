@@ -1,12 +1,12 @@
 {
-  "about": "Words of the interface: what to write and, in do_not_write, what never to write in a text a person sees. do_not_write holds regular expressions (case-insensitive, Unicode); i18n/strings.test.ts checks every string bundle against them. The words of Catalyst's chat (what a term means, its forms) live in amemo/agents/glossary.json.",
+  "about": "Words of the interface: what to write and, in do_not_write, what never to write in a text a person sees. do_not_write holds regular expressions (case-insensitive, Unicode); i18n/strings.test.ts checks every string bundle against them. The words Catalyst himself is given (what a term means) live in amemo/agents/glossary.json.",
   "terms": [
     {
       "id": "ai",
-      "ru": "AI",
-      "en": "AI",
-      "note": "Who writes besides people: «AI» for what programs wrote, the name of the program (Claude Code, Codex) where a real one is meant, «программа» for the program itself.",
-      "do_not_write": { "ru": ["агент"], "en": ["(?<!\\{\\{)\\bagents?\\b(?!\\.md|\\}\\})"] }
+      "ru": "агент",
+      "en": "agent",
+      "note": "Who writes besides people: «агент» for what programs wrote, the name of the program (Claude Code, Codex) where a real one is meant, «программа» for the program itself.",
+      "do_not_write": { "ru": ["(?<![\\p{L}])(AI|ИИ)(?![\\p{L}])"], "en": ["\\bAI\\b"] }
     },
     {
       "id": "move",
@@ -40,7 +40,7 @@
       "id": "check",
       "ru": "проверка",
       "en": "review",
-      "note": "The queue of records waiting for a person's decision.",
+      "note": "One agent looks over the records of another; a person confirms nothing.",
       "do_not_write": { "ru": ["(?<![\\p{L}])ревью"], "en": [] }
     },
     {
@@ -54,18 +54,25 @@
       "id": "address",
       "ru": "адрес",
       "en": "address",
-      "note": "The way cloud chats reach amemo; how it is made stays behind the scenes.",
+      "note": "The way a site or an app on another computer reaches amemo; how it is made stays behind the scenes.",
       "do_not_write": { "ru": ["туннел", "воронк"], "en": ["tunnel", "funnel"] }
     },
     {
       "id": "record",
       "ru": "запись",
       "en": "record",
-      "note": "What a person writes and finds. A thing the notes are about is «объект»; its type is «вид».",
+      "note": "What a person writes and finds. A person or a project is a record too. Only the settings section is called «Атомы».",
       "do_not_write": {
-        "ru": ["сущност", "класс объект", "(?<![а-яё])атом"],
-        "en": ["\\bentit(y|ies)\\b", "(?<!\\{\\{)\\batoms?\\b(?!\\}\\})"]
+        "ru": ["сущност", "объект", "(?<![а-яё])атом"],
+        "en": ["\\bentit(y|ies)\\b", "\\bobjects?\\b", "(?<!\\{\\{)\\batoms?\\b(?!\\}\\})"]
       }
+    },
+    {
+      "id": "pass_card",
+      "ru": "Pass Card",
+      "en": "Pass Card",
+      "note": "What a person signs and shows about themselves. One name in every language; in Russian feminine and not declined: «ваша Pass Card».",
+      "do_not_write": { "ru": ["визит(к|ок)"], "en": ["business card"] }
     },
     {
       "id": "plain",

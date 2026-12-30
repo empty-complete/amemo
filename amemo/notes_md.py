@@ -3,9 +3,10 @@
 источников — в «Источники/» под исходными именами (а не по хэшу, как в подборке amem.bundle/2).
 
 Заметка — YAML-шапка (amemo_id, вид, статус, теги, псевдонимы, «о чём» ссылками [[…]]) и текст: тело записи,
-значения таблицей, формула, таблица, связи и источники ссылками на файлы. Имя файла — название записи без знаков,
-запрещённых в именах файлов и ссылках Obsidian; повтор в одной папке — « (2)». Ссылки между заметками — полным
-путём без «.md» и с подписью: [[Проекты/Кампус/Нагрузка|Нагрузка]] — так они однозначны при одинаковых именах.
+«Решили» отклонения, значения таблицей, формула, таблица, связи и источники ссылками на файлы. Имя файла —
+название записи без знаков, запрещённых в именах файлов и ссылках Obsidian; повтор в одной папке — « (2)». Ссылки
+между заметками — полным путём без «.md» и с подписью: [[Проекты/Кампус/Нагрузка|Нагрузка]] — так они однозначны
+при одинаковых именах.
 
 amemo_id в шапке — для обратной загрузки: тот же файл обновит ту же запись, а не создаст новую."""
 from __future__ import annotations
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import __version__, bundle, lookup
+from . import __version__, bundle, lookup, search
 from .ids import uuid7
 from .objects import NotHere, ObjectError, locate, volume_away
 from .ocfl_store import StoreError
@@ -43,6 +44,30 @@ def _text(value, lang: str) -> str:
     if not isinstance(value, dict) or not value:
         return ""
     return value.get(lang) or value.get("ru") or value.get("en") or next(iter(value.values()), "") or ""
+
+
+def shown_text(payload: dict, lang: str, note: str | None = None) -> tuple[str, dict]:
+    """(текст записи в её заметке, тело, в которое этот текст пишется обратно). Текст — body и description, как на
+    странице (search.whole_text), и в теле обратно они одно: body. Врозь — у вида со своим description (_part) и
+    когда в заметке note нет ни абзаца из description: её выгрузила прежняя версия, она писала одно body, и
+    description остаётся на месте, а не пропадает."""
+    body, other = _text(payload.get("body"), lang), _text(payload.get("description"), lang)
+    if search.own_description(payload):
+        return body or (other if note else ""), payload      # прежняя выгрузка без body писала текстом description
+    if note is not None and body and other and not search.shares(note, other):
+        return body, payload
+    return search.whole_text(payload, lang), search.one_text(payload)
+
+
+def _part(payload: dict, lang: str) -> list[str]:
+    """Второй текст вида со своим description — «Решили» отклонения — своим разделом под меткой: 0.1.0a19 режет
+    заметку по ней и правкой текста раздел не считает, а parse читает его обратно (второй меткой он кончается)."""
+    text = _text(payload.get("description"), lang) if search.own_description(payload) else ""
+    return [f"## {search.PART_NAMES[lang]['description']}", "", text.strip(), ""] if text.strip() else []
+
+
+def _filled(lines: list[str]) -> int:
+    return sum(1 for x in "\n".join(lines).splitlines() if x.strip())
 
 
 def _safe(name: str, fallback: str) -> str:
@@ -113,9 +138,10 @@ def _table(table: dict, lang: str, head: tuple) -> list[str]:
 
 
 def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Selection, agent: str,
-           with_files: bool = True, lang: str = "ru") -> dict:
+           with_files: bool = True, lang: str = "ru", owner: str | None = None, leave_out: bool = False) -> dict:
     """Записать заметки отбора в zip out и вернуть манифест (format, counts). Отбор и его замыкание — как у
-    подборки (bundle.gather): заметка о чём-то тянет за собой и объект. with_files — файлы источников из store."""
+    подборки (bundle.gather): заметка о чём-то тянет за собой и объект. with_files — файлы источников из store.
+    owner, leave_out и то, что ответ говорит сверх записанного манифеста, — как у bundle.export."""
     out = Path(out)
     if out.exists():
         raise bundle.BundleError(f"{out.name}: already exists — notes are written to a new place")
@@ -124,7 +150,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
     lang = lang if lang in DIRS else "ru"
     sources_dir = DIRS[lang]
     head = HEAD[lang]
-    atoms = bundle.gather(conn, selection)
+    atoms, left = bundle.gather(conn, selection, owner=owner, leave_out=leave_out)
     folder_of = _folders(conn, list(atoms))
     names = _Names()
     path_of: dict[uuid.UUID, str] = {}
@@ -182,7 +208,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     "codes": p.get("codes") or [], "about": about,
                     "updated": row["recorded_at"].isoformat()}
             lines = ["---", *(f"{k}: {_yaml(v)}" for k, v in meta.items() if v not in ([], None, "")), "---", ""]
-            text = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            text, _ = shown_text(p, lang)
             if text:
                 lines += [text.rstrip(), ""]
             content = p.get("content") or {}
@@ -217,7 +243,9 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             # what the export writes itself (values, formula, table, links, sources) stands under a marker, also
             # when there is none: a repeated import cuts only there, so a person's own «## Источники» stays theirs
             # with the number of non-empty lines it writes below: more lines there were typed by a person
-            lines[generated:generated] = [mark(sum(1 for x in "\n".join(lines[generated:]).splitlines() if x.strip())), ""]
+            lines[generated:generated] = [mark(_filled(lines[generated:])), ""]
+            if part := _part(p, lang):
+                lines[generated:generated] = [mark(_filled([*part, *lines[generated:]])), "", *part]
             file = work / path_of[rid]
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -238,10 +266,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             part.unlink(missing_ok=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    if missing:
-        manifest = {**manifest, "warnings": [f"{len(missing)} files are not here and are left out: "
-                                             + ", ".join(missing)]}
-    return manifest
+    return {**manifest, **bundle.told(missing, left)}
 
 
 # --- загрузка: .md или zip хранилища Obsidian (план 12, PR 2) ---
@@ -258,6 +283,8 @@ def mark(lines: int) -> str:
 
 BELOW = "the text below the amemo marker is not brought in: move it above the marker"
 _MARK = re.compile(r"^<!-- amemo: generated below(?:: (\d+))? -->\s*$", re.M)
+_PART = re.compile(r"\s*## (?:" + "|".join(re.escape(names["description"]) for names in search.PART_NAMES.values())
+                   + r")[^\S\n]*\n")
 
 
 def typed_below(tail: str) -> bool:
@@ -351,7 +378,8 @@ def inspect(root: Path) -> dict:
 
 def parse(text: str, stem: str) -> dict:
     """Заметка → {meta, title, body, tags}: шапка YAML (кривая — как нет её), название — title, первый
-    заголовок # или имя файла; у выгруженной из amemo (amemo_id) — без разделов, которые выгрузка дописала сама."""
+    заголовок # или имя файла; у выгруженной из amemo (amemo_id) — без разделов, которые выгрузка дописала сама.
+    description — раздел «Решили» отклонения между двумя метками (_part), его правка читается; нет его — None."""
     import yaml
 
     meta: dict = {}
@@ -363,7 +391,7 @@ def parse(text: str, stem: str) -> dict:
         except yaml.YAMLError:
             meta = {}
         text = text[m.end():]
-    cut_by, tail, typed = None, "", False
+    cut_by, tail, typed, second = None, "", False, None
     if meta.get("amemo_id"):
         mark = _MARK.search(text)
         cut = mark or _GENERATED.search(text)
@@ -371,6 +399,9 @@ def parse(text: str, stem: str) -> dict:
             text, tail, cut_by = text[:cut.start()], text[cut.start():], "marker" if mark else "heading"
             if mark:
                 below = tail[mark.end() - mark.start():]
+                if (named := _PART.match(below)) and (after := _MARK.search(below, named.end())):
+                    second = below[named.end():after.start()].strip() or None
+                    mark, below = after, below[after.end():]
                 written = mark.group(1)
                 typed = (sum(1 for x in below.splitlines() if x.strip()) > int(written) if written is not None
                          else typed_below(below))
@@ -380,7 +411,7 @@ def parse(text: str, stem: str) -> dict:
     # tail — the part cut off by a heading (an older export): a note that becomes a new record gets it back;
     # typed — a person wrote text below the marker, which is not brought in
     return {"meta": meta, "title": title or stem, "body": text.strip(), "tags": _tags(meta.get("tags")), "cut": cut_by,
-            "tail": tail.strip() if cut_by == "heading" else "", "typed": typed}
+            "tail": tail.strip() if cut_by == "heading" else "", "typed": typed, "description": second}
 
 
 def summary(given: str, body: str, title: str) -> str:
@@ -425,9 +456,8 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             if current is None:
                 warnings.append(f"{rel.as_posix()}: записи {ref} в кристалле нет — загружается как новая")
         if current is not None:
-            p = dict(current["payload"])
-            # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка
-            shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            shown, p = shown_text(current["payload"], lang, note["body"])    # как в выгрузке: тот же текст — не правка
+            p = dict(p)
             # an older export cut at the first heading that looked generated: compare with the record cut the same
             # way, and keep its tail when writing, so a person's own section after such a heading stays
             tail = ""
@@ -441,13 +471,18 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             tags = merge(note["tags"], [t for t in body_tags(note["body"]) if t.lower() not in had])
             note["tags"] = merge([], [t if t in own else spell([t])[0] for t in tags])
             before = (_text(p.get("label"), lang).strip(), shown.strip(), p.get("tags") or [])
-            if before == (note["title"].strip(), note["body"].strip(), note["tags"]):
+            decided = note["description"]
+            if decided == _text(p.get("description"), lang).strip():
+                decided = None
+            if before == (note["title"].strip(), note["body"].strip(), note["tags"]) and not decided:
                 counts["same"] += 1
                 continue
             p["label"] = {**(p.get("label") or {}), lang: note["title"]}
-            if note["body"] != shown or p.get("body"):
+            if note["body"] != shown:
                 text = note["body"] + (f"\n\n{tail.strip()}" if tail.strip() else "")
                 p["body"] = {**(p.get("body") or {}), lang: text} if text else p.get("body")
+            if decided:
+                p["description"] = {**(p.get("description") or {}), lang: decided}
             p["tags"] = note["tags"] or None
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1
@@ -460,6 +495,8 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
                        "label": {lang: note["title"]}, "summary_plain": {lang: plain}, "basis": "author"}
             if note["body"]:
                 payload["body"] = {lang: note["body"]}
+            if note["description"]:
+                payload["description"] = {lang: note["description"]}
             if note["tags"]:
                 payload["tags"] = note["tags"]
             proposals.append(Proposal("atom", payload))

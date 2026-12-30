@@ -1,34 +1,35 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openColumn } from "./frame";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
 test.describe("English memory map", () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: stillProfile(MOCK_APP) });
 
   test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({ page }) => {
     await page.goto("./");
-    await page.getByRole("link", { name: "Memory Map", exact: true }).click();
-    await expect(page.locator(".home__line")).toHaveText("31 records");
+    await (await openColumn(page)).getByRole("link", { name: "Memory Map", exact: true }).click();
+    await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
-    const review = page.getByRole("button", { name: "Awaiting a decision" });
     const folder = selectButton(page, "Folder");
-    const switches = page.getByRole("toolbar", { name: "Highlight on the map" });
-    for (const control of [review, folder, switches]) await expect(control).toBeHidden();
+    await expect(folder).toBeHidden();
     await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "3D", exact: true })).toBeVisible();
     await filters.press("Enter");
-    for (const control of [review, folder, switches]) await expect(control).toBeVisible();
+    await expect(folder).toBeVisible();
+    await expect(page.getByRole("group", { name: "Highlight on the map" })).toHaveCount(0);
     await folder.press("Escape");
     await expect(filters).toBeFocused();
     await expect(filters).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("overview and selection name the records shown", async ({ page }) => {
+  test("overview and selection name the records shown", async ({ page, hasTouch }) => {
     await page.goto("./?view=map");
-    await expect(page.locator(".home__line")).toHaveText("31 records");
+    await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     await expect(page.getByRole("application")).toMatchAriaSnapshot(
       '- application "Memory Map. 31 records, 35 links. Arrows follow links, Enter opens, Esc clears"',
     );
@@ -42,98 +43,77 @@ test.describe("English memory map", () => {
       await expect(page.getByRole("region", { name: card })).toBeVisible();
       await expect(page.getByRole("button", { name: "Whole memory map" })).toBeVisible();
     }
+    if (hasTouch) {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await expect(page.locator("html")).toHaveAttribute("data-w", "wide");
+      const back = page.getByRole("button", { name: "Whole memory map" });
+      await expect(back).toHaveCSS("width", "44px");
+      await expect(back).toHaveCSS("height", "44px");
+    }
     await page.goto("./review");
-    await expect(page.getByRole("heading", { name: /Review/, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "New", level: 1 })).toBeVisible();
   });
 
   test("a filter with no matches reports an empty map", async ({ page }) => {
     await page.goto("./?kind=absent-test-kind");
-    await expect(page.getByText("Filtered map · 0 records")).toBeVisible();
+    await expect(page.getByText("Filtered map · 0 records · 0 links")).toBeVisible();
     await expect(page.getByRole("application")).toHaveAccessibleName(/^Memory Map\. 0 records, 0 links\./);
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    await expect(page.getByText("Kind · absent-test-kind", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAccessibleDescription(
-      "Kind · absent-test-kind",
-    );
-    await page.getByRole("button", { name: "Clear filters" }).press("Enter");
+    const filters = page.getByRole("button", { name: /^Filters/ });
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Remove the filter «absent-test-kind»" })).toBeVisible();
+    await filters.press("Enter");
+    const panel = page.getByRole("dialog", { name: "Filters" });
+    await panel.getByRole("button", { name: "Clear filters" }).press("Enter");
+    await panel.press("Escape");
     await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
-    await expect(page.locator(".home__line")).toHaveText("31 records");
+    await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
   });
 
-  test("clearing a neighbourhood highlight preserves the overview folder", async ({ page }) => {
-    await page.goto(`./?center=${E3}&folder=Archive&f=object&pending=true`);
-    await expect(page.getByText("Highlighted · Objects, Awaiting a decision")).toBeVisible();
-    await page.getByRole("button", { name: "Clear filters" }).click();
-    await expect(page.getByRole("button", { name: "Clear filters" })).toBeHidden();
+  test("clearing a neighbourhood author filter preserves the overview folder", async ({ page }) => {
+    await page.goto(`./?center=${E3}&folder=Archive&author=mine`);
+    const author = page.getByRole("button", { name: "Remove the filter «Me»" });
+    await author.click();
+    await expect(author).toBeHidden();
     const query = new URL(page.url()).searchParams;
     expect(query.get("center")).toBe(E3);
     expect(query.get("folder")).toBe("Archive");
-    expect(query.has("pending")).toBe(false);
-    expect(query.has("f")).toBe(false);
+    expect(query.has("author")).toBe(false);
     await page.getByRole("button", { name: "Whole memory map" }).click();
-    await expect(page.getByText("Folder · Archive")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    await expect(page.getByRole("button", { name: "Remove the filter «Archive»" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("statistics open over the map without moving it", async ({ page }) => {
-    await page.goto("./?view=map&project=roles");
-    const canvas = page.locator(".memory-map__canvas").first();
-    await expect(canvas).toBeVisible();
-    const before = await canvas.boundingBox();
-    await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    const stats = page.getByRole("region", { name: "Statistics", exact: true });
-    await expect(stats).toContainText("Records");
-    expect(await canvas.boundingBox()).toEqual(before);
-    expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).not.toBe("0s");
-  });
-
-  test("with reduced motion the panels appear without a transition", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("./?view=map&project=roles");
-    await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    const stats = page.getByRole("region", { name: "Statistics", exact: true });
-    await expect(stats).toBeVisible();
-    expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
-  });
-
-  test("the author dropdown is as tall as the map header buttons", async ({ page, isMobile }) => {
-    test.skip(isMobile, "touch screens use 44 px targets");
-    await page.goto("./?view=map");
-    const select = await page
-      .locator("main")
-      .getByRole("button", { name: /Whose records/ })
-      .boundingBox();
-    const stats = await page.getByRole("button", { name: "Statistics", exact: true }).boundingBox();
-    expect(Math.abs((select?.height ?? 0) - (stats?.height ?? 0))).toBeLessThanOrEqual(1);
-  });
-
-  test("filters open under their button without moving the map", async ({ page, isMobile }) => {
+  test("filters open under their button without moving the map, on a phone in a sheet", async ({
+    page,
+    isMobile,
+  }) => {
     await page.goto("./?view=map");
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
+    if (!isMobile) await expect(page.locator(".memory-map__tools")).toHaveCSS("right", "8px");
     const before = await canvas.boundingBox();
-    await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Statistics", exact: true })).toBeHidden();
-    const filters = page.getByRole("region", { name: "Memory Map filters" });
+    const pill = page.getByRole("button", { name: "Filters", exact: true });
+    const button = await pill.boundingBox();
+    await pill.click();
+    const filters = page.getByRole("dialog", { name: "Filters" });
     await expect(filters).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(before);
-    // measure where the panel rests after its short fade
-    await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-    // it opens under its button, right edges aligned (on a phone it spans the stage under the button)
-    const panel = await filters.boundingBox();
-    const button = await page.getByRole("button", { name: "Filters", exact: true }).boundingBox();
-    if (!panel || !button) throw new Error("no layout");
+    // measure where the panel rests
+    const box = page.locator(isMobile ? ".modal" : ".uifilter__panel");
+    await box.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const panel = await box.boundingBox();
+    if (!panel || !button || !before) throw new Error("no layout");
+    if (isMobile) {
+      // the sheet stands on the lower edge and leaves the map above it in sight
+      expect(panel.y + panel.height).toBeGreaterThanOrEqual((page.viewportSize()?.height ?? 0) - 1);
+      expect(panel.y - before.y).toBeGreaterThan(before.height / 4);
+      await filters.getByRole("button", { name: "Show" }).click();
+      await expect(filters).toHaveCount(0);
+      return;
+    }
     expect(panel.y).toBeGreaterThanOrEqual(button.y + button.height);
     expect(panel.y - (button.y + button.height)).toBeLessThanOrEqual(8);
-    if (isMobile) return;
     expect(Math.abs(panel.x + panel.width - (button.x + button.width))).toBeLessThanOrEqual(2);
   });
 });
@@ -141,7 +121,6 @@ test.describe("English memory map", () => {
 type Handle = {
   screen: (id: string) => { x: number; y: number } | null;
   count: () => number;
-  dim: () => string[];
   emit: (d: unknown) => void;
 };
 
@@ -159,14 +138,6 @@ const mapHandle = (page: Page) => ({
 const pointOf = (w: Record<string, Point3>, id: string) =>
   w[id] ?? { x: Number.NaN, y: Number.NaN, z: Number.NaN };
 const shift = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-
-/** The record page shows its neighbourhood map in the «Окрестность» tab of the side panel. */
-async function openNeighbourhood(page: Page) {
-  const tab = page.getByRole("tab", { name: "Окрестность" });
-  // on a narrow screen the panel stands below the record
-  await tab.scrollIntoViewIfNeeded();
-  await tab.click();
-}
 
 /** Ждём, пока карта уложится и вернёт экранные координаты атома. */
 async function placedNode(page: Page, id: string) {
@@ -204,9 +175,47 @@ async function placedNode(page: Page, id: string) {
   return prev;
 }
 
+test("the selected point stays centred above the scrolling phone card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 750 });
+  // With a second crystal the map names the shapes of the visible ones.
+  await page.addInitScript(() => {
+    const before = window.fetch;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await before(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname !== "/api/v1/crystals" || !answer.ok) return answer;
+      const body = await answer.json();
+      const id = "00000000-0000-4000-8000-0000000000c2";
+      body.crystals.push({ ...body.crystals[0], id, name: "Архив", main: false });
+      return Response.json(body);
+    };
+  });
+  await page.goto("./?view=map");
+  await expect(page.locator(".home__foot")).toBeHidden();
+  await expect(page.locator(".crylegend")).toBeVisible();
+  const point = await placedNode(page, A3);
+  await page.mouse.click(point.x, point.y);
+  const card = page.locator(".home__card");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /^Связи/ }).click();
+  await expect(card.getByRole("list")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const node = (window as unknown as { __amemoMap: Handle }).__amemoMap.screen(id);
+        const box = document.querySelector(".memory-map")?.getBoundingClientRect();
+        const panel = document.querySelector(".home__card")?.getBoundingClientRect();
+        const legend = document.querySelector(".crylegend")?.getBoundingClientRect();
+        if (!node || !box || !panel || !legend || panel.height > box.height * 0.4 + 1) return false;
+        return legend.bottom < panel.top && Math.abs(node.y - (box.top + panel.top) / 2) < 2;
+      }, A3),
+    )
+    .toBe(true);
+});
+
 test("карта памяти: атом открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
   await page.goto("./?view=map");
-  await expect(page.locator(".home__line")).toHaveText("31 запись");
+  await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");
   await expect(page.getByRole("application")).toMatchAriaSnapshot(
     '- application "Карта памяти. 31 запись, 35 связей. Стрелки — связи, Enter — открыть, Esc — сброс"',
   );
@@ -218,6 +227,101 @@ test("карта памяти: атом открывает карточку, «�
   await expect(
     page.getByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" }),
   ).toBeVisible();
+});
+
+test("pan and zoom reuse the label layout until the camera stops", async ({ page, isMobile }) => {
+  test.skip(isMobile, "pointer drag on the desktop");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./?view=map");
+  await placedNode(page, A3);
+  const canvas = page.locator(".memory-map__canvas canvas").first();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("Missing map canvas");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 12, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 32, y);
+  await canvas.evaluate((el) => {
+    const ctx = (el as HTMLCanvasElement).getContext("2d");
+    if (!ctx) throw new Error("Missing map context");
+    const measure = ctx.measureText.bind(ctx);
+    const fill = ctx.fillText.bind(ctx);
+    el.addEventListener(
+      "wheel",
+      () => {
+        el.dataset.measured = "no";
+      },
+      { capture: true, once: true },
+    );
+    ctx.measureText = (text) => {
+      el.dataset.measured = "yes";
+      return measure(text);
+    };
+    ctx.fillText = (...args) => {
+      el.dataset.painted = "yes";
+      if (el.dataset.measured === "no") el.dataset.reused = "yes";
+      fill(...args);
+    };
+  });
+  await page.mouse.move(box.x + 92, y, { steps: 4 });
+  await expect(canvas).toHaveAttribute("data-painted", "yes");
+  expect(await canvas.getAttribute("data-measured")).toBeNull();
+  await page.mouse.up();
+  await expect(canvas).toHaveAttribute("data-measured", "yes");
+  await page.mouse.wheel(0, -100);
+  await expect(canvas).toHaveAttribute("data-reused", "yes");
+  await expect(canvas).toHaveAttribute("data-measured", "yes");
+});
+
+test("names are laid out again after two fingers, the first of them on a record", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a gesture of a touch screen");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./?view=map");
+  const record = await placedNode(page, A3);
+  const canvas = page.locator(".memory-map__canvas canvas").first();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("Missing map canvas");
+  await canvas.evaluate((el) => {
+    const ctx = (el as HTMLCanvasElement).getContext("2d");
+    if (!ctx) throw new Error("Missing map context");
+    const measure = ctx.measureText.bind(ctx);
+    const fill = ctx.fillText.bind(ctx);
+    ctx.measureText = (text) => {
+      el.dataset.measured = "yes";
+      return measure(text);
+    };
+    ctx.fillText = (...args) => {
+      el.dataset.painted = "yes";
+      fill(...args);
+    };
+  });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: object[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
+  const first = { x: record.x, y: record.y, id: 1 };
+  const second = { x: box.x + 24, y: box.y + 60, id: 2 };
+  await touch("touchStart", [first]);
+  await touch("touchStart", [first, second]);
+  for (const step of [15, 30, 45]) await touch("touchMove", [first, { ...second, x: second.x + step }]);
+  await expect(canvas).toHaveAttribute("data-painted", "yes");
+  expect(await canvas.getAttribute("data-measured")).toBeNull();
+  await touch("touchEnd", []);
+  await expect(canvas).toHaveAttribute("data-measured", "yes");
+  // nothing was chosen: a choice lays the names out too
+  const card = page.getByRole("region", { name: "Выбранная запись" });
+  await expect(card).toHaveCount(0);
+  // the gesture is over: neither tap is taken for the end of a pan
+  for (const [id, label] of [
+    [A3, "Погрешность влажности В-2: ±2 %"],
+    [E3, "Датчик влажности В-2"],
+  ] as const) {
+    const point = await placedNode(page, id);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(card.getByRole("heading")).toHaveText(label);
+  }
 });
 
 test("перетаскивание: соседи идут следом, карта успокаивается и помнит место до конца сеанса", async ({
@@ -307,24 +411,36 @@ test("3D: перетаскивание тянет соседа, карта ус�
   expect(shift(pointOf(after, E3), pointOf(before, E3))).toBeGreaterThan(0.5);
 });
 
-test("фильтр «Объекты» приглушает записи и попадает в адрес", async ({ page }) => {
-  await page.goto("./?view=map");
-  await placedNode(page, E3);
-  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await page.getByRole("button", { name: "Объекты" }).click();
-  await expect(page).toHaveURL(/f=object/);
-  const dim = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.dim());
-  expect(dim).toContain(A3);
-  expect(dim).not.toContain(E3);
-  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await expect(page.getByText("Выделено · Объекты")).toBeVisible();
-  await expect(page.locator(".home__line")).toHaveText("31 запись");
+test("старый адрес открывает всю карту без выделения", async ({ page }) => {
+  // Observe the opacity of each batch painted by the real 2D canvas.
+  const families = ["source", "work", "object"];
+  await page.addInitScript((names: string[]) => {
+    const proto = CanvasRenderingContext2D.prototype;
+    proto.fill = new Proxy(proto.fill, {
+      apply(fill, ctx: CanvasRenderingContext2D, args) {
+        const { canvas, fillStyle, globalAlpha } = ctx;
+        if (canvas.closest(".memory-map__canvas")) {
+          const css = getComputedStyle(canvas);
+          for (const family of names) {
+            if (fillStyle === css.getPropertyValue(`--fam-${family}`).trim())
+              canvas.dataset[family] = String(globalAlpha);
+          }
+        }
+        return Reflect.apply(fill, ctx, args);
+      },
+    });
+  }, families);
+  await page.goto("./?f=object");
+  const canvas = page.locator(".memory-map__canvas canvas").first();
+  for (const family of families) await expect(canvas).toHaveAttribute(`data-${family}`, "1");
+  await expect(page.getByRole("button", { name: "Фильтры", exact: true })).toBeVisible();
+  await expect(page.locator(".home__chosen")).toHaveCount(0);
+  await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");
 });
 
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
-  await page.goto(`./atom/${E3}`);
-  await openNeighbourhood(page);
+  await page.goto(`./?center=${E3}`);
   await placedNode(page, E3);
   await page.getByRole("application", { name: /^Карта памяти\./ }).focus();
   await page.keyboard.press("ArrowRight");
@@ -337,8 +453,7 @@ test("клавиатура: фокус на карте, стрелка выби�
 });
 
 test("глубина 1 уменьшает окрестность; главная загружает весь проект одним запросом", async ({ page }) => {
-  await page.goto(`./atom/${E3}`);
-  await openNeighbourhood(page);
+  await page.goto(`./?center=${E3}`);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.getByRole("radio", { name: "Глубина 1" }).click();
@@ -356,30 +471,15 @@ test("глубина 1 уменьшает окрестность; главная
   expect(new URLSearchParams(graphRequests[0]).get("limit")).toBe("all");
 });
 
-test("запись: «Окрестность» — вкладка правой панели, карту видно без прокрутки", async ({
-  page,
-  isMobile,
-}) => {
+test("запись: «Ещё» → «На карте» — карта вокруг неё", async ({ page }) => {
   await page.goto(`./atom/${A3}`);
-  const tab = page.getByRole("tab", { name: "Окрестность" });
-  // на узком экране панель стоит под записью
-  if (isMobile) await tab.scrollIntoViewIfNeeded();
-  await tab.click();
-  const w = page.getByRole("tabpanel", { name: "Окрестность" });
-  const memoryMap = w.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
-  if (isMobile) await memoryMap.scrollIntoViewIfNeeded();
-  const canvas = memoryMap.locator("canvas").first();
-  await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(200);
-  await expect(canvas).toBeInViewport({ ratio: 0.9 });
-  const depth = w.getByRole("radio", { name: "Глубина 1" });
-  await depth.click();
-  await expect(depth).toBeChecked();
-  expect(
-    await page.evaluate(() => {
-      const root = document.documentElement;
-      return root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight;
-    }),
-  ).toBe(true);
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "На карте" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("center")).toBe(A3);
+  const around = page.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
+  await expect
+    .poll(async () => (await around.locator("canvas").first().boundingBox())?.height ?? 0)
+    .toBeGreaterThan(200);
 });
 
 test("Вписать оставляет поля для всех записей большого 2D-графа в узком окне", async ({ page }) => {
@@ -443,34 +543,8 @@ test("клавиша Вписать восстанавливает кадр по
   await expect.poll(async () => (await canvas.screenshot()).equals(framed)).toBe(true);
 });
 
-test("правая панель: ширина стрелками, свёрнутость и вкладка переживают перезагрузку", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "на узком экране панель стоит под записью, ширина не меняется");
-  await page.goto(`./atom/${A3}`);
-  const grip = page.getByRole("separator", { name: "Ширина панели", exact: true });
-  const before = Number(await grip.getAttribute("aria-valuenow"));
-  await grip.focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(grip).toHaveAttribute("aria-valuenow", String(before + 24));
-  await page.getByRole("tab", { name: "Окрестность" }).click();
-  await page.reload();
-  await expect(page.getByRole("tab", { name: "Окрестность" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("separator", { name: "Ширина панели", exact: true })).toHaveAttribute(
-    "aria-valuenow",
-    String(before + 24),
-  );
-  await page.getByRole("button", { name: "Свернуть панель" }).click();
-  await page.reload();
-  await expect(page.getByRole("tab", { name: "Окрестность" })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Развернуть панель/ }).click();
-  await expect(page.getByRole("tab", { name: "Окрестность" })).toBeVisible();
-});
-
 test("новая запись загорается атомом", async ({ page }) => {
-  await page.goto(`./atom/${E3}`);
-  await openNeighbourhood(page);
+  await page.goto(`./?center=${E3}`);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.evaluate((e3) => {
@@ -482,7 +556,6 @@ test("новая запись загорается атомом", async ({ page 
         family: "work",
         status: "draft",
         pending: false,
-        object: false,
         degree: 1,
         depth: 1,
         r: 2.6,
@@ -527,11 +600,7 @@ test("карта памяти запоминает фильтр по виду п
   await expect.poll(count).toBeGreaterThan(0);
   const all = await count();
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await chooseValue(
-    page,
-    selectButton(page.getByRole("group", { name: "Фильтры карты памяти" }), "Вид"),
-    "parameter",
-  );
+  await chooseValue(page, selectButton(page.getByRole("dialog", { name: "Фильтры" }), "Вид"), "parameter");
   await expect(page).toHaveURL(/kind=parameter/);
   await expect.poll(count).toBeLessThan(all);
   const some = await count();
@@ -540,10 +609,7 @@ test("карта памяти запоминает фильтр по виду п
   await page.goto("./?view=map");
   await expect(page).toHaveURL(/kind=parameter/);
   await expect.poll(count).toBe(some);
-  await expect(page.getByRole("button", { name: "Фильтры", exact: true })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await page.getByRole("button", { name: "Сбросить фильтры" }).click();
+  await expect(page.getByRole("button", { name: /^Фильтры/ })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Убрать фильтр «Параметр»" }).click();
   await expect.poll(count).toBe(all);
 });

@@ -37,6 +37,14 @@ const answer = statistics ? "Снимок готов."
   : search_results ? "Нашёл: " + search_results[0].label + " [1]"
   : question === "Обсудим дальше?" ? "Предыдущий ответ: " + history.at(-1).assistant
   : question === "Второй агент?" ? "Отдельный разговор: " + history.length
+  : /^Сколько/.test(question) ? JSON.stringify({ action: "statistics" })
+  : /сгруппировать/.test(question) ? JSON.stringify({ action: "organize" })
+  : /^Зафиксируй/.test(question) ? JSON.stringify({
+      note: {
+        how: "folded", title: "Место камертона", links: [1],
+        text: "Камертон лежит в зелёной коробке, его берут перед уроком."
+      }, answer: "Записать?"
+    })
   : JSON.stringify({ search: "камертон" });
 if (args.includes("--output-last-message")) fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], answer);
 else if (args.includes("--tools") && args[args.indexOf("--tools") + 1] === "") console.log(JSON.stringify({ result: answer }));

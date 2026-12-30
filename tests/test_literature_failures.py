@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-STILL_WRITTEN = {"lit-30", "gap"}      # lit-30: «Сверено у автора»
+STILL_WRITTEN = {"lit-30", "gap"}      # lit-30: the author's witness
 
 TABLE: list[tuple[str, list[str]]] = [
     ("файл не читается при добавлении", [
@@ -126,7 +126,7 @@ TABLE: list[tuple[str, list[str]]] = [
         "tests/test_held.py::test_p10_36_the_snapshot_carries_the_held_bytes"]),
     ("бэкап восстановлен на другом компьютере", [
         "tests/test_places.py::test_locate_finds_a_file_by_its_place_outside_the_documents_folder",
-        "web/tools/literature-scenes/lit-09.mjs::lit09-not-found"]),
+        "web/tools/ui-review-documents.mjs::list-missing"]),
     ("облачный файл только в сети (диск не скачал)", [
         "tests/test_online_only.py::test_a_file_only_online_is_refused_by_name_and_counted_in_a_folder",
         "tests/test_online_only.py::test_a_known_file_freed_by_the_drive_is_read_only_when_the_person_opens_it"]),
@@ -144,7 +144,7 @@ TABLE: list[tuple[str, list[str]]] = [
         "tests/test_style_fetch.py::test_p8_26_a_missing_file_is_nothing_found_and_no_redirect_is_followed",
         "tests/test_style_fetch.py::test_p8_26_download_is_one_request_a_file_to_the_csl_repository"]),
     ("стиль последнего выбора убран", [
-        "tests/test_styles.py::test_p8_22_the_last_choice_removed_opens_on_elsevier_and_without_it_on_the_first"]),
+        "tests/test_styles.py::test_p8_22_the_last_added_style_removed_opens_on_the_shipped_default"]),
     ("программа просит убранный стиль", [
         "tests/test_references_api.py::test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed_style"]),
     ("стиль не печатает обозначение стандарта", [
@@ -182,6 +182,8 @@ def _exists(check: str) -> bool:
     if path.endswith(".py"):
         return name in _python_tests(path)
     text = (ROOT / path).read_text(encoding="utf-8")
+    if path == "web/tools/ui-review-documents.mjs":
+        return name in text.partition("const states = `")[2].partition("`")[0].split()
     if path.endswith(".mjs"):
         return f'"{name}"(page)' in text
     return f'test("{name}"' in text or f'it("{name}"' in text

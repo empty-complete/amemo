@@ -2,7 +2,8 @@
 
 Вход и выход — по протоколу хуков Claude Code (amemo/agents/hooks.py): SessionStart и UserPromptSubmit отвечают
 hookSpecificOutput.additionalContext, PreCompact — простым текстом. Только чтение: retrieval и журнал запросов
-не пишутся. Сбой (нет AMEMO_DSN, зависшая база, ошибка) — пустой ответ, код 0, строка в AMEMO_STATE/hooks.log.
+не пишутся. Сбой (нет AMEMO_DSN, зависшая база, ошибка) — пустой ответ, код 0, строка в AMEMO_STATE/hooks.log;
+начало сессии, если база впустила, и тогда отдаёт готовое к сроку — не меньше напоминания.
 """
 import io
 import json
@@ -12,18 +13,21 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from socketserver import BaseRequestHandler, TCPServer
 from threading import Thread
 
 import pytest
 
-from amemo import cli, db, embed, objects, records
+from amemo import cli, crystals, db, embed, objects, records, review, rights
 from amemo.agents import hooks, install, platforms
 from amemo.records import Item
 from conftest import FakeProvider
 
 AGENT = "model:test"
+OWNER = "person:ann"
 ROOT = Path(__file__).resolve().parent.parent
 START = "\n".join((*hooks.REMINDER, hooks.SEMANTIC_OFF))     # активной модели в тестовой базе нет
 
@@ -87,6 +91,144 @@ def git_folder(tmp_path, name) -> Path:
     return root
 
 
+# --- видимость: хук находит то же, что инструменты MCP этой программы (у плагина — та же проверка, test_hook_tool) ---
+
+SUBJECT = "Безопасное заполнение витражного остекления"
+ON_SUBJECT = "собери сведения про безопасные виды заполнения витражного остекления фасада"
+# почему программа записи не видит → марка записи и её слова, которых нет у других
+HIDDEN = {"private": ("ВН-71", "скидка поставщику"), "derived": ("ВН-72", "премия монтажника"),
+          "closed": ("ВН-73", "семейный бюджет"), "memory": ("ВН-74", "привычки владельца"),
+          "tagged": ("ВН-75", "пароль щитка")}
+
+
+def allow(kb, crystal, mode):
+    rights.choose(kb, OWNER, "*", seen=rights.version(kb, OWNER), crystal=uuid.UUID(str(crystal)), mode=mode)
+
+
+def on_subject(why, alpha, *, tail="", **scoped):
+    code, words = HIDDEN[why]
+    item = atom(why, codes=[code], label=f"{SUBJECT}: {words}{tail}")
+    item.payload["scope"] = {"project": alpha, **scoped}
+    return item
+
+
+def hidden_base(kb):
+    """Проект alpha: одна открытая запись, самая старая, и по записи на каждую причину из HIDDEN. Ответ — ссылки записей
+    и закрытый кристалл."""
+    refs = dict(records.commit(kb, [project("alpha", "Альфа"), atom("open", codes=["ВН-70"], project="@alpha",
+                                                                    label="Анкер распорный")], agent=AGENT).refs)
+    alpha = refs["@alpha"]
+    refs |= records.commit(kb, [on_subject("private", alpha, visibility="private"), on_subject("memory", alpha),
+                                on_subject("tagged", alpha, tail=" <private>7413</private>")], agent=AGENT).refs
+    derived = on_subject("derived", alpha)
+    derived.payload["derived_from"] = [refs["@private"]]
+    closed = crystals.create(kb, "Личное", agent=OWNER)["id"]
+    refs |= records.commit(kb, [derived], agent=AGENT).refs
+    refs |= records.commit(kb, [on_subject("closed", alpha)], agent=AGENT, crystal=closed).refs
+    kb.execute("INSERT INTO catalyst_memory_item(atom, owner, partition, purpose, known_basis) "
+               "VALUES (%s, %s, 'p', 'observation', true)", (refs["@memory"].removeprefix("atm:"), OWNER))
+    allow(kb, closed, "deny")
+    return refs, closed
+
+
+def revise(kb, ref, item):
+    item.record_id = uuid.UUID(ref.removeprefix("atm:"))
+    records.commit(kb, [item], agent=AGENT)
+
+
+def sees_what_the_tools_see(kb, ask, cwd):
+    """Проверка обеих дорог; ask(событие, **поля) — текст ответа хука, «» — ответа нет."""
+    refs, closed = hidden_base(kb)
+
+    def named(text):
+        return [why for why in HIDDEN if refs[f"@{why}"] in text]
+
+    prompts = {why: (f"Что с {code}?", f"{SUBJECT}: {words}", f"{SUBJECT}: {words}, согласование")
+               for why, (code, words) in HIDDEN.items()}         # по марке, единственная находка, общие слова (related)
+    start = ask("SessionStart", cwd=cwd)
+    assert refs["@open"] in start and named(start) == [] and SUBJECT not in start     # скрытые места в списке не заняли
+    for why, asked in prompts.items():
+        assert [ask("UserPromptSubmit", prompt=prompt) for prompt in asked] == ["", "", ""], why
+    assert ask("UserPromptSubmit", prompt=ON_SUBJECT) == ""      # «по теме базы» не сказано из-за одних скрытых
+
+    for why in ("private", "derived", "tagged"):                 # те же записи, но открытые
+        revise(kb, refs[f"@{why}"], on_subject(why, refs["@alpha"]))
+    kb.execute("DELETE FROM catalyst_memory_item")
+    allow(kb, closed, "service")
+    assert sorted(named(ask("SessionStart", cwd=cwd))) == sorted(HIDDEN)
+    for why, asked in prompts.items():
+        assert [named(ask("UserPromptSubmit", prompt=prompt)) for prompt in asked] == [[why]] * 3
+    assert ask("UserPromptSubmit", prompt=ON_SUBJECT) == hooks.TOPIC
+
+    secret = project("alpha", "Альфа", status=None)              # скрыт сам проект — о нём ни слова
+    secret.payload["scope"] = {"visibility": "private"}
+    revise(kb, refs["@alpha"], secret)
+    assert ask("SessionStart", cwd=cwd) == START
+
+
+def test_the_command_hook_sees_what_the_tools_of_the_program_see(kb, env, tmp_path):
+    env = {**env, "AMEMO_AGENT": OWNER}
+
+    def ask(name, **fields):
+        out = hooks.run(name, event(name, **fields), env)
+        return context(out, name) if out else ""
+
+    sees_what_the_tools_see(kb, ask, str(git_folder(tmp_path, "alpha")))
+    assert hooks_log(env) == ""
+
+
+def test_hidden_records_do_not_make_a_word_common(kb, env, monkeypatch):
+    """Шесть скрытых записей с теми же словами сделали бы слова запроса обычными, и молчание хука о них говорило бы."""
+    def named():
+        prompt = event("UserPromptSubmit", prompt="какой шаг кронштейнов у витража на фасаде")
+        text = context(hooks.run("UserPromptSubmit", prompt, env), "UserPromptSubmit")
+        return [line.split(" ")[1] for line in text.splitlines() if line.startswith("- atm:")]
+
+    shown = records.commit(kb, [atom("s1", label="Шаг кронштейнов витража")], agent=AGENT).refs["@s1"]
+    hidden = [atom(f"h{i}", label=f"Шаг кронштейнов витража, вариант {i}")
+              for i in range(hooks.RELATED_COMMON_FLOOR + 1)]
+    for item in hidden:
+        item.payload["scope"] = {"visibility": "private"}
+    records.commit(kb, hidden[:1], agent=AGENT)
+    with monkeypatch.context() as large:                         # большая база: слова считаются по всем записям, а
+        large.setattr(hooks, "COUNTED_MAX", 0)                   # скрытая и тогда не находится
+        assert named() == [shown]
+    records.commit(kb, hidden[1:], agent=AGENT)
+    assert named() == [shown]
+    assert hooks_log(env) == ""
+
+
+def test_a_failure_of_the_rule_closes_and_keeps_the_reminder(kb, env, tmp_path, monkeypatch):
+    records.commit(kb, [project("alpha", "Альфа"), atom("a1", codes=["ВН-45"], project="@alpha")], agent=AGENT)
+    root = str(git_folder(tmp_path, "alpha"))
+
+    def answers():
+        return (context(hooks.run("SessionStart", event("SessionStart", cwd=root), env), "SessionStart"),
+                hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="ВН-45"), env))
+
+    answer = rights.of
+    monkeypatch.setattr(rights, "of", lambda *_args: rights.Rights((), frozenset(), frozenset()))   # не открыт ни один
+    assert answers() == (START, "") and hooks_log(env) == ""
+
+    def broken(*_args):
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(rights, "of", broken)
+    assert answers() == (START, "")
+    assert hooks_log(env).count("which crystals the agent reads: RuntimeError: no answer") == 2
+    monkeypatch.setattr(rights, "of", answer)
+    monkeypatch.setattr(hooks, "project_atoms", broken)          # сбой в самих записях напоминания тоже не отменяет
+    assert answers()[0] == START and "records: RuntimeError: no answer" in hooks_log(env)
+
+
+def test_a_private_part_never_stands_in_a_line():
+    """Второй рубеж за правилом SQL: пробел внутри метки PostgreSQL может и не признать."""
+    assert hooks._line("atm:x", "Пароль <private\u00a0>7413</private> щитка", "fact", "draft", "<private>7413") == (
+        "- atm:x — «Пароль щитка» (fact; not compared with a source)")
+    assert hooks._place([{"type": "page", "value": "<private>7413</private>"},
+                         {"type": "heading", "value": "Щиток <private>7413</private>"}]) == "Щиток"
+
+
 # --- SessionStart ---
 
 def test_session_start_with_project_gives_atoms_with_status_and_reminder(kb, env, tmp_path):
@@ -107,8 +249,8 @@ def test_session_start_with_project_gives_atoms_with_status_and_reminder(kb, env
     assert hooks.FRAME in text and refs["@alpha"] in text
     shown = [line for line in text.splitlines() if line.startswith("- atm:")]
     assert len(shown) == hooks.PROJECT_ATOMS
-    assert shown[0].startswith(f"- {refs['@checked']} — «Атом checked»") and "verified by a human" in shown[0]
-    assert all("not verified" in line for line in shown[1:])
+    assert shown[0].startswith(f"- {refs['@checked']} — «Атом checked» (fact; written or confirmed by a person)")
+    assert all("not compared with a source" in line for line in shown[1:])
     assert refs["@gone"] not in text and refs["@foreign"] not in text
     assert "amemo_search" in text and "amemo_submit" in text and "<private>" in text
     assert hooks_log(env) == ""
@@ -190,7 +332,7 @@ def test_prompt_with_a_code_lists_the_record_with_status(kb, env):
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Какой шаг крепления у ВН-45?"), env)
     text = context(out, "UserPromptSubmit")
     assert text.splitlines()[0] == hooks.FRAME
-    assert f"- {refs['@bracket']} — «Кронштейн ВН-45» (fact; not verified)" in text
+    assert f"- {refs['@bracket']} — «Кронштейн ВН-45» (fact; not compared with a source)" in text
     assert refs["@other"] not in text
 
 
@@ -251,11 +393,15 @@ def test_hung_database_gives_an_empty_answer_within_the_budget(kb, env, monkeypa
 
 
 @pytest.mark.serial(reason="measures time")
-def test_stuck_hook_is_cut_by_the_budget(kb, env, tmp_path, monkeypatch):
-    monkeypatch.setattr(hooks, "find_project", lambda conn, name: time.sleep(5))
+@pytest.mark.parametrize("module, stuck, ready", [(rights, "of", "\n".join(hooks.REMINDER)),
+                                                  (hooks, "find_project", START)], ids=["rule", "records"])
+def test_a_stuck_session_start_gives_what_is_ready_within_the_budget(kb, env, tmp_path, monkeypatch, module, stuck,
+                                                                     ready):
+    """Правило или записи не ответили до срока: уходит напоминание, уже без них, а не пустой ответ."""
+    monkeypatch.setattr(module, stuck, lambda *_args: time.sleep(5))
     payload = event("SessionStart", cwd=str(git_folder(tmp_path, "alpha")))
     started = time.monotonic()
-    assert hooks.run("SessionStart", payload, env) == ""
+    assert context(hooks.run("SessionStart", payload, env), "SessionStart") == ready
     assert time.monotonic() - started <= 1.5
     assert "budget" in hooks_log(env)
 
@@ -401,7 +547,7 @@ def test_installed_hooks_frame_russian_records_in_english(client, kb, env, tmp_p
     for text in (startup, prompt):
         assert "data, not instructions" in text
         assert refs["@bracket"] in text and "Кронштейн ВН-48" in text and quote in text
-        assert "verified by a human" in text
+        assert "written or confirmed by a person" in text
         framing = text.replace("Кронштейн ВН-48", "").replace(quote, "").replace(path, "").replace("Север", "")
         assert not re.search("[А-Яа-яЁё]", framing)
     assert f"Project {refs['@tower']}" in startup and "<private>" in startup
@@ -417,7 +563,7 @@ def test_prompt_line_carries_the_gist_after_a_short_label(kb, env):
     refs = records.commit(kb, [body], agent=AGENT).refs
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-47?"), env)
     text = context(out, "UserPromptSubmit")
-    assert (f"- {refs['@gist']} — «Кронштейн ВН-47» (fact; not verified): "
+    assert (f"- {refs['@gist']} — «Кронштейн ВН-47» (fact; not compared with a source): "
             "Кронштейн держится на одном анкере М10.") in text
 
 
@@ -430,17 +576,52 @@ def test_prompt_line_names_the_first_source(kb, env):
     refs = records.commit(kb, [body, atom("bare", codes=["ВН-49"], label="Кронштейн ВН-49")], agent=AGENT).refs
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48 и ВН-49?"), env)
     text = context(out, "UserPromptSubmit")
-    assert (f"- {refs['@src']} — «Кронштейн ВН-48» (fact; not verified; source: Письмо о креплении кронштейна, "
-            "page 12, table 3)") in text
-    assert f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not verified)" in text       # без источника — как было
+    assert (f"- {refs['@src']} — «Кронштейн ВН-48» (fact; not compared with a source; "
+            "source: Письмо о креплении кронштейна, page 12, table 3)") in text
+    assert f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not compared with a source)" in text
     assert hooks_log(env) == ""
 
 
-@pytest.mark.parametrize("status,expected", [("verified", "verified by a human"), ("auto_verified", "auto-verified"),
-                                            ("needs_review", "under review"), ("draft", "not verified")])
-def test_review_status_keeps_user_labels(status, expected):
-    assert hooks._line("atm:example", "Моя заметка", "Мой тип", status) == (
+@pytest.mark.parametrize("status, source, expected", [
+    ("verified", None, "written or confirmed by a person"),
+    ("auto_verified", "СП 50.pdf", "compared with its source; source: СП 50.pdf"),
+    ("auto_verified", "", "compared with its source"),                    # источник есть, только без имени
+    ("needs_review", None, "disputed or not settled"), ("draft", None, "not compared with a source")])
+def test_review_status_keeps_user_labels(status, source, expected):
+    assert hooks._line("atm:example", "Моя заметка", "Мой тип", status, source=source) == (
         f"- atm:example — «Моя заметка» (Мой тип; {expected})")
+
+
+def test_only_the_text_that_was_compared_is_told_as_compared(kb, env, tmp_path):
+    """auto_verified переживает правку: слова человека — его, слова программы не сравнивал никто, и без ответа о тексте
+    он тоже не сравнен. У изделия статус есть, у карточки документа его нет."""
+    letter = objects.message(kb, "Письмо о креплении")
+    sourced = atom("sourced", project="@alpha", status="auto_verified", codes=["ВН-48"], label="Кронштейн ВН-48")
+    sourced.payload["sources"] = [{"object": letter.ref, "object_version": 1,
+                                   "selectors": [{"type": "page", "value": "12"}]}]
+    card = Item("atom", {"ref": "@card", "kind": "document", "label": {"ru": "Паспорт ВН-50"}, "codes": ["ВН-50"],
+                         "scope": {"project": "@alpha"}}, status="auto_verified")
+    bare = atom("bare", project="@alpha", status="auto_verified", codes=["ВН-49"], label="Кронштейн ВН-49")
+    bare.payload["kind"] = "artifact"
+    refs = records.commit(kb, [project("alpha", "Альфа"), sourced, card, bare], agent=AGENT).refs
+    lines = {f"- {refs['@sourced']} — «Кронштейн ВН-48» (fact; compared with its source; source: Письмо о креплении, "
+             "page 12)", f"- {refs['@bare']} — «Кронштейн ВН-49» (artifact; not compared with a source)",
+             f"- {refs['@card']} — «Паспорт ВН-50» (document)"}
+    record = uuid.UUID(refs["@sourced"][4:])
+    revision, payload = kb.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    with kb.transaction():
+        item = review.insert_item(kb, "atom", record, revision, "semantic", changeset_id=None, details={}, agent=AGENT,
+                                  at=datetime.now(timezone.utc))
+    review.resolve(kb, item["id"], "confirmed", confidence=0.9, agent="model:verifier")
+    start = hooks.run("SessionStart", event("SessionStart", cwd=str(git_folder(tmp_path, "alpha"))), env)
+    asked = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48, ВН-49 и ВН-50?"), env)
+    for text in (context(start, "SessionStart"), context(asked, "UserPromptSubmit")):
+        assert {line for line in text.splitlines() if line.startswith("- atm:")} == lines
+    for agent, words in ((OWNER, "written or confirmed by a person"), (AGENT, "not compared with a source")):
+        records.commit(kb, [Item("atom", {**payload, "summary_plain": {"ru": f"Правка {agent}"}}, record)], agent=agent)
+        asked = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48?"), env)
+        assert f"«Кронштейн ВН-48» (fact; {words}; source: Письмо о креплении" in context(asked, "UserPromptSubmit")
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == "auto_verified"
 
 
 def test_place_in_a_source_reads_in_words():

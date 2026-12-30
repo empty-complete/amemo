@@ -32,7 +32,13 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0061_keys.sql", "0062_join.sql", "0063_same.sql", "0064_people.sql", "0065_together.sql",
               "0070_files_in_place.sql", "0071_cards.sql", "0072_cloud_files.sql", "0073_zotero.sql",
               "0074_exchange.sql", "0075_styles.sql",
-              "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql"]
+              "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql",
+              "0082_report_format.sql", "0087_owner_step.sql", "0088_access_keys.sql",
+              "0089_chat_talk.sql", "0090_chat_files.sql", "0091_model_runs.sql", "0092_background.sql",
+              "0093_own_model.sql", "0094_needs.sql", "0095_catalyst_compares.sql", "0096_crystal_rights.sql",
+              "0097_notes.sql", "0098_talk_note.sql", "0099_grant_rights.sql", "0100_link_review_link.sql",
+              "0101_tidy.sql", "0104_memory_beside.sql", "0105_advice_and_imports.sql",
+              "0106_catalyst_numbers.sql", "0107_document_changes.sql"]
 
 
 def test_migration_files_are_listed():
@@ -45,6 +51,22 @@ def test_migrate_applies_once(pg):
     assert db.migrate(pg) == []
     names = [r[0] for r in pg.execute("SELECT name FROM schema_migrations ORDER BY name")]
     assert names == MIGRATIONS
+
+
+def test_a_base_already_at_0101_takes_the_files_that_came_later(pg, tmp_path, monkeypatch):
+    old = tmp_path / "sql"
+    names = ["0093_own_model.sql", "0098_talk_note.sql", "0104_memory_beside.sql", "0105_advice_and_imports.sql",
+             "0106_catalyst_numbers.sql", "0107_document_changes.sql"]
+    shutil.copytree(db.SQL_DIR, old, ignore=shutil.ignore_patterns(*names))
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "SQL_DIR", old)
+        assert "0101_tidy.sql" in db.prepare(pg)
+    assert db.prepare(pg) == names
+    assert db.migrate(pg) == []
+    assert pg.execute("SELECT * FROM own_model").fetchall() == []
+    assert pg.execute("SELECT without_search, offer, offer_record, cut FROM agent_chat_turn").fetchall() == []
+    assert pg.execute("SELECT helped FROM written_here").fetchall() == []
+    assert pg.execute("SELECT beside FROM catalyst_dependency").fetchall() == []
 
 
 def test_a_crystal_joined_twice_in_0_1_0a18_keeps_its_last_connection(pg, migrations_before):
@@ -76,7 +98,8 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_record_ontology_change", "amemo_link_rel_definition", "amemo_init_ontology",
                      "amemo_atom_kind_definition", "amemo_definition_key", "amemo_version_answer_append_only",
                      "amemo_mirror_object", "amemo_text_guard", "amemo_file_request_open", "amemo_card_raw_append_only",
-                     "amemo_key_note", "amemo_sync_note_files"}
+                     "amemo_key_note", "amemo_sync_note_files", "amemo_crystal_sort", "amemo_right_chosen",
+                     "amemo_right_server", "amemo_right", "amemo_right_guard", "amemo_catalyst_atom_moved"}
 
 
 def test_migrate_needs_utf8_database():
@@ -161,7 +184,7 @@ def test_template_changed_without_new_version_is_refused(pg, monkeypatch):
     core.templates = [t.model_copy(update={"description": None}) if t.code == "has_label" else t
                       for t in core.templates]
     monkeypatch.setattr(packs, "load_packs", lambda: loaded)
-    with pytest.raises(db.MigrationError, match="template has_label 1.0.0: already loaded with other content"):
+    with pytest.raises(db.MigrationError, match="template has_label 1.0.1: already loaded with other content"):
         db.load_vocab(pg)
 
 
@@ -283,10 +306,18 @@ def test_changeset_person_is_the_only_column_that_changes(pg):
     first, second = ids.uuid7(), ids.uuid7()
     pg.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'ann', 'person:ann')", (first,))
     pg.execute("UPDATE changeset SET person = %s WHERE id = %s", (first, cs))
+    # 0082: у пакета с отчётом есть вычисляемая колонка — в триггере её у новой строки ещё нет, и смена person проходит
+    checked = ids.uuid7()
+    pg.execute("INSERT INTO changeset (id, agent, state, check_report, created_at) VALUES "
+               "(%s, 'model:claude', 'approved', '{\"format\": \"amem.check/1\"}', now())", (checked,))
+    pg.execute("UPDATE changeset SET person = %s WHERE id = %s", (first, checked))
     pg.execute("UPDATE person SET uid = %s WHERE uid = %s", (second, first))         # каскад в changeset
-    assert pg.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()[0] == second
-    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице changeset запрещено"):
-        pg.execute("UPDATE changeset SET reason = 'задним числом' WHERE id = %s", (cs,))
+    assert pg.execute("SELECT person, report_format FROM changeset WHERE id = ANY(%s) ORDER BY report_format",
+                      ([cs, checked],)).fetchall() == [(second, "amem.check/1"), (second, None)]
+    for one, change in ((cs, "reason = 'задним числом'"), (checked, "reason = 'задним числом'"),
+                        (checked, "check_report = '{\"format\": \"amem.tags/1\"}'")):
+        with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице changeset запрещено"):
+            pg.execute(f"UPDATE changeset SET {change} WHERE id = %s", (one,))
     with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице changeset запрещено"):
         pg.execute("DELETE FROM changeset WHERE id = %s", (cs,))
     with pytest.raises(psycopg.errors.CheckViolation):

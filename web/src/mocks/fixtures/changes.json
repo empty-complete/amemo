@@ -43,6 +43,16 @@
       "changeset": "0193b7c2-5e1a-7d40-9f2e-0000000000c4"
     },
     {
+      "type": "revision",
+      "id": "copy-ev-4",
+      "at": "2026-11-06T20:11:00Z",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000010",
+      "label": "Крепление мачты",
+      "agent": "model:extractor",
+      "revision": 1,
+      "changeset": "0193b7c2-5e1a-7d40-9f2e-0000000000c4"
+    },
+    {
       "type": "status",
       "id": "ev-5",
       "at": "2026-11-06T19:40:00Z",

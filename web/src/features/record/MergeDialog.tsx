@@ -1,9 +1,9 @@
-// «Объединить с…» (спецификация дубликатов): вторая запись того же вида, какая остаётся (по умолчанию старшая) и
-// объединённый текст — предложенный службой, его можно править. Из очереди проверки вторая запись уже известна.
+// Объединение двух записей (спецификация дубликатов): какая остаётся (по умолчанию старшая) и объединённый текст —
+// предложенный службой, его можно править. Старшая всегда стоит первой, откуда бы ни открыли окно, и строки не меняются
+// местами при выборе.
 import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -16,15 +16,21 @@ import {
   older,
   refreshAfterMerge,
 } from "../../api/queries/duplicates";
-import { formatDate } from "../../ui/format";
-import { Icon } from "../../ui/icons";
-import { FirstLine } from "./FirstLine";
+import { firstLine } from "../../ui/FirstLine";
+import { Radios } from "../../ui/Radios";
+import { Window, WindowFoot } from "../../ui/Window";
+import { shortDate } from "../versions/words";
 import "../write/write.css";
 import "./merge.css";
 
 type Rec = { ref: string; label: string };
 type Lang = Record<string, string>;
-const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
+/** The texts of the result that a person can change. */
+type Part = "label" | "aliases" | "summary" | "long" | "decided";
+/** What a person has typed into a field: in which language, and over which proposed text. */
+type Typed = { text: string; slot: string; over: string };
+/** Which value stays where the records differ, by field. */
+type Choices = Record<string, "survivor" | "retired">;
 
 /** Слот языка, в котором человек правит текст: язык интерфейса, если он есть в названии, иначе первый. */
 function slotOf(value: Lang | undefined, lang: string): string {
@@ -32,141 +38,133 @@ function slotOf(value: Lang | undefined, lang: string): string {
   return Object.keys(value)[0] ?? lang;
 }
 
-/** «Название · 15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
-function When({ ref_ }: { ref_: string }) {
-  const { i18n } = useTranslation();
-  const at = createdAt(ref_);
-  return at ? <span className="muted merge__when">{formatDate(at, i18n.language, true)}</span> : null;
+/** The merged text with one language of it as the person left it; the other language stays. Nothing left — null. */
+function edited(value: Lang | undefined, slot: string, text: string): Lang | null {
+  const out: Lang = { ...value };
+  if (text.trim()) out[slot] = text;
+  else delete out[slot];
+  return Object.keys(out).length ? out : null;
 }
 
-function Picker({
-  kind,
-  current,
-  crystal,
-  onPick,
-}: {
-  kind: string;
-  current: string;
-  /** Only records of this crystal merge with the current one. */
-  crystal?: string | null;
-  onPick: (r: Rec) => void;
-}) {
-  const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const found = useQuery(q.search({ q: text, kind: [kind], status: LIVE, limit: 8, crystal }));
-  const items = (found.data?.items ?? []).filter((h) => h.ref !== current);
-  return (
-    <div className="merge__pick">
-      <input
-        className="fld"
-        type="search"
-        // biome-ignore lint/a11y/noAutofocus: окно открыто ради этого поля
-        autoFocus
-        aria-label={t("merge.find")}
-        placeholder={t("merge.find")}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      {text.trim() && found.isSuccess && items.length === 0 && <p className="muted">{t("merge.none")}</p>}
-      <ul className="merge__found">
-        {items.map((h) => (
-          <li key={h.ref}>
-            <button
-              type="button"
-              className="merge__hit"
-              onClick={() => onPick({ ref: h.ref, label: h.label ?? h.ref })}
-            >
-              <span className="merge__name">{h.label ?? h.ref}</span>
-              <When ref_={h.ref} />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((a) => a.trim())
+    .filter(Boolean);
+
+/** The other names a person has edited, over the list of the other choice: what they added or took out holds there. */
+function carried(typed: Typed, proposed: string): string {
+  if (typed.over === proposed) return typed.text;
+  const was = lines(typed.over);
+  const now = lines(typed.text);
+  const kept = lines(proposed).filter((a) => now.includes(a) || !was.includes(a));
+  return [...kept, ...now.filter((a) => !was.includes(a) && !kept.includes(a))].join("\n");
+}
+
+/** The other record is to stay: a chosen value remains the chosen one, on the other side. */
+function turned(choices: Choices): Choices {
+  const out: Choices = {};
+  for (const [field, side] of Object.entries(choices))
+    out[field] = side === "survivor" ? "retired" : "survivor";
+  return out;
+}
+
+/** Сначала выбор остающейся записи, затем поля её текста. */
+function focusFirst(box: HTMLDivElement | null) {
+  box?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
 }
 
 export function MergeDialog({
   current,
   kind,
-  other: given,
+  other,
   reviewItem,
   onClose,
   onMerged,
-  crystal,
-  edition,
 }: {
   current: Rec;
   kind: string;
-  /** The crystal of the current record. */
-  crystal?: string | null;
-  /** Вторая запись, если уже известна (пункт очереди «дубликат»). */
-  other?: Rec;
+  other: Rec;
   reviewItem?: string;
   onClose: () => void;
   onMerged?: (r: MergeResult) => void;
-  /** «Другая редакция» (literature 5.9): only the values that differ are chosen, the older card stays, and the
-   * choices go with the edition request instead of a merge, with the card shown as staying (read-9 live-screens-2). */
-  edition?: (choices: Record<string, "survivor" | "retired">, survivor: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const [other, setOther] = useState<Rec | undefined>(given);
+  const ids = useId();
   const [keep, setKeep] = useState<string | null>(null);
-  const survivor = other ? (keep ?? older(current.ref, other.ref)) : "";
-  const retired = other ? (survivor === current.ref ? other.ref : current.ref) : "";
+  const pair = [current, other].sort((a, b) => (older(a.ref, b.ref) === a.ref ? -1 : 1));
+  const twins = current.label === other.label;
+  const dates = pair.map((r) => shortDate(createdAt(r.ref), i18n.language));
+  const showDates = dates.every(Boolean) && dates[0] !== dates[1];
+  const records = useQueries({ queries: pair.map((r) => q.record(r.ref)) });
+  const starts = records.map((r) => firstLine(r.data?.payload, i18n.language));
+  const showCodes = twins && !showDates && starts[0] === starts[1];
+  const survivor = keep ?? pair[0]?.ref ?? "";
+  const retired = pair.find((r) => r.ref !== survivor)?.ref ?? "";
   const preview = useQuery(dup.preview(survivor, retired));
   const body = preview.data?.body as
-    | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang }
+    | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang; description?: Lang }
     | undefined;
   const slot = slotOf(body?.label, i18n.language);
-  const [label, setLabel] = useState("");
-  const [aliases, setAliases] = useState("");
-  const [summary, setSummary] = useState("");
-  const [long, setLong] = useState("");
+  // the proposal comes anew when another record is to stay; what a person has typed stands over it, in the language
+  // it was typed in: the other language keeps its proposal
+  const [typed, setTyped] = useState<Partial<Record<Part, Typed>>>({});
+  const slots: Record<Part, string> = {
+    label: typed.label?.slot ?? slot,
+    aliases: slot,
+    summary: typed.summary?.slot ?? slot,
+    long: typed.long?.slot ?? slotOf(body?.body, slot),
+    // a deviation has a second text with a name of its own; in any other record its words stand in the text
+    decided: typed.decided?.slot ?? slotOf(body?.description, slot),
+  };
+  const label = body?.label?.[slots.label] ?? "";
+  // a name typed over the first record covers the name of the second: that one goes to the other names
+  const covered = !!typed.label && !!label && ![typed.label.over, typed.label.text.trim()].includes(label);
+  const proposed: Record<Part, string> = {
+    label,
+    aliases: [...(covered ? [label] : []), ...(body?.aliases ?? [])].join("\n"),
+    summary: body?.summary_plain?.[slots.summary] ?? "",
+    long: body?.body?.[slots.long] ?? "",
+    decided: body?.description?.[slots.decided] ?? "",
+  };
+  const text = (part: Part) => {
+    const mine = typed[part];
+    if (!mine) return proposed[part];
+    return part === "aliases" ? carried(mine, proposed.aliases) : mine.text;
+  };
+  const has = (part: Part) => typed[part] !== undefined || !!proposed[part];
+  const input = (part: Part) => ({
+    value: text(part),
+    // nothing is typed over a proposal that is not on the screen yet
+    readOnly: !body,
+    onChange: (e: { target: { value: string } }) => {
+      const { value } = e.target;
+      setTyped((x) => ({
+        ...x,
+        [part]: {
+          text: value,
+          slot: slots[part],
+          // a name keeps the one it was first typed over; the list of names is a new one after each choice
+          over: (part === "aliases" ? undefined : x[part]?.over) ?? proposed[part],
+        },
+      }));
+    },
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [choices, setChoices] = useState<Record<string, "survivor" | "retired">>({});
+  const [choices, setChoices] = useState<Choices>({});
   const conflicts = preview.data?.conflicts ?? [];
   const field = (f: string) => t(`dup.f.${f}`, { defaultValue: f.replaceAll("_", " ") });
   const shown = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-  // предложенный текст приходит заново, когда меняется, какая запись остаётся
-  useEffect(() => {
-    if (!body) return;
-    setLabel(body.label?.[slot] ?? "");
-    setAliases((body.aliases ?? []).join("\n"));
-    setSummary(body.summary_plain?.[slot] ?? "");
-    setLong(body.body?.[slot] ?? "");
-  }, [body, slot]);
-  const names = useMemo(
-    () => ({ [current.ref]: current.label, ...(other ? { [other.ref]: other.label } : {}) }),
-    [current, other],
-  );
   const submit = async () => {
-    if (!other || !body) return;
-    if (edition) {
-      setBusy(true);
-      setError(null);
-      try {
-        await edition(choices, survivor);
-        onClose();
-      } catch (e) {
-        setError(errorText(e, t("region.offline")));
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    const text: MergeText = {
-      label: { ...(body.label ?? {}), [slot]: label.trim() },
-      aliases: aliases
-        .split("\n")
-        .map((a) => a.trim())
-        .filter(Boolean),
-      summary_plain: summary.trim() ? { ...(body.summary_plain ?? {}), [slot]: summary.trim() } : null,
-      ...(body.body || long.trim()
-        ? { body: long.trim() ? { ...(body.body ?? {}), [slot]: long } : null }
-        : {}),
+    if (!body) return;
+    const merged: MergeText = {
+      label: { ...(body.label ?? {}), [slots.label]: text("label").trim() },
+      aliases: lines(text("aliases")),
+      summary_plain: edited(body.summary_plain, slots.summary, text("summary").trim()),
+      ...(body.body || text("long").trim() ? { body: edited(body.body, slots.long, text("long")) } : {}),
+      ...(body.description ? { description: edited(body.description, slots.decided, text("decided")) } : {}),
     };
     setBusy(true);
     setError(null);
@@ -174,7 +172,7 @@ export function MergeDialog({
       const done = await mergeRecords({
         survivor,
         retired,
-        text,
+        text: merged,
         ...(conflicts.length ? { choices } : {}),
         ...(reviewItem ? { review_item: reviewItem } : {}),
       });
@@ -187,137 +185,110 @@ export function MergeDialog({
       setBusy(false);
     }
   };
+  const failed = preview.isError && (
+    <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
+  );
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal modal--wide merge">
-        <Dialog className="modal__in" aria-describedby="merge-text">
-          <Heading slot="title">{edition ? t("docs.pair.do.edition") : t("merge.title")}</Heading>
-          <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
-          {edition && other ? (
-            preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
-          ) : !other ? (
-            <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
-          ) : (
-            <>
-              <RadioGroup
-                aria-label={t("merge.keep")}
-                className="merge__keep"
-                value={survivor}
-                onChange={(v) => setKeep(v)}
-              >
-                <span className="merge__lbl">{t("merge.keep")}</span>
-                {[current.ref, other.ref].map((ref) => (
-                  <Radio key={ref} value={ref} className="merge__opt">
-                    {({ isSelected }) => (
-                      <>
-                        <span className="merge__name" title={names[ref]}>
-                          {names[ref]}
-                        </span>
-                        <When ref_={ref} />
-                        {isSelected && <Icon name="check" />}
-                        <FirstLine recordRef={ref} className="merge__line" />
-                      </>
-                    )}
-                  </Radio>
-                ))}
-              </RadioGroup>
-              {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
-              <label className="merge__field">
-                <span className="merge__lbl">{t("merge.name")}</span>
-                <input className="fld" value={label} onChange={(e) => setLabel(e.target.value)} />
-              </label>
-              <label className="merge__field">
-                <span className="merge__lbl">{t("merge.aliases")}</span>
-                <textarea
-                  className="fld"
-                  rows={2}
-                  value={aliases}
-                  onChange={(e) => setAliases(e.target.value)}
-                />
-              </label>
-              <label className="merge__field">
-                <span className="merge__lbl">{t("merge.text")}</span>
-                <textarea
-                  className="fld"
-                  rows={4}
-                  value={summary}
-                  onChange={(e) => setSummary(e.target.value)}
-                />
-              </label>
-              {!!preview.data?.changes?.length && (
-                <p className="muted">
-                  {t("merge.changes")}: {preview.data.changes.map(field).join(", ")}
-                </p>
-              )}
-              {!!preview.data?.left?.length && (
-                <p className="muted">
-                  {t("merge.left")}: {preview.data.left.map(field).join(", ")}
-                </p>
-              )}
-              {(body?.body || long) && (
-                <label className="merge__field">
-                  <span className="merge__lbl">{t("merge.body")}</span>
-                  <textarea className="fld" rows={6} value={long} onChange={(e) => setLong(e.target.value)} />
-                </label>
-              )}
-            </>
-          )}
-          {other && conflicts.length > 0 && (
-            <fieldset className="merge__conflicts">
-              <legend className="merge__lbl">{t("merge.choose")}</legend>
-              {conflicts.map((c) => (
-                <RadioGroup
-                  key={c.field}
-                  aria-label={field(c.field)}
-                  className="merge__keep"
-                  value={choices[c.field] ?? null}
-                  onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
-                >
-                  <span className="merge__lbl">{field(c.field)}</span>
-                  {(["survivor", "retired"] as const).map((side) => (
-                    <Radio key={side} value={side} className="merge__opt">
-                      {({ isSelected }) => (
-                        <>
-                          <span className="merge__name">{shown(c[side])}</span>
-                          <span className="muted merge__when">
-                            {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
-                          </span>
-                          {isSelected && <Icon name="check" />}
-                        </>
-                      )}
-                    </Radio>
-                  ))}
-                </RadioGroup>
-              ))}
-            </fieldset>
-          )}
-          {error && (
-            <p className="fielderr" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="crymerge__actions">
-            <Button size="sm" variant="ghost" onPress={onClose}>
-              {t("merge.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              isDisabled={
-                !other ||
-                !body ||
-                (!edition && !label.trim()) ||
-                busy ||
-                conflicts.some((c) => !choices[c.field])
-              }
-              onPress={submit}
-            >
-              <Icon name={edition ? "fork" : "merge"} />
-              {edition ? t("docs.pair.do.edition") : t("merge.do")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window title={t("merge.title")} onOpenChange={(open) => !open && onClose()}>
+      <div ref={focusFirst}>
+        <Radios
+          label={t("merge.title")}
+          value={survivor}
+          onChange={(ref) => {
+            setKeep(ref);
+            setChoices(turned);
+          }}
+          options={pair.map((r, i) => ({
+            value: r.ref,
+            label: r.label,
+            detail: (
+              <>
+                {starts[i] && (
+                  <span className="firstline" data-tip="">
+                    {starts[i]}
+                  </span>
+                )}
+                {showCodes && <span className="muted">{r.ref.slice(-7)}</span>}
+                {showDates && <span className="muted merge__when">{dates[i]}</span>}
+              </>
+            ),
+          }))}
+        />
+      </div>
+      {failed}
+      <label className="merge__field">
+        <span className="merge__lbl">{t("merge.name")}</span>
+        <input className="fld" {...input("label")} />
+      </label>
+      {has("aliases") && (
+        <label className="merge__field">
+          <span className="merge__lbl">{t("merge.aliases")}</span>
+          <textarea className="fld" rows={2} {...input("aliases")} />
+        </label>
+      )}
+      <label className="merge__field">
+        <span className="merge__lbl">{t("merge.text")}</span>
+        <textarea className="fld" rows={4} {...input("summary")} />
+      </label>
+      {has("long") && (
+        <label className="merge__field">
+          <span className="merge__lbl">
+            {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
+          </span>
+          <textarea className="fld" rows={6} {...input("long")} />
+        </label>
+      )}
+      {(body?.description || has("decided")) && (
+        <label className="merge__field">
+          <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
+          <textarea className="fld" rows={4} {...input("decided")} />
+        </label>
+      )}
+      {!!preview.data?.left?.length && (
+        <p className="muted">
+          {t("merge.left")}: {preview.data.left.map(field).join(", ")}
+        </p>
+      )}
+      {conflicts.length > 0 && (
+        <fieldset className="merge__conflicts">
+          <legend className="merge__lbl">{t("merge.choose")}</legend>
+          {conflicts.map((c, i) => (
+            <div key={c.field} className="merge__field">
+              <span id={`${ids}-${i}`} className="merge__lbl">
+                {field(c.field)}
+              </span>
+              <Radios
+                labelledBy={`${ids}-${i}`}
+                value={choices[c.field] ?? null}
+                onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v }))}
+                options={(["survivor", "retired"] as const).map((side) => ({
+                  value: side,
+                  label: shown(c[side]),
+                  detail: t(side === "survivor" ? "merge.from_kept" : "merge.from_other"),
+                }))}
+              />
+            </div>
+          ))}
+        </fieldset>
+      )}
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      <WindowFoot>
+        <Button size="sm" variant="ghost" onPress={onClose}>
+          {t("merge.cancel")}
+        </Button>
+        <Button
+          size="sm"
+          isDisabled={!body || !text("label").trim() || busy || conflicts.some((c) => !choices[c.field])}
+          onPress={submit}
+        >
+          {t("merge.do")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 

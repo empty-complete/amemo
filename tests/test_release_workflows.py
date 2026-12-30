@@ -2,6 +2,7 @@
 artifact name may be uploaded only once in it (actions/upload-artifact v4 refuses a second upload of the same name,
 and a release that fails after PyPI is half published). Review of PR 208, R26."""
 import re
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -126,3 +127,47 @@ def test_cloud_small_takes_the_wheels_of_its_own_run():
                  if str(step.get("uses", "")).startswith("actions/download-artifact")]
     assert downloads == [{"name": "cloud-wheels", "path": "deploy/wheels"}]
     assert {"s01-s09", "s10-s29", "l01"} <= set(small["strategy"]["matrix"]["range"])
+
+
+def test_the_look_into_webview2_runs_by_hand_and_its_helper_never_ships():
+    """desktop.yml job probe (web/tools/webview-probe.mjs): only workflow_dispatch with probe: true starts it, the
+    usual jobs then stay away, and the cargo feature with its helper is built there alone and uploaded nowhere."""
+    workflow = _load("desktop.yml")
+    on, jobs = workflow.get(True) or workflow["on"], workflow["jobs"]
+    assert on["workflow_dispatch"]["inputs"]["probe"]["default"] is False
+    assert "probe" not in on["workflow_call"]["inputs"]                 # a release cannot ask for it
+    assert jobs["probe"]["if"] == "${{ inputs.probe }}"
+    assert [name for name, job in jobs.items() if "!inputs.probe" in job["if"]] == ["build", "orca-plugin", "check"]
+    built = [f"{path.name} {name}" for path in sorted(WORKFLOWS.glob("*.yml"))
+             for name, job in _load(path.name)["jobs"].items()
+             if any("--features" in step.get("run", "") for step in job.get("steps", []))]
+    assert built == ["desktop.yml probe"]
+    uploads = [step["with"] for step in jobs["probe"]["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert [(u["name"], u["path"]) for u in uploads] == [("webview-probe", "${{ runner.temp }}/webview-probe/")]
+
+    tauri = WORKFLOWS.parents[1] / "desktop" / "src-tauri"
+    cargo = tomllib.loads((tauri / "Cargo.toml").read_text(encoding="utf-8"))
+    assert "default" not in cargo["features"]
+    plugin = cargo["target"]["cfg(windows)"]["dependencies"]["tauri-plugin-global-shortcut"]
+    assert plugin["optional"] is True
+    lines = (tauri / "src" / "main.rs").read_text(encoding="utf-8").splitlines()
+    uses = [i for i, line in enumerate(lines) if re.search(r"\bmod probe;|\bprobe::", line)]
+    assert len(uses) == 2
+    assert {lines[i - 1].strip() for i in uses} == {'#[cfg(all(windows, feature = "probe"))]'}
+
+
+def test_the_thief_runs_in_every_check_and_alone_by_hand():
+    """desktop.yml, web/tools/webview-thief.mjs: a page with scripts tries every way out of its frame. The step has no
+    condition of its own, so no check and no release goes without it; by hand (thief: true) the rest stays away."""
+    workflow = _load("desktop.yml")
+    on, jobs = workflow.get(True) or workflow["on"], workflow["jobs"]
+    assert on["workflow_dispatch"]["inputs"]["thief"]["default"] is False
+    assert "thief" not in on["workflow_call"]["inputs"]                 # a release cannot ask for it alone
+    assert "inputs.thief" not in jobs["build"]["if"] + jobs["check"]["if"]
+    steps = [step for step in jobs["check"]["steps"] if "run" in step]
+    at = [i for i, step in enumerate(steps) if "node tools/webview-thief.mjs" in step["run"]]
+    assert len(at) == 1 and not {"if", "continue-on-error"} & set(steps[at[0]])
+    # what stands before it and has no condition is what it needs: the app installed and Playwright
+    alone = [step["name"].split(" ")[0] for step in steps[:at[0]] if "!inputs.thief" not in step.get("if", "")]
+    assert alone == ["Silent", "Wizard", "npm"]
+    assert all("!inputs.thief" in step["if"] or step["if"] == "always()" for step in steps[at[0] + 1:])

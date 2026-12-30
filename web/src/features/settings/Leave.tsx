@@ -1,11 +1,15 @@
 // «Выйти». On a team server the browser holds the only copy of its token (the join page never shows it): a question
-// first, then the server closes that token (GET /team/tokens marks it current), then this browser forgets it.
-// Elsewhere — the service's own tokens file — it only forgets, as before.
+// first, then the server closes that token (GET /team/tokens marks it current), then this browser forgets it, the way
+// through its pages and what was opened. Elsewhere — the service's own tokens file — it only forgets. The settings close:
+// the sign-in comes in their place.
 import { Button } from "@heroui/react";
 import { useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch, auth } from "../../api/auth";
+import { tabs } from "../../app/tabs/store";
+import { Window, WindowFoot } from "../../ui/Window";
+import { recent } from "../find/recent";
+import { settingsWindow } from "./store";
 
 /** Close the token of this browser on the team server; true when it is closed or already gone. */
 async function closeOwnToken(): Promise<boolean> {
@@ -19,6 +23,13 @@ async function closeOwnToken(): Promise<boolean> {
   return gone.ok || gone.status === 401;
 }
 
+function forget() {
+  tabs.forget();
+  recent.forget();
+  settingsWindow.close();
+  auth.clear();
+}
+
 export function Leave({ onServer }: { onServer: boolean }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
@@ -28,7 +39,7 @@ export function Leave({ onServer }: { onServer: boolean }) {
     setBusy(true);
     setFailed(false);
     try {
-      if (await closeOwnToken()) auth.clear();
+      if (await closeOwnToken()) forget();
       else setFailed(true);
     } catch {
       setFailed(true);
@@ -37,36 +48,31 @@ export function Leave({ onServer }: { onServer: boolean }) {
     }
   };
   return (
-    <div className="settings__leave">
-      <Button variant="outline" onPress={() => (onServer ? setAsking(true) : auth.clear())}>
+    <>
+      <Button variant="outline" onPress={() => (onServer ? setAsking(true) : forget())}>
         {t("signin.leave")}
       </Button>
-      <ModalOverlay
+      <Window
+        title={`${t("signin.leave")}?`}
         isOpen={asking}
-        onOpenChange={(o) => !o && !busy && setAsking(false)}
-        isDismissable
-        className="modal-overlay"
+        busy={busy}
+        onOpenChange={(o) => !o && setAsking(false)}
       >
-        <Modal className="modal">
-          <Dialog className="modal__in">
-            <Heading slot="title">{t("signin.leave")}</Heading>
-            <p>{t("signin.leave_note")}</p>
-            {failed && (
-              <p className="fielderr" role="alert">
-                {t("join.failed")}
-              </p>
-            )}
-            <div className="crymerge__actions">
-              <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
-                {t("crystals.cancel")}
-              </Button>
-              <Button size="sm" variant="danger" isPending={busy} onPress={() => void leave()}>
-                {t("signin.leave")}
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
-    </div>
+        <p>{t("signin.leave_note")}</p>
+        {failed && (
+          <p className="fielderr" role="alert">
+            {t("join.failed")}
+          </p>
+        )}
+        <WindowFoot>
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
+            {t("crystals.cancel")}
+          </Button>
+          <Button size="sm" variant="danger" isPending={busy} onPress={() => void leave()}>
+            {t("signin.leave")}
+          </Button>
+        </WindowFoot>
+      </Window>
+    </>
   );
 }

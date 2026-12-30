@@ -1,10 +1,15 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+// A group of records Catalyst proposes: what is in it and one press. Then it says so itself, and gives the way back.
+import { Button } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
+import { q } from "../../api/queries";
+import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import type { ChatSlot, Turn } from "./api";
+import { Acts, Card } from "./Card";
+import { chatError } from "./chatError";
 
 type Props = {
   turn: Turn;
@@ -14,10 +19,67 @@ type Props = {
   onApplied: (turn: Turn) => void;
 };
 
+/** What became of the group since: it can also be taken apart on the page of a record. */
+function Made({ id, first, fresh }: { id: string; first?: string; fresh: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const group = useQuery(q.molecule(id));
+  const change = useMutation({
+    mutationFn: async (back: boolean) => {
+      const now = group.data;
+      if (!now) return;
+      const params = { path: { id } };
+      const body = {
+        version: now.version,
+        reason: t(back ? "chat.group.again" : "chat.group.undone"),
+        client_key: crypto.randomUUID(),
+      };
+      data(
+        back
+          ? await api.POST("/molecules/{id}/restore", { params, body })
+          : await api.POST("/molecules/{id}/dissolve", { params, body }),
+      );
+    },
+    onSettled: async () => {
+      await group.refetch();
+      for (const key of ["derived", "changes"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+  const gone = group.data?.state === "dissolved";
+  return (
+    <>
+      <div className={fresh ? "tnote__foot shows" : "tnote__foot"}>
+        <span className="tnote__ok" role="status">
+          {gone ? (
+            t("chat.group.gone")
+          ) : (
+            <>
+              <Link to="/" search={{ molecule: id, center: first }}>
+                {t("chat.group.created")}
+              </Link>
+              <Icon name="tick" />
+            </>
+          )}
+        </span>
+        {group.data?.can_edit && (
+          <IconButton
+            className="tic"
+            icon="undo"
+            label={t(gone ? "chat.group.back" : "chat.group.undo")}
+            placement="top"
+            isDisabled={change.isPending}
+            onPress={() => change.mutate(gone)}
+          />
+        )}
+      </div>
+      {change.error && <p role="alert">{chatError(change.error)}</p>}
+    </>
+  );
+}
+
 export function GroupingProposal({ turn, group, slot, profile, onApplied }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
   const apply = useMutation({
     mutationFn: async () =>
       data(
@@ -28,67 +90,33 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
       ),
     onSuccess: (updated) => {
       onApplied(updated);
-      setConfirming(false);
-      qc.invalidateQueries({ queryKey: ["derived"] });
-      qc.invalidateQueries({ queryKey: ["changes"] });
+      void qc.invalidateQueries({ queryKey: ["derived"] });
+      void qc.invalidateQueries({ queryKey: ["changes"] });
     },
   });
-  const error = apply.error;
   return (
-    <section className="chat-group" aria-label={t("chat.group.proposal")}>
-      <h3>{group.name}</h3>
+    <Card title={group.name} label={t("chat.group.proposal")} className="chat-group">
       <p>{group.rationale}</p>
       <ul>
-        {group.members.map((member) => {
-          const source = turn.sources.find((s) => s.ref === member.ref);
-          return (
-            <li key={member.ref}>
-              <Link to="/atom/$ref" params={{ ref: member.ref }} search={{ view: "human" }}>
-                {source?.label ?? member.ref}
-              </Link>{" "}
-              <small>{t("chat.group.revision", { n: member.revision })}</small>
-              {confirming && source?.snippet && <blockquote>{source.snippet}</blockquote>}
-            </li>
-          );
-        })}
+        {group.members.map((member) => (
+          <li key={member.ref}>
+            <Link to="/atom/$ref" params={{ ref: member.ref }}>
+              <Icon name="file" />
+              <span>{turn.sources.find((s) => s.ref === member.ref)?.label ?? member.ref}</span>
+            </Link>
+          </li>
+        ))}
       </ul>
+      {apply.error && <p role="alert">{chatError(apply.error)}</p>}
       {group.molecule_id ? (
-        <p role="status">
-          {t("chat.group.created")}{" "}
-          <Link to="/" search={{ molecule: group.molecule_id, center: group.members[0]?.ref }}>
-            {t("chat.group.open")}
-          </Link>
-        </p>
-      ) : confirming ? (
-        <>
-          <p>{t("chat.group.confirm")}</p>
-          <button type="button" className="pillbtn" disabled={apply.isPending} onClick={() => apply.mutate()}>
-            {t("chat.group.create")}
-          </button>{" "}
-          <button
-            type="button"
-            className="chat-link"
-            disabled={apply.isPending}
-            onClick={() => {
-              setConfirming(false);
-              apply.reset();
-            }}
-          >
-            {t("chat.cancel")}
-          </button>
-        </>
+        <Made id={group.molecule_id} first={group.members[0]?.ref} fresh={apply.isSuccess} />
       ) : (
-        <button type="button" className="chat-link" onClick={() => setConfirming(true)}>
-          {t("chat.group.review")}
-        </button>
+        <Acts>
+          <Button size="sm" isDisabled={apply.isPending} onPress={() => apply.mutate()}>
+            {t("chat.group.create")}
+          </Button>
+        </Acts>
       )}
-      {error && (
-        <p role="alert" className="chat-error">
-          {error instanceof ApiError
-            ? t(`chat.errors.${error.code}`, { defaultValue: errorText(error, t("chat.offline")) })
-            : errorText(error, t("chat.offline"))}
-        </p>
-      )}
-    </section>
+    </Card>
   );
 }

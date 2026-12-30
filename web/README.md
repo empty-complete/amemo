@@ -21,13 +21,14 @@ For `npm run dev`, start the service with the dev server's origin allowed, so th
 and may write:
 
 ```bash
-AMEMO_UI_ORIGINS=http://127.0.0.1:5173 python -m amemo.service   # `amemo serve` once the CLI ships
+AMEMO_UI_ORIGINS=http://127.0.0.1:5173 amemo serve
 ```
 
 The proxy never rewrites `Origin`: that would let any page write to the base through the dev server.
 
 `npm run build:mock` builds the app with mocks into `dist-mock`; `vite preview` serves it with the same
 Content-Security-Policy as the service.
+Open `/ui/?show` for the Russian sample or `/ui/?show=first` for first launch. The choice lasts for the tab.
 
 ## Checks
 
@@ -46,4 +47,6 @@ The service serves `/ui` with `script-src 'self'`, so:
 
 - there are no inline scripts; `public/boot.js` runs before the modules (theme without a flash, zod without JIT);
 - pdf.js 6 does not generate code at run time, so it needs no exception;
+- the only address a frame may have is `/run/` of the service itself, under the other name of the computer: a page
+  with scripts of a record. The preview and the development server have none, and the block stays code there;
 - the `csp` e2e project fails on any CSP violation or console error.

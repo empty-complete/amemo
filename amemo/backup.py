@@ -7,6 +7,8 @@
   restore(source, dsn, objects_root=None) — восстановление дампа или снимка в пустую базу (и пустую папку объектов);
     всё проверяется до записи, после — base_id, миграции, числа записей и версии файлов.
   verify(source, dsn) — настоящее пробное восстановление во временную базу того же сервера и поиск; база удаляется.
+Источник restore и verify — ещё и копия автобэкапа (amemo/autobackup.py): её список .json, своя папка с files/ или
+папка, которую выбрал человек (тогда — последняя целая копия).
 
 Дамп и числа записей в манифесте берутся из одного снимка транзакции (pg_export_snapshot → pg_dump --snapshot):
 манифест описывает ровно то, что лежит в дампе; таймауты простоя в этой транзакции отключены — долгий pg_dump её
@@ -42,6 +44,7 @@ A bundle (amemo/bundle.py) carries records, authorship, splits and molecules to 
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -57,7 +60,7 @@ from pathlib import Path, PurePosixPath
 import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from . import lang
+from . import lang, places
 from .objects import OBJECTS_LOCK, had_copies
 from .portable import fsync_path, long_path
 from .ocfl_store import ObjectStore, StoreError
@@ -65,6 +68,8 @@ from .search import SEARCH_TEXT_VERSION, UNICODE_CASE_PROJECTION, projection_ver
 
 FORMAT = 1
 KEEP = 14
+AUTO = "amemo.auto"              # вид списка автобэкапа (amemo/autobackup.py): дамп рядом, файлы — в files/ по sha256
+SHA = re.compile(r"[0-9a-f]{64}")
 PG_MAJOR = 18                    # клиент не старше сервера: 18 читает и пишет и 16, и 18
 NAME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$")
 COUNTED = ("atom", "atom_revision", "link", "source", "object", "object_version", "atom_use", "changeset",
@@ -89,7 +94,15 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  # «Проверить», and a removed card must not come back after a restore; people_there does not (NO_DATA)
                  "0064_people.sql": ("people_card", "people_note"),
                  # one record in several crystals (net-2): which cloud rows are one record (far_page is not copied)
-                 "0063_same.sql": ("atom_family",)}
+                 "0063_same.sql": ("atom_family",),
+                 # the signed changes of the owner (a20): without them a restored server could not lead the members on
+                 "0087_owner_step.sql": ("crystal_owner_step",),
+                 # «Новое»: what the person put off must not ask again after a restore, and an answer can still go back
+                 "0094_needs.sql": ("need_mark", "need_answer"),
+                 # what agents may do in a crystal: a restore must not open to them what the person has closed
+                 "0096_crystal_rights.sql": ("crystal_right",),
+                 # requests in notes: without them he would read the same notes again and ask what was answered
+                 "0097_notes.sql": ("note_read", "note_mark", "name_word")}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
@@ -97,8 +110,8 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0025_agent_chat.sql": ("agent_chat_turn",)}
 # Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
 # runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
-# keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
-# remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
+# keeper_account and own_model hold provider keys (0030, 0093): a dump never carries them.
+# remote holds the plain tokens of the cloud crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote, and so does cloud_file
 # (0072): a table with a key to a table left out here is left out too, or restore fails on its key
@@ -106,11 +119,15 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # The copy itself stays in the dump with crystal.mirror (0059), origin and parents of its rows, and the local
 # version_pair and version_answer, and mirror_object (the objects of the copy with the server's ids, what
 # sync_object knew): restore adopts it again as a detached connection (remote.adopt).
+# model_run and limit_reading are numbers about this computer's programs (0091); catalyst_notice stays in the dump, or a
+# restore would ask again what the person already refused.
 NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attachment",
            "catalyst_team", "catalyst_team_commit", "catalyst_team_preview", "catalyst_role_state",
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
-           "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
+           "model_run", "limit_reading",
+           "run_credential", "keeper_account", "own_model", "remote", "asked", "sync_known", "sync_outbox",
+           "sync_object", "sync_parked",
            "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page", "cloud_file")      # токены и коды облачных чатов в копию не идут
 # One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
 KEYS_NOTE = "The private key is not in the copy: keep the key file or the 12 words."
@@ -121,7 +138,12 @@ HEADER_LINES = 50               # SET в заголовке SQL от pg_restore 
 
 
 class BackupError(RuntimeError):
-    pass
+    """code — вид отказа для мастера (amemo/cli/first_restore.py): several — копий несколько, newer — копия более новой
+    amemo, tool — не копия, а программы PostgreSQL этого компьютера; прочее — check: копия не сошлась."""
+
+    def __init__(self, message: str, code: str = "check"):
+        super().__init__(message)
+        self.code = code
 
 
 # Клиент PostgreSQL
@@ -157,15 +179,16 @@ def _tool(name: str) -> str:
     path = shutil.which(name, path=folder) if folder else shutil.which(name)
     if not path or not os.access(path, os.X_OK):
         raise BackupError(f"no {name}: the PostgreSQL {PG_MAJOR} client is required — its folder goes to AMEMO_PG_BIN, "
-                          f"to pg_bin of amemo.toml or to PATH")
+                          f"to pg_bin of amemo.toml or to PATH", code="tool")
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                              check=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError) as e:
-        raise BackupError(f"{name} does not start: {e}") from e
+        raise BackupError(f"{name} does not start: {e}", code="tool") from e
     match = re.search(r"\(PostgreSQL\) (\d+)", out)
     if not match or int(match.group(1)) < PG_MAJOR:
-        raise BackupError(f"{name}: version {PG_MAJOR} or newer is required, not {out.strip() or 'unknown'}")
+        raise BackupError(f"{name}: version {PG_MAJOR} or newer is required, not {out.strip() or 'unknown'}",
+                          code="tool")
     return path
 
 
@@ -184,17 +207,17 @@ def _client(dsn: str) -> tuple[str, dict, str | None]:
     return make_conninfo(**params), env, password
 
 
-def _run(argv: list[str], env: dict, password: str | None, stage: str) -> None:
+def _run(argv: list[str], env: dict, password: str | None, stage: str, *, stdin=None) -> None:
     try:
         result = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                check=False)
+                                check=False, stdin=stdin)
     except OSError as e:
-        raise BackupError(f"{stage}: {argv[0]} does not start: {e}") from None
+        raise BackupError(f"{stage}: {argv[0]} does not start: {e}", code="tool") from None
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()[-2000:]
         if password:
             detail = detail.replace(password, "***")
-        raise BackupError(f"{stage}: {Path(argv[0]).name} exited with code {result.returncode}: {detail}")
+        raise BackupError(f"{stage}: {Path(argv[0]).name} exited with code {result.returncode}: {detail}", code="tool")
 
 
 def _close(stream) -> None:
@@ -204,16 +227,17 @@ def _close(stream) -> None:
         pass
 
 
-def _restore_via_sql(pg_restore: str, psql: str, dump: Path, conninfo: str, env: dict, password: str | None) -> None:
+def _restore_via_sql(pg_restore: str, psql: str, dump: list[str], conninfo: str, env: dict, password: str | None, *,
+                     stdin=None) -> None:
     """pg_restore 18 начинает восстановление с SET transaction_timeout — такого параметра нет у серверов до 17.
     Поэтому для них: pg_restore -1 пишет SQL одной транзакцией, из его заголовка эта строка убирается, psql выполняет
     его и останавливается на первой ошибке. Все COMMIT вне данных COPY придерживаются, и один COMMIT пишется в конце,
     только когда pg_restore завершился успешно: оборванный на середине pg_restore оставляет psql без COMMIT, и сервер
-    откатывает всё."""
+    откатывает всё. dump — путь дампа последним аргументом или пусто: дамп идёт из stdin."""
     with tempfile.TemporaryFile() as restore_err, tempfile.TemporaryFile() as psql_err:
         producer = subprocess.Popen([pg_restore, "--single-transaction", "--file=-", "--no-owner",
-                                     "--no-privileges", "--no-comments", _arg(dump)],
-                                    stdout=subprocess.PIPE, stderr=restore_err, env=env)
+                                     "--no-privileges", "--no-comments", *dump],
+                                    stdin=stdin, stdout=subprocess.PIPE, stderr=restore_err, env=env)
         consumer = subprocess.Popen([psql, "--no-psqlrc", "--quiet", "--no-password", "--set=ON_ERROR_STOP=1",
                                      f"--dbname={conninfo}"],
                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=psql_err, env=env)
@@ -385,8 +409,9 @@ def _facts(conn: psycopg.Connection, *, extended_counts: bool = True) -> dict:
     }
 
 
-def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None) -> dict:
-    """Пара дамп + манифест; during(conn) вызывается в транзакции снимка до pg_dump (так снимок копирует объекты)."""
+def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None, run=None) -> dict:
+    """Пара дамп + манифест; during(conn) вызывается в транзакции снимка до pg_dump (так снимок копирует объекты).
+    run — чем запускать pg_dump вместо _run (автобэкап: ниже приоритет, можно прервать)."""
     backup_dir.mkdir(parents=True, exist_ok=True)
     dump, manifest = backup_dir / f"{name}.dump", backup_dir / f"{name}.json"
     tmp = backup_dir / f"{name}.dump.tmp"
@@ -408,9 +433,9 @@ def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None
             if during is not None:
                 during(conn)                                 # первым: снимок держит блокировку объектов как можно короче
             facts = _facts(conn)
-            _run([pg_dump, "--format=custom", f"--snapshot={snapshot}", "--no-password", f"--file={_arg(tmp)}",
-                  *(f"--exclude-table-data={table}" for table in NO_DATA), f"--dbname={conninfo}"],
-                 env, password, "pg_dump")
+            (run or _run)([pg_dump, "--format=custom", f"--snapshot={snapshot}", "--no-password",
+                           f"--file={_arg(tmp)}", *(f"--exclude-table-data={table}" for table in NO_DATA),
+                           f"--dbname={conninfo}"], env, password, "pg_dump")
             try:
                 conn.rollback()
             except psycopg.Error:
@@ -462,7 +487,7 @@ def check(manifest: Path) -> dict:
     берётся манифест рядом."""
     manifest = _beside(Path(manifest))
     data = _read_json(manifest)
-    if data.get("format") != FORMAT or data.get("kind") != "amemo.pg_dump":
+    if data.get("format") != FORMAT or data.get("kind") not in ("amemo.pg_dump", AUTO):
         raise BackupError(f"{manifest}: unknown manifest format ({data.get('kind')!r}, {data.get('format')!r})")
     if data.get("counts_version", 1) not in (1, 2):
         raise BackupError(f"{manifest}: unknown table-count version")
@@ -604,13 +629,15 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
 
 
 def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],
-                    finder: ObjectStore | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+                    finder: ObjectStore | None = None, *,
+                    look: bool = True) -> tuple[list[dict], list[dict], list[dict]]:
     """(версии с копией, версии вне снимка, из них не найденные нигде). Вне снимка — версия без своей копии в
     хранилище (копия другой редакции под тем же номером — не её, рецензия lost-2), у которой есть путь
     (_outside_candidates); у остальных копия обязана быть, как раньше: её отсутствие найдёт _check_store. Версия, чья
     копия в хранилище числится с тем же digest, а файла нет, остаётся в проверяемых: повреждённую копию найдёт
     _check_store (readers-2). finder — хранилище, знающее папку документов: им версии вне снимка ищутся на месте;
-    не нашлась ни копией, ни на месте — в третий список (missing) с именем файла."""
+    не нашлась ни копией, ни на месте — в третий список (missing) с именем файла. look=False — файлы не ищутся (ни на
+    диске, ни у Zotero), третий список пуст."""
     from . import copies
     from .objects import _copy_file, _find
 
@@ -629,7 +656,7 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
             outside.append(v)
         else:
             kept.append(v)
-    for v in outside:
+    for v in outside if look else ():
         found = None
         if finder is not None:
             try:
@@ -711,8 +738,8 @@ def _carry(conn: psycopg.Connection, finder: ObjectStore, outside: list[dict], t
 
 
 def outside_files(conn: psycopg.Connection, store: ObjectStore) -> int:
-    """How many files a snapshot without «С файлами» leaves outside: versions without their copy, by digest; only
-    the store and the tables are read, no file (the notice «Бэкап без файлов: 4 812.»)."""
+    """«Файлов вне бэкапа» counts distinct digests without a stored copy when «С файлами» is off.
+    Only the store and tables are read, never the source files."""
     have = store if (store.root / "0=ocfl_1.1").is_file() else None
     _, outside, _ = _split_versions(conn, have, _file_versions(conn))
     return len({v["digest"] for v in outside})
@@ -861,17 +888,20 @@ def _copy_held(state: Path, target: Path) -> list[dict]:
     return out
 
 
-def _restore_held(source: Path, listed: list[dict], state: Path) -> int:
-    """Придержанные байты снимка → state/held новой папки состояния; каждый файл сверен по sha256 до записи."""
+def _restore_held(source: Path, listed: list[dict], state: Path, *, auto: bool = False) -> int:
+    """Придержанные байты снимка → state/held новой папки состояния; каждый файл сверен по sha256 до записи. auto —
+    байты лежат в files/ автобэкапа (source — его своя папка)."""
+    def bytes_of(item: dict) -> Path:
+        return _kept(source, item["sha256"]) if auto else source / "held" / item["file"]
+
     target = Path(state) / "held"
     for item in listed:
-        name = Path(item["file"]).name
-        if name != item["file"] or _sha256(source / "held" / name) != item["sha256"]:
+        if Path(item["file"]).name != item["file"] or _sha256(bytes_of(item)) != item["sha256"]:
             raise BackupError(f"{source}: the held file {item['file']} does not match the manifest")
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
     for item in listed:
         if not (target / item["file"]).exists():
-            shutil.copy2(source / "held" / item["file"], target / item["file"])
+            shutil.copy2(bytes_of(item), target / item["file"])
     return len(listed)
 
 
@@ -891,6 +921,22 @@ def _restore_carried(source: Path, carried: list[dict], objects_root: Path, dsn:
     return len(carried)
 
 
+def _check_versions(root: Path, objects: dict) -> None:
+    """Списки версий снимка или автобэкапа читаются, и ни одна версия не стоит в обоих."""
+    versions = objects.get("file_versions")
+    if not isinstance(versions, list) or not all(
+            isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
+            and isinstance(v.get("digest"), str) for v in versions):
+        raise BackupError(f"{root}: the manifest of the snapshot has no list of file versions")
+    outside = objects.setdefault("outside", [])      # снимок до lit-1 списка версий вне снимка не знает: он пуст
+    if not isinstance(outside, list) or not all(
+            isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
+            and isinstance(v.get("digest"), str) for v in outside):
+        raise BackupError(f"{root}: the list of file versions outside the snapshot is not readable")
+    if {(v["object"], v["n"]) for v in versions} & {(v["object"], v["n"]) for v in outside}:
+        raise BackupError(f"{root}: a file version is both in the snapshot and outside it")
+
+
 def _read_snapshot(root: Path) -> tuple[dict, Path]:
     """Корневой манифест снимка и манифест его дампа; всё проверено до какой-либо записи."""
     data = _read_json(root / "manifest.json")
@@ -906,18 +952,7 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
     objects_dir = long_path(_inside(root, objects.get("root"), f"{root}: objects"))     # see _copy_tree
     for folder, dirs, names in os.walk(objects_dir, followlinks=False):
         _check_entries(Path(folder), dirs + names)
-    versions = objects.get("file_versions")
-    if not isinstance(versions, list) or not all(
-            isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
-            and isinstance(v.get("digest"), str) for v in versions):
-        raise BackupError(f"{root}: the manifest of the snapshot has no list of file versions")
-    outside = objects.setdefault("outside", [])      # снимок до lit-1 списка версий вне снимка не знает: он пуст
-    if not isinstance(outside, list) or not all(
-            isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
-            and isinstance(v.get("digest"), str) for v in outside):
-        raise BackupError(f"{root}: the list of file versions outside the snapshot is not readable")
-    if {(v["object"], v["n"]) for v in versions} & {(v["object"], v["n"]) for v in outside}:
-        raise BackupError(f"{root}: a file version is both in the snapshot and outside it")
+    _check_versions(root, objects)
     carried = objects.setdefault("carried", [])        # снимок до lit-10b файлов с мест не несёт
     if not isinstance(carried, list):
         raise BackupError(f"{root}: the list of carried files is not readable")
@@ -944,7 +979,134 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
     return data, manifest
 
 
+# Копия автобэкапа (amemo/autobackup.py): список .json, дамп рядом и files/ab/<sha256>, где каждый файл лежит один раз
+
+
+def _kept(own: Path, sha: str) -> Path:
+    return long_path(own) / "files" / sha[:2] / sha
+
+
+def _auto_files(data: dict) -> list[dict] | None:
+    """Файлы, которые называет список: хранилища и придержанные; None — список не читается."""
+    objects = data.get("objects")
+    files, held = objects.get("files") if isinstance(objects, dict) else None, data.get("held")
+    if not isinstance(files, list) or not isinstance(held, list) or not all(
+            isinstance(i, dict) and isinstance(i.get("sha256"), str) and SHA.fullmatch(i["sha256"])
+            and isinstance(i.get("size"), int) for i in files + held):
+        return None
+    return files + held
+
+
+def _auto_ready(manifest: Path, data: dict) -> bool:
+    """Дамп и все файлы списка на месте, размеры сходятся; байты не читаются."""
+    listed, own = _auto_files(data), manifest.parent
+    try:
+        return listed is not None and manifest.with_suffix(".dump").stat().st_size == data.get("size") and all(
+            _kept(own, i["sha256"]).stat().st_size == i["size"] for i in listed)
+    except OSError:
+        return False
+
+
+def _auto_lists(own: Path) -> list[tuple[int, Path, dict]]:
+    """Списки автобэкапа в папке, последний — первым."""
+    out = []
+    for manifest in own.glob("*.json"):
+        if NAME.fullmatch(manifest.stem) and not manifest.is_symlink():
+            try:
+                data = _read_json(manifest)
+            except BackupError:
+                continue
+            if data.get("kind") == AUTO and isinstance(data.get("n"), int):
+                out.append((data["n"], manifest, data))
+    return sorted(out, key=lambda one: one[0], reverse=True)
+
+
+def auto(source: Path) -> Path | None:
+    """Список копии автобэкапа, на которую указывает source: сам список (или дамп рядом с ним); папка с такими
+    списками; папка, в которой одна такая папка. Из папки — последняя целая копия. None — source не автобэкап."""
+    source = Path(source)
+    if not source.is_dir():
+        manifest = _beside(source)
+        try:
+            return manifest if _read_json(manifest).get("kind") == AUTO else None
+        except BackupError:
+            return None                              # что не так, скажет check
+    if (source / "manifest.json").exists():          # снимок
+        return None
+    lists = _auto_lists(source)
+    if not lists:
+        found = [(folder, own) for folder in sorted(source.iterdir())
+                 if places.in_backup(folder.name) and folder.is_dir() and (own := _auto_lists(folder))]
+        if len(found) > 1:
+            raise BackupError(f"{source}: backups of several computers or bases, name one: "
+                              + ", ".join(str(folder) for folder, _ in found), code="several")
+        if not found:
+            return None
+        source, lists = found[0]
+    for _, manifest, data in lists:
+        if _auto_ready(manifest, data):
+            return manifest
+    raise BackupError(f"{source}: none of the backups is whole: a dump or a file is missing")
+
+
+def whole(source: Path) -> bool:
+    """source несёт и хранилище файлов (снимок или автобэкап): restore нужна папка объектов."""
+    return Path(source).is_dir() or auto(source) is not None
+
+
+def _read_auto(manifest: Path) -> dict:
+    """Список автобэкапа — в виде корневого манифеста снимка (_read_snapshot); каждый файл, который он называет,
+    прочитан и сверен до какой-либо записи."""
+    data, own = _read_json(manifest), manifest.parent
+    listed = _auto_files(data)
+    if listed is None:
+        raise BackupError(f"{manifest}: the list of files is not readable")
+    _known_migrations(manifest, data.get("migrations") or [])      # до чтения всех файлов
+    objects = data["objects"]
+    _check_versions(manifest, objects)
+    for item in objects["files"]:
+        _inside(own / "objects", item.get("path"), f"{manifest}: objects")        # станет путём в хранилище
+    if not all(isinstance(item.get("file"), str) for item in data["held"]):
+        raise BackupError(f"{manifest}: the list of held files is not readable")
+    for sha, size in {item["sha256"]: item["size"] for item in listed}.items():
+        file = _kept(own, sha)
+        if file.is_symlink() or not file.is_file() or file.stat().st_size != size or _sha256(file) != sha:
+            raise BackupError(f"{manifest}: the file {sha} does not match the list")
+    return data
+
+
+def _build_tree(own: Path, files: list[dict], dst: Path) -> list[dict]:
+    """Хранилище из files/ автобэкапа по его списку; как _copy_tree, вернуть путь, размер и SHA-256 каждой копии."""
+    dst, out = long_path(Path(dst)), []
+    dst.mkdir(parents=True)
+    folders = {dst}
+    for item in files:
+        target = dst.joinpath(*PurePosixPath(item["path"]).parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        folders.update(p for p in target.parents if p.is_relative_to(dst))
+        h = hashlib.sha256()
+        with open(_kept(own, item["sha256"]), "rb") as fin, open(target, "wb") as fout:
+            for chunk in iter(lambda: fin.read(CHUNK), b""):
+                h.update(chunk)
+                fout.write(chunk)
+            fout.flush()
+            os.fsync(fout.fileno())
+        out.append({"path": item["path"], "size": target.stat().st_size, "sha256": h.hexdigest()})
+    for folder in sorted(folders, reverse=True):
+        _fsync(folder)
+    return out
+
+
 # Восстановление
+
+
+def _known_migrations(manifest: Path, migrations: list) -> None:
+    """Копия более новой amemo: её миграций этот код не знает и работать с такой базой не станет — отказ до записи."""
+    from . import db
+
+    known = {path.name for path in db.SQL_DIR.glob("*.sql")}
+    if any(not isinstance(m, dict) or m.get("name") not in known for m in migrations):
+        raise BackupError(f"{manifest}: made by a newer amemo, update first", code="newer")
 
 
 def _quiesce(conn: psycopg.Connection, copied_at=None) -> dict:
@@ -1066,10 +1228,14 @@ def _require_empty_dir(path: Path) -> None:
 
 
 def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: Path | None = None) -> dict:
-    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов. held —
-    папка состояния: придержанные байты снимка (lit-8) ложатся в её held/."""
-    source = Path(source)
-    if source.is_dir():
+    """Дамп (манифест .json), полный снимок (каталог) или копия автобэкапа (auto) → пустая база и, для двух последних,
+    пустая папка объектов. held — папка состояния: придержанные байты снимка (lit-8) ложатся в её held/."""
+    source, listed = Path(source), auto(source)
+    if listed is not None:
+        if objects_root is None:
+            raise BackupError(f"{source}: a backup with files needs objects_root — where to restore the object store")
+        snap, manifest, objects_src = _read_auto(listed), listed, None
+    elif source.is_dir():
         snap, manifest = _read_snapshot(source)
         objects_src = source / snap["objects"]["root"]
         if objects_root is None:
@@ -1079,6 +1245,7 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: P
         if objects_root is not None:
             raise BackupError(f"{source}: a dump without a snapshot has no object store")
     dump = check(manifest)
+    _known_migrations(manifest, dump["migrations"])
     if objects_root is not None:
         objects_root = Path(objects_root)
         _require_empty_dir(objects_root)
@@ -1098,17 +1265,23 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: P
            else objects_root.parent / f".{objects_root.name}.{tag}")
     try:
         if tmp is not None:
-            copied = _copy_tree(objects_src, tmp)
+            copied = (_copy_tree(objects_src, tmp) if listed is None
+                      else _build_tree(manifest.parent, snap["objects"]["files"], tmp))
             if sorted(copied, key=lambda item: item["path"]) != sorted(snap["objects"]["files"],
                                                                          key=lambda item: item["path"]):
                 raise BackupError(f"{source}: the copy of the store does not match the manifest of the snapshot")
             _check_store(tmp, snap["objects"]["file_versions"], "restore")
-        if server >= 170000:
-            _run([pg_restore, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
-                  "--no-comments", "--no-password", f"--dbname={conninfo}", _arg(manifest.parent / dump["file"])],
-                 env, password, "pg_restore")
-        else:
-            _restore_via_sql(pg_restore, psql, manifest.parent / dump["file"], conninfo, env, password)
+        # папку автобэкапа выбрал человек, в ней любые буквы, а pg_restore на Windows не всякий путь откроет (_arg):
+        # такой дамп он читает из stdin
+        path = manifest.parent / dump["file"]
+        with open(path, "rb") if listed is not None else contextlib.nullcontext() as stdin:
+            last = [] if listed is not None else [_arg(path)]
+            if server >= 170000:
+                _run([pg_restore, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
+                      "--no-comments", "--no-password", f"--dbname={conninfo}", *last], env, password, "pg_restore",
+                     stdin=stdin)
+            else:
+                _restore_via_sql(pg_restore, psql, last, conninfo, env, password, stdin=stdin)
         with psycopg.connect(dsn, autocommit=True) as conn:
             quiesced = _quiesce(conn, dump.get("created_at"))   # first: even a restore that fails the check below hands over nothing live
             facts = _facts(conn, extended_counts=dump.get("counts_version", 1) >= 2)
@@ -1123,14 +1296,16 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: P
             mirrors = remote.adopt(conn)
         report = {"base_id": facts["base_id"], "migrations": [m["name"] for m in facts["migrations"]],
                   "counts": facts["counts"], "objects": None, "quiesced": quiesced}
+        if listed is not None:
+            report["copy"] = str(manifest)
         if mirrors:
             report["mirrors"] = mirrors
         if team_review is not None:
             report["team"] = team_review
         if tmp is not None:
-            listed = snap["objects"]["file_versions"] + snap["objects"]["outside"]
+            known = snap["objects"]["file_versions"] + snap["objects"]["outside"]
             key = lambda v: (v["object"], v["n"])                                    # noqa: E731
-            if sorted(versions, key=key) != sorted(listed, key=key):
+            if sorted(versions, key=key) != sorted(known, key=key):
                 raise BackupError("restore: file versions in the base do not match the snapshot")
             if inside:
                 for child in sorted(tmp.iterdir()):
@@ -1141,13 +1316,15 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: P
                     objects_root.rmdir()
                 os.replace(tmp, objects_root)
             if snap.get("held") and held is not None:
-                report["held"] = _restore_held(source, snap["held"], held)
+                report["held"] = _restore_held(source if listed is None else manifest.parent, snap["held"], held,
+                                               auto=listed is not None)
             if snap["objects"].get("carried"):
                 report["carried"] = _restore_carried(source, snap["objects"]["carried"], objects_root, dsn)
+            missing = snap["objects"].get("missing", [])       # None — никто не искал (автобэкап)
             report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
                                  "outside": len(snap["objects"]["outside"]),
                                  "carried": len(snap["objects"].get("carried") or []),
-                                 "missing": list(snap["objects"].get("missing") or [])}
+                                 "missing": missing if missing is None else list(missing)}
     except BaseException:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -1180,9 +1357,11 @@ def verify(source: Path, dsn: str, *, provider=None, scratch: Path | None = None
                 admin.execute(f'CREATE DATABASE "{name}"')
             created = True
             stage = "restore"
-            report = restore(source, temp_dsn, objects_root=workdir / "objects" if source.is_dir() else None)
+            report = restore(source, temp_dsn, objects_root=workdir / "objects" if whole(source) else None)
             stage = "search"
-            if source.is_dir():
+            if "copy" in report:                     # не auto ещё раз: служба могла уже положить копию новее
+                manifest = Path(report["copy"])
+            elif source.is_dir():
                 manifest = _inside(source, _read_json(source / "manifest.json")["dump"]["manifest"], str(source))
             else:
                 manifest = _beside(source)

@@ -21,9 +21,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import limits, live, sync_docs
+from .. import cards, limits, live, search, sync_docs
 from . import problems, session
 from .app import API
+from .http_chat import _login, _owner
 
 log = logging.getLogger("amemo.service.live")
 HEADERS = {"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"}
@@ -132,19 +133,22 @@ async def editing(request: Request) -> JSONResponse:
 
 # --- the own service: the side of the tabs ---
 
-def _crystals(request: Request) -> list[str]:
+def _crystals(request: Request, *, needed: bool) -> list[str]:
     values = request.query_params.getlist("crystal")
-    if not values or len(values) > 20:
+    if (needed and not values) or len(values) > 20:
         raise problems.Problem(400, "bad_request", "crystal: one to twenty crystal ids")
     return values
 
 
 async def _tab_stream(request: Request):
     session.person_only(request, "the channel of who edits")
-    relay = request.app.state.relay
-    crystals = _crystals(request)
+    relay, talk = request.app.state.relay, None
+    if request.query_params.get("talk") == "true":
+        _owner(request)
+        talk = _login(request)
+    crystals = _crystals(request, needed=talk is None)
     try:
-        tab = relay.open_tab(crystals)
+        tab = relay.open_tab(crystals, talk)
     except live.Refused as e:
         raise _refused(e) from None
     await anyio.to_thread.run_sync(relay.attach, tab)
@@ -337,7 +341,7 @@ def save(request: Request, body: dict):
     """POST /submit on the team server with a proposal carrying together {room, version}: the checks of the room
     before the write. Returns None (no shared text in the batch), or (room, snapshot, together value, same) with the
     proposal rewritten in place: the record and the base are the room's, together is taken out. same — the body
-    equals the base: nothing is written («same: main»)."""
+    says what the base does: nothing is written («same: main»)."""
     from ..versions import content
     proposals = body.get("proposals")
     if not isinstance(proposals, list):
@@ -364,13 +368,19 @@ def save(request: Request, body: dict):
     if snap.by != str(principal.person):
         raise problems.Problem(409, "room_moved", "this version was frozen by another person: freeze it yourself")
     payload = proposal.get("payload")
+    if isinstance(payload, dict) and session.from_copy(request):
+        # a copy leaves out the fields a card never sends: compared whole, written whole by api.submit from the base
+        # (the batch stays as it came: a repeat under its client_key is the same batch)
+        payload = cards.filled(snap.payload, payload)
     if not isinstance(payload, dict) or content.version_key(payload) != content.version_key(snap.payload):
         raise problems.Problem(409, "room_text", "the text differs from the frozen version: freeze and write again")
     proposal["record_id"] = record
     proposal["base_revision"] = room.base.get("n")
     proposal.pop("room", None)
     body["proposals"] = [proposal]
-    same = content.version_key(payload) == content.version_key(room.base.get("payload") or {})
+    was = room.base.get("payload") or {}
+    # the words of `description` in the live text alone are no change of the record (live_room.opened)
+    same = content.version_key(payload) in (content.version_key(was), content.version_key(search.one_text(was)))
     value = None
     if not same:
         room.saving += 1                           # until release(): the caller has the write

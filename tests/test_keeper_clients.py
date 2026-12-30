@@ -94,6 +94,18 @@ def test_codex_api_requires_a_unique_complete_exchange_for_every_call(monkeypatc
     assert attest.family(MODEL) == "gpt-5.4"
 
 
+def test_the_relay_counts_the_tokens_of_every_exchange(monkeypatch):
+    mock_openai(monkeypatch)
+    with responses.provider("fixture-key", MODEL) as (url, token, observation):
+        request(url, token)
+        request(url, token)
+    assert observation.usage() == executors.Usage(20, None, None, 10, None, model=MODEL)
+    observation.refused(observation.begin())            # an error answer used nothing: the sum stays whole
+    assert observation.usage().input == 20
+    observation.begin()                                 # an exchange cut off in the middle is unknown, not zero
+    assert observation.usage() is None
+
+
 def test_api_slot_reports_missing_credentials(tmp_path):
     exe = tmp_path / "codex"
     exe.write_text("#!/bin/sh\n")
@@ -137,6 +149,18 @@ print(json.dumps({"type":"text","part":{"text":"."}}))
                            {"PATH": str(tmp_path), "AMEMO_DSN": "vault"}) == "My answer."
     with pytest.raises(attest.Unpinned):
         opencode.command("openai/default")
+
+
+SAID = '{"type":"step_start"}\n\n{"type":"text","part":{"text":"I have no tools."}}\n{"type":"step_finish"}\n'
+
+
+@pytest.mark.parametrize("stdout, idle", [
+    (SAID, True),
+    (SAID + '{"type":"tool_use","part":{"tool":"amemo_amemo_link_changes","state":{"status":"error"}}}', False),
+    (SAID + '{"type":"tool.called"}', False),           # a renamed event
+    (SAID + '{"type":"te', False), (SAID + "[]", False), ("", False), (None, False)])
+def test_opencode_is_idle_only_when_its_output_surely_names_no_tool(stdout, idle):
+    assert opencode.idle(stdout) is idle
 
 
 @pytest.mark.skipif(not os.environ.get("AMEMO_TEST_CODEX_BIN"), reason="pinned Codex installed by CI")

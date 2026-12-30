@@ -25,6 +25,15 @@ test("перенос слова между спанами", () => {
   });
 });
 
+test("«й» и «ё» двумя знаками, как в PDF, — те же буквы, и последняя отмечена целиком", () => {
+  const spans = ["Нижний ёлочный край-", "ний ряд"].map((s) => s.normalize("NFD"));
+  expect(findQuote(spans, "Нижний")).toEqual({ start: { span: 0, offset: 0 }, end: { span: 0, offset: 7 } });
+  expect(findQuote(spans, "ёлочный крайний")).toEqual({
+    start: { span: 0, offset: 8 },
+    end: { span: 1, offset: 4 },
+  });
+});
+
 test("цитаты нет — null", () => {
   expect(findQuote(["совсем другой текст"], "Погрешность ±2 %")).toBeNull();
 });

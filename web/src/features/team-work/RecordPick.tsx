@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { IconButton } from "../../ui/IconButton";
+import { FirstLine } from "../../ui/FirstLine";
+import { Icon } from "../../ui/icons";
 import "./parts.css";
 import "./team-work.css";
 
@@ -21,6 +22,8 @@ export function RecordPick({
   kind,
   crystal,
   documents,
+  start = "",
+  add,
 }: {
   id: string;
   value: Picked;
@@ -34,9 +37,13 @@ export function RecordPick({
   crystal?: string | null;
   /** Files (documents, drawings) too: a deviation may depart from one. */
   documents?: boolean;
+  /** The text the search begins with. */
+  start?: string;
+  /** The last row: a new record with the typed name. */
+  add?: { label: (name: string) => string; onAdd: (name: string) => void };
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(start);
   const [active, setActive] = useState(0);
   const found = useQuery({
     ...q.pick("atom", text.trim(), 8, kind, crystal),
@@ -46,9 +53,13 @@ export function RecordPick({
   if (value)
     return (
       <div className="tw-form__picked">
-        <output className="tw-form__chip" id={id} aria-describedby={describedBy}>
-          {value.label || value.ref}
-          <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
+        <output className="pill" id={id} tabIndex={-1} aria-describedby={describedBy}>
+          <span className="pill__t" data-tip="">
+            {value.label || value.ref}
+          </span>
+          <button type="button" aria-label={t("teamwork.deviation.clear")} onClick={() => onChange(null)}>
+            <Icon name="cross" size={12} />
+          </button>
         </output>
       </div>
     );
@@ -58,11 +69,13 @@ export function RecordPick({
       ref: o.id.startsWith("obj:") ? o.id : `obj:${o.id}`,
       label: o.original_name ?? o.url ?? o.id,
     })),
+    ...(add ? [{ ref: "", label: add.label(text.trim()) }] : []),
   ];
   const open = text.trim().length > 1 && found.isSuccess;
   const list = `${id}-list`;
   const pick = (x: { ref: string; label: string }) => {
-    onChange({ ref: x.ref, label: x.label });
+    if (x.ref) onChange({ ref: x.ref, label: x.label });
+    else add?.onAdd(text.trim());
     setText("");
   };
   return (
@@ -116,6 +129,7 @@ export function RecordPick({
                 }}
               >
                 {x.label}
+                {x.ref.startsWith("atm:") && <FirstLine recordRef={x.ref} />}
               </div>
             ))
           ) : (

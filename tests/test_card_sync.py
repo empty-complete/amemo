@@ -153,6 +153,69 @@ def _published(kb, body):
     return lab, mine, cloud
 
 
+def test_summary_counts_shared_records_separately_from_equal_and_changed_cards(kb):
+    from amemo.versions import actions, store
+    from versions_support import cloud_edit, my_edit, twin, write
+
+    lab, changed, _ = _published(kb, card())
+    my_edit(kb, changed, {"bib": {**BIB, "volume": "12"}})
+    equal = write(kb, card({**BIB, "title": "Snow", "DOI": "10.1234/snow"}))
+    twin(kb, equal, lab)
+    waiting = write(kb, card({**BIB, "title": "Ice", "DOI": "10.1234/ice"}))
+    store.make_pair(kb, waiting, lab, waiting, None, "publish")  # no cloud row to count or subtract
+    cards = store.summary(kb, lab)
+    assert cards["total"] == cards["shared"] == 0 and not any(cards["counts"].values())
+    assert cards["documents"] == {"changed": 1, "newer": 0, "look": 0}
+    plain, rest = store.crystal_pairs_split(kb, lab)
+    assert plain == 0 and {p.mine for p in rest} == {changed, waiting}
+
+    # A document without bib is a regular library record. Only the note needs an update.
+    twin(kb, write(kb, {"kind": "document", "label": {"ru": "План работ"}}), lab)
+    note = write(kb, {"kind": "note", "label": {"ru": "Ветер"}, "summary_plain": {"ru": "Штиль"}, "basis": "author"})
+    cloud_edit(kb, twin(kb, note, lab), {"summary_plain": {"ru": "Сильный ветер"}})
+    mixed = store.summary(kb, lab)
+    assert mixed["total"] == mixed["shared"] == 2
+    assert {row: n for row, n in mixed["counts"].items() if n} == {"same": 1, "newer": 1}
+    assert mixed["documents"] == cards["documents"]
+    assert set(store.shown(kb, lab, mixed["stamp"]).heads) == {str(store.pairs_of(kb, note)[0].id)}
+
+    actions.different(kb, f"atm:{note}", {"crystal": str(lab)}, agent="person:ann")
+    apart = store.summary(kb, lab)
+    assert (apart["total"], apart["shared"]) == (2, 1)
+    assert store.shown(kb, lab, apart["stamp"]).heads == {}
+
+
+@pytest.mark.parametrize("cloud_card", [False, True])
+def test_a_document_card_on_either_side_is_not_a_shared_library_record(kb, cloud_card):
+    from amemo.versions import store
+    from versions_support import cloud_crystal, twin, write
+
+    lab = cloud_crystal(kb)
+    document = {"kind": "document", "label": {"en": "Wind"}}
+    mine = write(kb, document if cloud_card else card())
+    twin(kb, mine, lab, card() if cloud_card else document)
+    summary = store.summary(kb, lab)
+    assert summary["total"] == (0 if cloud_card else 1)
+    assert summary["shared"] == summary["counts"]["same"] == 0
+    assert store.shown(kb, lab, summary["stamp"]).heads == {}
+
+
+def test_the_preview_of_sending_a_version_takes_no_home_field_of_the_cloud_card_for_a_removal(kb):
+    """The cloud card has an abstract, my version leaves without one: a server with card_home keeps it, so it is
+    neither a place to decide nor a change of the main text."""
+    from amemo import sync
+    from amemo.versions import actions
+    from versions_support import cloud_edit, my_edit
+    lab, mine, cloud = _published(kb, card({**BIB, "abstract": "theirs"}))
+    cloud_edit(kb, cloud, {"bib": {**BIB, "abstract": "theirs, longer"}})
+    my_edit(kb, mine, {"bib": {**BIB, "volume": "12"}})
+    sync.remember_features(kb, lab, {"features": ["propose", "card_home"]})
+    seen = actions.send_preview(kb, f"atm:{mine}", {"crystal": str(lab)}, agent="person:ann")
+    assert (seen["blocked"], seen["places"]) == ("offline", 0)              # no server here: nothing else stops it
+    [change] = [c for c in seen["changes"] if c["field"] == "bib"]
+    assert "theirs, longer" in change["from"] and "theirs, longer" in change["to"] and '"12"' in change["to"]
+
+
 @pytest.mark.parametrize("theirs", ["13", None])
 def test_keys_cards_0_a_text_both_sides_reached_without_an_answer_is_common(kb, theirs):
     """Both cards got volume 12 separately (the same look-up, or the answer to «Отправить» was lost), then the

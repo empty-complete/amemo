@@ -8,8 +8,8 @@ from amemo.maintenance import runs, schedule, status
 from test_maintenance_runner import SAME_CLI, FakeExecutors, go
 
 FIELDS = {"enabled", "paused", "allow_clarity", "keeper_writes", "auto_merge", "catalyst_verifies", "verification",
-          "independent_review", "state", "checkpoint", "last_success",
-          "last_run", "publication", "executors", "pending", "schedule", "runs"}
+          "tidies", "independent_review", "state", "checkpoint", "last_success",
+          "last_run", "publication", "executors", "pending", "schedule", "runs", "when", "week_share", "offers", "held"}
 
 
 @pytest.fixture
@@ -36,6 +36,7 @@ def test_fresh_vault_is_off_with_all_fields(kb, tmp_path):
     assert s["independent_review"] is False
     assert s["executors"]["reviewer"]["source"] == "keeper"
     assert s["publication"] == {"enabled": True, "reason": None, "label": None}
+    assert (s["when"], s["week_share"], s["offers"], s["held"]) == ("day", 10, True, None)
 
 
 def test_states_follow_switches_and_lease(kb):

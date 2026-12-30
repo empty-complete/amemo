@@ -1,7 +1,9 @@
 import { HttpResponse, http } from "msw";
+import type { components, operations } from "../api/schema";
 import { normalize } from "../features/source/quote";
+import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
-import { db, newId } from "./db";
+import { db, newId, rememberEdit, sampleWriter } from "./db";
 import session from "./fixtures/session.json";
 import textManual from "./fixtures/text-manual.json";
 import vocabKind from "./fixtures/vocab-kind.json";
@@ -9,6 +11,8 @@ import vocabProperty from "./fixtures/vocab-property.json";
 import { problem } from "./handlers-b";
 import { isObjectKind } from "./objects";
 
+type Spoken = operations["spokenChange"]["requestBody"]["content"]["application/json"];
+type Schemas = components["schemas"];
 type L = LangString;
 type Sel = { type: string; value?: unknown; label?: string };
 type Src = { object?: string; object_version?: number; selectors?: Sel[]; quote?: string | null };
@@ -28,8 +32,57 @@ type Payload = {
   scope?: { folder?: string };
 };
 type Proposal = { target: "atom" | "entity"; payload: Payload; record_id?: string | null };
-type LinkP = { src: string; dst: string; rel: string };
+type LinkP = { src: string; dst: string; rel: string; note?: Schemas["LinkView"]["note"] };
 type Issue = { code: string; severity: "violation"; message: string; path: string; ref: string };
+
+/** The text a new record begins with, as the service keeps it: no empty lines before it, no white space after it. */
+function startText(start: { ru?: string; en?: string } | null | undefined): L | undefined {
+  const kept = Object.entries(start ?? {}).flatMap(([slot, text]) =>
+    text?.trim() ? [[slot, text.replace(/^\s*\n/, "").trimEnd()]] : [],
+  );
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** What a save is checked with: another state of the kind has another stamp. */
+const stampOf = ({ label, description, form, body, widgets, start, added }: Schemas["TemplateView"]) =>
+  JSON.stringify([label, description, form, body, widgets, start, added]);
+
+const kindChanged = (code: string) =>
+  problem(409, "The kind was changed meanwhile", `the kind ${code} was changed`, "kind_changed");
+
+/** Every kind of the sample. The service supplies the default atom form even when a vocabulary kind has no template;
+ * what the person added to a kind out of the box lies over it. library — with the stamp and the records put away. */
+function kindViews(library: boolean): Schemas["TemplateView"][] {
+  const stored = db.templates as unknown as Schemas["TemplateView"][];
+  const form = stored.find((t) => t.code === "fact")?.form ?? [];
+  const bare = vocabKind.filter((kind) => !stored.some((t) => t.code === kind.code));
+  const plain = bare.map((kind): Schemas["TemplateView"] => ({
+    code: kind.code,
+    label: kind.label,
+    family: kind.family as Schemas["TemplateView"]["family"],
+    pack: kind.pack,
+    target: "atom",
+    applies_to: kind.code,
+    description: null,
+    form,
+    body: "wanted",
+    widgets: ["sources", "links"],
+    editable: false,
+  }));
+  return [...stored, ...plain].map(({ start: shipped, ...kind }) => {
+    const page = db.kindPages[kind.code];
+    const start = page?.start ?? shipped;
+    const records = db.records.filter((r) => r.kind_or_class === kind.code);
+    const away = records.filter((r) => db.away[r.ref]).length;
+    const view: Schemas["TemplateView"] = {
+      ...kind,
+      ...(hasText(start) ? { start } : {}),
+      ...(kind.editable ? {} : { added: page?.added ?? [] }),
+      records: records.length - away,
+    };
+    return library ? { ...view, away, stamp: stampOf(view) } : view;
+  });
+}
 
 /** Счётчик запросов записи — e2e проверяет, что «Отменить» ничего не отправил. */
 export const writeLog: string[] = [];
@@ -64,7 +117,7 @@ function check(proposals: Proposal[]): Issue[] {
       out.push({
         code: "schema",
         severity: "violation",
-        message: "Does not match the schema: Extra inputs are not permitted",
+        message: "Breaks a rule of its kind: Extra inputs are not permitted",
         path: "scope.folder",
         ref,
       });
@@ -153,8 +206,9 @@ function touchCard(p: Payload, ref: string) {
   field.atoms = [...((field.atoms as string[]) ?? []), ref];
 }
 
-function write(proposals: Proposal[], links: LinkP[]) {
+function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRef?: string) {
   const now = new Date().toISOString();
+  const written = db.show ? sampleWriter() : { agent: session.agent };
   const temp = new Map<string, string>();
   const records = proposals.map((p) => {
     const kind = p.payload.kind ?? p.payload.entity_class ?? "note";
@@ -172,14 +226,20 @@ function write(proposals: Proposal[], links: LinkP[]) {
       v.status = status as never;
       v.sources = sourceViews(p.payload) as never;
       const s = db.records.find((r) => r.ref === p.record_id);
-      if (s) Object.assign(s, { label, recorded_at: now, status });
+      if (s) Object.assign(s, { label, recorded_at: now, status, tags: p.payload.tags ?? [] });
+      if (s && db.show) {
+        const about = (p.payload.about ?? []).map((ref) => ({ ref, label: labelOf(ref) }));
+        Object.assign(s, written, { about, kind_or_class: kind });
+        Object.assign(v, written, { about });
+        db.records = [s, ...db.records.filter((row) => row !== s)];
+      }
       db.events.push({
         type: "revision",
         id: newId("task"),
         at: now,
         ref: p.record_id,
         label,
-        agent: session.agent,
+        ...written,
         revision: v.revision,
       } as never);
       return {
@@ -192,10 +252,12 @@ function write(proposals: Proposal[], links: LinkP[]) {
         review_state: "none",
       };
     }
-    const ref = newId("atm");
+    const ref = sampleRef ?? newId("atm");
+    if (crystal && db.show) db.placement[ref] = crystal;
     if (p.payload.ref) temp.set(String(p.payload.ref), ref);
     const about = (p.payload.about ?? []).map((r) => ({ ref: r, label: labelOf(r) }));
     const folder = p.payload.scope?.folder ?? null;
+    if (sampleRef) delete p.payload.scope;
     db.views[ref] = {
       ref,
       target: p.target,
@@ -204,7 +266,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       status: "verified",
       review_state: "none",
       recorded_at: now,
-      agent: session.agent,
+      ...written,
       folder,
       about,
       ancestors: [],
@@ -222,7 +284,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       about,
       tags: p.payload.tags ?? [],
       recorded_at: now,
-      agent: session.agent,
+      ...written,
     } as never);
     db.graph.nodes.push({
       ref,
@@ -241,7 +303,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       at: now,
       ref,
       label,
-      agent: session.agent,
+      ...written,
       revision: 1,
     } as never);
     touchCard(p.payload, ref);
@@ -259,16 +321,28 @@ function write(proposals: Proposal[], links: LinkP[]) {
   for (const l of links) {
     const src = temp.get(l.src) ?? l.src;
     const dst = temp.get(l.dst) ?? l.dst;
-    db.graph.edges.push({ src, dst, rel: l.rel, confidence: null } as never);
+    if (db.show && db.graph.edges.some((e) => e.src === src && e.dst === dst && e.rel === l.rel)) continue;
+    db.graph.edges.push({ src, dst, rel: l.rel, confidence: null, ...(db.show ? { note: l.note } : {}) });
   }
   return records;
 }
 
+/** Give a note of the walkthrough the same list row, graph node and history as a typed note. */
+export function writeSample(ref: string, payload: Payload, crystal?: string) {
+  write([{ target: "atom", payload }], [], crystal, ref);
+}
+
 /** Запись человека (часть D): /submit с правилами уровней 1–2 образца, шаблоны, объекты, задачи, папки. */
-const deviceDrafts = new Map<
-  string,
-  { v: 1; id: string; text: string; slot: "ru" | "en"; about: string | null; updated: string }
->();
+type DeviceCopy = {
+  v: 1;
+  id: string;
+  text: string;
+  slot: "ru" | "en";
+  about: string | null;
+  updated: string;
+  typing: boolean;
+};
+export const deviceDrafts = new Map<string, DeviceCopy>();
 
 export const handlersD = [
   // поиск для выбора объекта или записи в правке: по подписи и кодам среди записей хранилища моков
@@ -291,6 +365,7 @@ export const handlersD = [
         snippet: r.label,
         status: r.status,
         review_state: "none",
+        asks: r.asks,
         kind: r.kind_or_class,
         about: r.about ?? [],
         score: 1 - i / 100,
@@ -304,21 +379,37 @@ export const handlersD = [
       retrieval_id: null,
     });
   }),
-  // Unsaved shared texts of the own amemo (amemo/live_drafts.py): none in the demo.
-  http.get("/api/v1/live/drafts", () => HttpResponse.json({ drafts: [] })),
+  http.get("/api/v1/live/drafts", () => HttpResponse.json({ drafts: Object.values(db.liveDrafts) })),
+  http.get("/api/v1/live/drafts/:ref", ({ params }) =>
+    HttpResponse.json(db.liveDrafts[String(params.ref)] ?? { state: "none", payload: {} }),
+  ),
+  http.put("/api/v1/live/drafts/:ref", async ({ params, request }) => {
+    const ref = String(params.ref);
+    const draft = (await request.json()) as Schemas["LiveDraft"];
+    db.liveDrafts[ref] = { ...draft, ref };
+    db.save();
+    return HttpResponse.json({ ref, saved: "device" });
+  }),
+  http.delete("/api/v1/live/drafts/:ref", ({ params }) => {
+    delete db.liveDrafts[String(params.ref)];
+    db.save();
+    return new HttpResponse(null, { status: 204 });
+  }),
   // Drafts on the device (amemo/drafts.py): the mock keeps them in memory with the service's answers.
   http.get("/api/v1/drafts", () =>
     HttpResponse.json({
       drafts: [...deviceDrafts.values()]
         .sort((a, b) => a.updated.localeCompare(b.updated))
-        .map((d) => ({ ...d, file: `${d.id}.json`, state: "pending" })),
+        .map(({ typing, ...d }) => ({ ...d, file: `${d.id}.json`, state: typing ? "typing" : "pending" })),
     }),
   ),
+  http.post("/api/v1/drafts/deliver", () => HttpResponse.json({ delivered: [], held: {}, failed: {} })),
   http.put("/api/v1/drafts/:id", async ({ request, params }) => {
     const id = String(params.id);
-    const body = (await request.json()) as { text: string; slot: "ru" | "en"; about?: string | null };
+    const body = (await request.json()) as Pick<DeviceCopy, "text" | "slot"> & Partial<DeviceCopy>;
     const updated = new Date().toISOString();
-    deviceDrafts.set(id, { v: 1, id, text: body.text, slot: body.slot, about: body.about ?? null, updated });
+    const { text, slot, about = null, typing = false } = body;
+    deviceDrafts.set(id, { v: 1, id, text, slot, about, updated, typing });
     return HttpResponse.json({ id, saved: "device", updated });
   }),
   http.delete("/api/v1/drafts/:id", ({ params }) => {
@@ -326,9 +417,16 @@ export const handlersD = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.post("/api/v1/submit", async ({ request }) => {
-    const body = (await request.json()) as { proposals: Proposal[]; links?: LinkP[] };
+    const body = (await request.json()) as {
+      proposals: Proposal[];
+      links?: LinkP[];
+      client_key?: string;
+      crystal?: string;
+    };
     writeLog.push("submit");
     db.submits += 1;
+    const same = db.answered[body.client_key ?? ""];
+    if (same) return HttpResponse.json({ ...same, replayed: true });
     // устаревший target entity (до 0.3.0): предложение — атом вида семьи object
     for (const p of body.proposals)
       if (p.target === "entity") {
@@ -351,99 +449,85 @@ export const handlersD = [
         },
         { status: 422, headers: { "content-type": "application/problem+json" } },
       );
-    const records = write(body.proposals, body.links ?? []);
+    const start = db.events.length;
+    const changeset = db.show ? newId("task") : undefined;
+    if (changeset) {
+      for (const p of body.proposals) if (p.record_id) rememberEdit(p.record_id, changeset);
+    }
+    const inbox = db.show && db.crystals.find((c) => c.purpose === "inbox" && !c.retired);
+    const records = write(body.proposals, body.links ?? [], body.crystal ?? inbox?.id);
+    const changeset_id = changeset ?? newId("task");
+    const answer = { changeset_id, complete: true, records, queued: [], report: {} };
+    if (changeset) for (const e of db.events.slice(start)) e.changeset = changeset;
+    if (body.client_key) db.answered[body.client_key] = answer;
     db.save();
-    return HttpResponse.json({
-      changeset_id: newId("task"),
-      complete: true,
-      records,
-      queued: [],
-      report: {},
-    });
+    return HttpResponse.json(answer);
   }),
 
   http.get("/api/v1/templates", ({ request }) => {
-    const target = new URL(request.url).searchParams.get("target");
-    // The service supplies the default atom form even when a vocabulary kind has no template override.
-    const templates = [...db.templates];
-    const defaultForm = templates.find((t) => t.code === "fact")?.form ?? [];
-    for (const kind of vocabKind) {
-      if (!templates.some((t) => t.target === "atom" && t.code === kind.code)) {
-        templates.push({
-          code: kind.code,
-          label: kind.label,
-          family: kind.family,
-          pack: kind.pack,
-          target: "atom",
-          applies_to: kind.code,
-          description: null,
-          form: defaultForm,
-          body: "wanted",
-          widgets: ["sources", "links"],
-          editable: false,
-          records: 0,
-        });
-      }
-    }
-    const count = (_type: string, code: string) => db.records.filter((r) => r.kind_or_class === code).length;
+    const query = new URL(request.url).searchParams;
+    const library = query.get("view") === "library";
     return HttpResponse.json(
-      templates
-        .filter((t) => (target === "entity" ? t.family === "object" : true))
-        .map((t) => ({ ...t, records: count(t.target, t.code) })),
+      kindViews(library).filter((t) => query.get("target") !== "entity" || t.family === "object"),
     );
   }),
   http.put("/api/v1/packs/mine/templates/:code", async ({ params, request }) => {
     const code = String(params.code);
-    const d = (await request.json()) as {
-      label: L;
-      target: "atom" | "entity";
-      family: string;
-      form: { key: string; label: L; type: string }[];
-      body: string;
-      widgets: string[];
-    };
-    const clash = db.templates.find((t) => t.code === code && !t.editable);
-    if (clash) return problem(409, `Код «${code}» уже занят видом пакета ${clash.pack}`);
+    const { stamp, start, ...d } = (await request.json()) as Schemas["TemplateDraft"];
+    const was = kindViews(true).find((t) => t.code === code);
+    if (was && !was.editable)
+      return problem(409, `Код «${code}» уже занят видом пакета ${was.pack}`, undefined, "template_exists");
+    if (stamp !== undefined && stamp !== was?.stamp) return kindChanged(code);
     const issues: Issue[] = [];
-    if (!hasText(d.label))
-      issues.push({
-        code: "required",
-        severity: "violation",
-        message: "Нужно имя вида",
-        path: "label.ru",
-        ref: code,
-      });
+    const missing = (message: string, path: string) =>
+      issues.push({ code: "required", severity: "violation", message, path, ref: code });
+    if (!hasText(d.label)) missing("Нужно имя вида", "label.ru");
     d.form.forEach((f, i) => {
-      if (!hasText(f.label))
-        issues.push({
-          code: "required",
-          severity: "violation",
-          message: "Нужно имя свойства",
-          path: `form[${i}].label.ru`,
-          ref: code,
-        });
+      if (!hasText(f.label)) missing("Нужно имя свойства", `form[${i}].label.ru`);
     });
     if (issues.length)
       return HttpResponse.json(
-        { type: "about:blank", title: "Шаблон не прошёл проверку", status: 422, issues },
+        {
+          type: "about:blank",
+          title: "Шаблон не прошёл проверку",
+          status: 422,
+          code: "template_invalid",
+          issues,
+        },
         { status: 422, headers: { "content-type": "application/problem+json" } },
       );
-    const view = {
+    const text = start === undefined ? was?.start : startText(start);
+    const stored = {
+      ...d,
       code,
       pack: "mine",
       applies_to: code,
-      description: null,
+      description: d.description ?? null,
       editable: true,
-      records: 0,
-      ...d,
+      ...(text ? { start: text } : {}),
     };
-    db.templates = [...db.templates.filter((t) => t.code !== code), view as never];
+    db.templates = [...db.templates.filter((t) => t.code !== code), stored as never];
     db.save();
-    return HttpResponse.json(view);
+    return HttpResponse.json(kindViews(true).find((t) => t.code === code));
+  }),
+  http.put("/api/v1/templates/:code/page", async ({ params, request }) => {
+    const code = String(params.code);
+    const body = (await request.json()) as Schemas["TemplatePage"];
+    const was = kindViews(true).find((t) => t.code === code);
+    if (!was) return problem(404, "Такого вида нет", undefined, "not_found");
+    if (!was.added) return problem(409, "Это свой вид", undefined, "template_exists");
+    if (body.stamp !== was.stamp) return kindChanged(code);
+    db.kindPages[code] = {
+      ...db.kindPages[code],
+      ...(body.start === undefined ? {} : { start: startText(body.start) ?? {} }),
+      ...(body.added ? { added: body.added } : {}),
+    };
+    db.save();
+    return HttpResponse.json(kindViews(true).find((t) => t.code === code));
   }),
   http.delete("/api/v1/packs/mine/templates/:code", ({ params }) => {
     const n = db.records.filter((r) => r.kind_or_class === params.code).length;
-    if (n) return problem(409, `Есть записи этого вида: ${n}`, "Сначала смените им вид");
+    if (n) return problem(409, `Есть записи этого вида: ${n}`, "Сначала смените им вид", "template_in_use");
     db.templates = db.templates.filter((t) => t.code !== params.code);
     db.save();
     return new HttpResponse(null, { status: 204 });
@@ -552,7 +636,7 @@ export const handlersD = [
       .replace(/^\/|\/$/g, "");
     if (!clean || clean.split("/").some((s) => !s.trim() || s.length > 80))
       return problem(422, "Имя папки — от 1 до 80 знаков, без пустых частей пути");
-    if (db.folders.includes(clean)) return problem(409, "Такая папка уже есть");
+    if (db.folders.includes(clean)) return problem(409, "Такая папка уже есть", undefined, "folder_exists");
     db.folders.push(clean);
     db.save();
     return HttpResponse.json(
@@ -563,8 +647,8 @@ export const handlersD = [
   http.patch("/api/v1/folders/*", async ({ request, params }) => {
     const from = decodeURIComponent(String(params[0]));
     const { path: to } = (await request.json()) as { path: string };
-    if (!db.folders.includes(from)) return problem(404, "Папки нет");
-    if (db.folders.includes(to)) return problem(409, "Такая папка уже есть");
+    if (!db.folders.includes(from)) return problem(404, "Папки нет", undefined, "folder_not_found");
+    if (db.folders.includes(to)) return problem(409, "Такая папка уже есть", undefined, "folder_exists");
     const move = (p: string) => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
     const folders = db.folders.filter((p) => move(p) !== p).length;
     db.folders = db.folders.map(move);
@@ -592,7 +676,7 @@ export const handlersD = [
     const { refs, folder } = (await request.json()) as { refs: string[]; folder: string | null };
     const found = [...new Set(refs)].map((ref) => db.records.find((x) => x.ref === ref));
     const missing = refs.find((_, i) => !found[i]);
-    if (found.some((r) => !r)) return problem(404, `Записи ${missing ?? ""} нет`);
+    if (found.some((r) => !r)) return problem(404, `Записи ${missing ?? ""} нет`, undefined, "not_found");
     writeLog.push("move");
     const moved = (found as (typeof db.records)[number][]).map((r) => {
       const from = r.folder ?? null;
@@ -608,7 +692,7 @@ export const handlersD = [
   http.patch("/api/v1/records/:ref/folder", async ({ params, request }) => {
     const { folder } = (await request.json()) as { folder: string | null };
     const r = db.records.find((x) => x.ref === params.ref);
-    if (!r) return problem(404, `Записи ${params.ref} нет`);
+    if (!r) return problem(404, `Записи ${params.ref} нет`, undefined, "not_found");
     writeLog.push("folder");
     r.folder = folder;
     const v = db.views[String(params.ref)];
@@ -623,6 +707,43 @@ export const handlersD = [
     } as never);
     db.save();
     return HttpResponse.json(r);
+  }),
+  http.post("/api/v1/records/:ref/spoken", async ({ params, request }) => {
+    if (!db.views[String(params.ref)]) return problem(404, "Записи нет", undefined, "not_found");
+    const { order, text, selection } = (await request.json()) as Spoken;
+    const digits = order.replace(/двенадцать|twelve/gi, "12").replace(/четырнадцать|fourteen/gi, "14");
+    const [before, after] = digits.match(/\d+(?:[.,]\d+)?/g) ?? [];
+    const at = before ? text.indexOf(before) : -1;
+    const from = selection?.[0] ?? 0;
+    const to = selection?.[1] ?? text.length;
+    if (
+      !/замени|измени|поменяй|исправь|вместо|replace|change|instead/i.test(order) ||
+      !before ||
+      !after ||
+      before === after ||
+      at < from ||
+      at + before.length > to ||
+      text.indexOf(before, at + 1) !== -1
+    ) {
+      return HttpResponse.json({ edits: [], numbers: [], negations: [] });
+    }
+    const numbers = [`${before} → ${after}`];
+    return HttpResponse.json({ edits: [{ before, after }], numbers, negations: [] });
+  }),
+  http.post("/api/v1/records/:ref/tidy", async ({ params, request }) => {
+    const { n } = (await request.json()) as { n: number };
+    const ref = String(params.ref);
+    const v = db.views[ref];
+    if (!v) return problem(404, `Записи ${ref} нет`, undefined, "not_found");
+    writeLog.push(`tidy ${n}`);
+    const payload = tidied(v.payload as Record<string, unknown>);
+    if (!payload) return HttpResponse.json({ ref, revision: v.revision, changed: false });
+    if (n !== v.revision) return problem(409, "Версия записи уже другая");
+    db.revisions[ref] = { ...db.revisions[ref], [v.revision]: v.payload };
+    v.payload = payload as never;
+    v.revision += 1;
+    db.save();
+    return HttpResponse.json({ ref, revision: v.revision, changed: true });
   }),
   http.post("/api/v1/review/enqueue", async () =>
     HttpResponse.json({ item_id: "7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" }),

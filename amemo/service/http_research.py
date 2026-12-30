@@ -9,7 +9,7 @@ from ..catalyst import browser, research
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
-from .http_chat import _login, _owner
+from .http_chat import _login, _owner, changed
 from .http_v1 import _body, _call
 
 
@@ -33,6 +33,8 @@ async def endpoint(request):
         result = await _call(request, call)
     except (Refused, ChatError) as exc:
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+    if request.url.path.endswith("/decisions") and result.get("thread"):       # the research started in this chat
+        changed(request, result["thread"])
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

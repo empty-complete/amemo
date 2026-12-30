@@ -1,10 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { choose, selectTrigger } from "../../test/select";
 import { DocumentSettings } from "./DocumentSettings";
+import { SettingsMessage } from "./Message";
+import { SearchRows } from "./SearchRows";
 
 const view = (over: Record<string, unknown> = {}) => ({
   docs: { path: null as string | null, exists: false, locked: false },
@@ -57,23 +58,36 @@ function serve(start = view()) {
   return sent;
 }
 
-test("documents folder, semantic search and scan recognition: what acts now, and changes are sent", async () => {
+test("documents folder and scan recognition: what acts now, and changes are sent", async () => {
   const sent = serve();
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
   const folder = await screen.findByRole("textbox", { name: "Папка документов" });
   expect(folder).toHaveAttribute("placeholder", "Не задана");
-  expect(screen.getByText("Работает")).toBeInTheDocument();
-  // the ticked chips name the languages: no second line «Распознаёт: …»
+  // the search by meaning stands in «Общие»
+  expect(screen.getByRole("switch", { name: "Распознавать сканы" })).toBeChecked();
+  // the chips name the languages: no second line «Распознаёт: …»
   expect(screen.queryByText(/^Распознаёт/)).toBeNull();
   await user.type(folder, "/home/anna/Документы{Enter}");
   await waitFor(() => expect(sent).toEqual([{ docs: "/home/anna/Документы" }]));
-  await user.click(screen.getByRole("switch", { name: "Смысловой поиск" }));
-  expect(await screen.findByText("Выключен")).toBeInTheDocument();
-  await user.click(screen.getByRole("checkbox", { name: "Английский" }));
+  await user.click(screen.getByRole("button", { name: "Убрать Английский" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
-  await choose(user, "Распознавание сканов", "Выключено");
+  await user.click(screen.getByRole("switch", { name: "Распознавать сканы" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
+});
+
+test("the search by meaning is one switch, without a line that repeats it", async () => {
+  const sent = serve();
+  const user = userEvent.setup();
+  await renderWithApp(<SearchRows />);
+  const search = await screen.findByRole("switch", { name: "Поиск по смыслу" });
+  expect(search).toBeChecked();
+  await user.click(search);
+  await waitFor(() => expect(search).not.toBeChecked());
+  expect(sent).toEqual([{ semantic: false }]);
+  expect(screen.queryByText(/^(Работает|Выключен)$/)).toBeNull();
+  // the model is there: nothing to download
+  expect(screen.queryByText("Модель поиска")).toBeNull();
 });
 
 test("in the desktop app the folder button opens the system dialog and saves the chosen folder", async () => {
@@ -83,12 +97,10 @@ test("in the desktop app the folder button opens the system dialog and saves the
   try {
     const user = userEvent.setup();
     await renderWithApp(<DocumentSettings />);
-    await user.click(await screen.findByRole("button", { name: "Найти папку на компьютере" }));
+    await user.click(await screen.findByRole("button", { name: "Выбрать" }));
     expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
     await waitFor(() => expect(sent).toEqual([{ docs: "C:\\Users\\anna\\Документы" }]));
-    expect(screen.getByRole("textbox", { name: "Папка документов" })).toHaveValue(
-      "C:\\Users\\anna\\Документы",
-    );
+    expect(await screen.findByText("C:\\Users\\anna\\Документы")).toBeInTheDocument();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -98,7 +110,7 @@ test("a browser has no folder dialog: the path is typed", async () => {
   serve();
   await renderWithApp(<DocumentSettings />);
   await screen.findByRole("textbox", { name: "Папка документов" });
-  expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Выбрать" })).toBeNull();
 });
 
 test("settings the service environment sets are shown and cannot be changed here", async () => {
@@ -116,14 +128,18 @@ test("settings the service environment sets are shown and cannot be changed here
       },
     }),
   );
-  await renderWithApp(<DocumentSettings />);
+  await renderWithApp(
+    <>
+      <DocumentSettings />
+      <SearchRows />
+    </>,
+  );
   expect(await screen.findByRole("textbox", { name: "Папка документов" })).toBeDisabled();
-  expect(screen.getByRole("switch", { name: "Смысловой поиск" })).toBeDisabled();
-  expect(screen.getByText("Задано администратором")).toBeInTheDocument();
-  expect(screen.getByText("Задано администратором · Выключен")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Поиск по смыслу" })).toBeDisabled();
+  expect(screen.getAllByText("Задано администратором")).toHaveLength(2);
 });
 
-test("a configured language that is not downloaded is not ticked, and turning recognition on says what it downloads", async () => {
+test("a configured language that is not downloaded is not chosen, and turning recognition on says what it downloads", async () => {
   const sent: unknown[] = [];
   let release: () => void = () => {};
   server.use(
@@ -131,7 +147,7 @@ test("a configured language that is not downloaded is not ticked, and turning re
       HttpResponse.json(
         view({
           ocr: {
-            mode: "auto",
+            mode: "none",
             languages: ["rus", "eng", "deu"],
             choices: ["rus", "eng", "deu"],
             installed: ["deu"],
@@ -151,11 +167,13 @@ test("a configured language that is not downloaded is not ticked, and turning re
   );
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByRole("checkbox", { name: "Русский" })).not.toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "Немецкий" })).toBeChecked();
-  await choose(user, "Распознавание сканов", "Включено");
-  expect(await screen.findByText("Скачиваю язык распознавания: Русский, Английский…")).toBeInTheDocument();
-  expect(selectTrigger("Распознавание сканов")).toBeDisabled();
+  const toggle = await screen.findByRole("switch", { name: "Распознавать сканы" });
+  expect(screen.queryByRole("combobox")).toBeNull();
+  await user.click(toggle);
+  expect(await screen.findByText("Скачиваем: Русский")).toBeInTheDocument();
+  expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
+  expect(toggle).toBeChecked();
+  expect(toggle).toBeEnabled();
   expect(sent).toEqual([{ ocr: "tesseract" }]);
   release();
 });
@@ -164,41 +182,74 @@ test("recognition is on, but no language is downloaded: the row says why", async
   const ocr = { languages: ["rus"], choices: ["rus", "eng"], installed: [], working: [], locked: false };
   serve(view({ ocr: { mode: "auto", ...ocr } }));
   await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByText("Сканы не распознаются: язык не скачан")).toBeInTheDocument();
+  const label = await screen.findByText("Языки сканов");
+  const sign = label.querySelector("button");
+  if (!sign) throw new Error("Missing language warning");
+  await userEvent.click(sign);
+  expect(await screen.findByText("Без языка сканы не читаются.")).toBeInTheDocument();
 });
 
-test("ticking a language keeps the other installed ones", async () => {
+test.each(["success", "failure"])("folder and switch save during a language download: %s", async (end) => {
   const sent: unknown[] = [];
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  const ocr = { ...view().ocr, mode: "tesseract", languages: ["rus"], installed: ["rus"], working: ["rus"] };
+  let now = view({ ocr });
   server.use(
-    http.get("*/api/v1/settings/documents", () =>
-      HttpResponse.json(
-        view({
-          ocr: {
-            mode: "tesseract",
-            languages: ["rus", "deu"],
-            choices: ["rus", "eng", "deu"],
-            installed: ["rus", "deu"],
-            working: ["rus", "deu"],
-            locked: false,
-          },
-        }),
-      ),
-    ),
+    http.get("*/api/v1/settings/documents", () => HttpResponse.json(now)),
     http.put("*/api/v1/settings/documents", async ({ request }) => {
-      sent.push(await request.json());
-      return HttpResponse.json(view());
+      const body = (await request.json()) as Record<string, unknown>;
+      sent.push(body);
+      if ("ocr_languages" in body) {
+        const late = view({ ocr: { ...view().ocr, mode: "tesseract" } });
+        await wait;
+        if (end === "failure")
+          return HttpResponse.json(
+            { type: "about:blank", title: "Download failed", status: 502, code: "download_failed" },
+            { status: 502, headers: { "Content-Type": "application/problem+json" } },
+          );
+        now = { ...now, ocr: { ...now.ocr, languages: ["rus", "eng"], installed: ["rus", "eng"] } };
+        return HttpResponse.json(late);
+      }
+      if ("docs" in body) now = { ...now, docs: { path: "/docs", exists: true, locked: false } };
+      if ("ocr" in body) now = { ...now, ocr: { ...now.ocr, mode: "none", working: [] } };
+      return HttpResponse.json(now);
     }),
   );
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
-  await user.click(await screen.findByRole("checkbox", { name: "Английский" }));
-  await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "deu", "eng"] }]));
+  await user.click(await screen.findByRole("combobox", { name: "Языки сканов" }));
+  await user.click(screen.getByRole("option", { name: "Английский" }));
+  await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "eng"] }]));
+  expect(await screen.findByText("Скачиваем: Английский")).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Языки сканов" })).toBeDisabled();
+  const folder = screen.getByRole("textbox", { name: "Папка документов" });
+  const toggle = screen.getByRole("switch", { name: "Распознавать сканы" });
+  expect(folder).toBeEnabled();
+  expect(toggle).toBeEnabled();
+  await user.type(folder, "/docs{Enter}");
+  await waitFor(() => expect(sent.at(-1)).toEqual({ docs: "/docs" }));
+  await waitFor(() => expect(folder).toBeEnabled());
+  await user.click(toggle);
+  expect(toggle).not.toBeChecked();
+  await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
+  expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
+  release();
+  if (end === "failure") {
+    expect(await screen.findByText("Не скачался")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
+  }
+  await waitFor(() => expect(screen.queryByText("Скачиваем: Английский")).toBeNull());
+  expect(toggle).not.toBeChecked();
+  expect(folder).toHaveValue("/docs");
 });
 
 test.each([
-  ["unavailable", "no_package", null, "Не работает: нет пакета смыслового поиска"],
-  ["unavailable", "no_model", null, "Не работает: модели нет на компьютере"],
-  ["loading", null, 12, "Включается: осталось 12 записей"],
+  ["unavailable", "no_package", null, "Не работает: нет пакета поиска по смыслу"],
+  ["unavailable", "no_model", null, "Нужна модель, 250 МБ"],
+  ["loading", null, 12, "Осталось 12 записей"],
 ])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
   server.use(
     http.get("*/api/v1/settings/documents", () =>
@@ -217,7 +268,7 @@ test.each([
       ),
     ),
   );
-  await renderWithApp(<DocumentSettings />);
+  await renderWithApp(<SearchRows />);
   expect(await screen.findByText(text)).toBeInTheDocument();
 });
 
@@ -270,17 +321,30 @@ test("a missing search model is downloaded only by «Скачать», with its 
       download: { state: "downloading", bytes: 120 * 1048576, total, error: null },
     },
   };
+  let ready = false;
+  const done = {
+    ...view(),
+    search: { ...view().search, download: { state: "done", bytes: total, total, error: null } },
+  };
   server.use(
-    http.get("*/api/v1/settings/documents", () => HttpResponse.json(posted ? fetching : missing)),
+    http.get("*/api/v1/settings/documents", () =>
+      HttpResponse.json(ready ? done : posted ? fetching : missing),
+    ),
     http.post("*/api/v1/settings/documents/model", () => {
       posted += 1;
       return HttpResponse.json(fetching, { status: 202 });
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByText("Не работает: модели нет на компьютере")).toBeInTheDocument();
-  expect(screen.getByText("250 МБ, скачивается один раз")).toBeInTheDocument();
+  const { client } = await renderWithApp(
+    <>
+      <SearchRows />
+      <SettingsMessage />
+    </>,
+  );
+  expect(await screen.findByText("Нужна модель, 250 МБ")).toBeInTheDocument();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByText("Модель поиска")).toBeNull();
   expect(posted).toBe(0);
   await user.click(screen.getByRole("button", { name: "Скачать" }));
   expect(await screen.findByText("Скачано 120 из 250 МБ")).toBeInTheDocument();
@@ -290,4 +354,8 @@ test("a missing search model is downloaded only by «Скачать», with its 
   );
   expect(posted).toBe(1);
   expect(screen.queryByRole("button", { name: "Скачать" })).toBeNull();
+  ready = true;
+  await act(() => client.invalidateQueries({ queryKey: ["settings-documents"] }));
+  expect(await screen.findByText("Поиск по смыслу включён")).toBeVisible();
+  expect(screen.getByRole("switch", { name: "Поиск по смыслу" })).toBeChecked();
 });

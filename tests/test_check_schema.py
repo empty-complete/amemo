@@ -16,6 +16,8 @@ CHECK_CODES = {
     "quote_not_found", "quote_fuzzy", "quote_ocr", "number_not_found", "page_moved", "place_unresolved", "no_text",
     "source_unchecked", "source_not_here",
     "external_source", "source_error", "numbers_unchecked", "label_long", "edition_filled",
+    "text_place", "text_wall", "text_form", "facts_packed", "quote_beside", "numbers_unquoted", "link_sort",
+    "code_value", "label_facts", "facts_many", "numbers_partly", "place_is_text", "about_missing",
     "unknown_property", "out_of_range", "unit_mismatch", "conflict",
     "duplicate", "related",
     "basis_author_model", "basis_without_rule", "confidence_person", "bundle_pack_missing", "bundle_key_collision",
@@ -86,4 +88,4 @@ def test_core_pack_has_decision_template():
     assert Version(pack.version) >= Version("1.2.0")             # шаблон decision — с ядра 1.2.0
     decision = {t.code: t for t in pack.templates}["decision"]
     assert decision.applies_to == "decision"
-    assert decision.high_risk == [model_v1.HighRiskRule.always]
+    assert not decision.high_risk                                # решение не идёт к человеку само (decision 1.2.0)

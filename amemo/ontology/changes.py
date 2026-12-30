@@ -83,7 +83,16 @@ def _candidate(conn, crystal, request, *, network):
         pin, raw, _ = registry.library(conn)
         return pin, raw
     if "builtin" in request:
-        return artifact.builtin(request["builtin"])
+        pin, raw = artifact.builtin(request["builtin"])
+        if request["builtin"] == "core":
+            # the two kinds that every base has out of the box go with the core
+            core = decode(raw, ARTIFACT_LIMIT)
+            full = registry.with_box(conn, core)
+            if full is not core:
+                doc = {**full, "id": "installed"}
+                raw = encode(doc)
+                pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+        return pin, raw
     if "rollback" in request:
         return _past(conn, crystal, request["rollback"])
     lock = request["lock"]
@@ -177,7 +186,7 @@ def _impact(conn, crystal, pin, raw, folder, renames, owner):
         for endpoint in (src, dst):
             if endpoint in external:
                 counterpart = registry.concept(conn, external[endpoint][1], "rel", rel)
-                if not counterpart or counterpart[0] != relations.get(rel):
+                if not counterpart or not registry.same_relation(rel, counterpart[0], relations.get(rel)):
                     problems.add("incompatible_rel." + rel)
         outgoing.setdefault(src, []).append((rel, dst))
         if relations.get(rel, {}).get("symmetric"):

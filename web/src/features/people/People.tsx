@@ -1,44 +1,74 @@
-// Настройки → «Люди» (net-4): своя строка, «Знакомы» — люди облачных кристаллов, «Убраны: N». Строка открывает
-// страницу человека. Ищет служба: имя, «Имя у меня» и «О себе» всех; в группе 200 строк, дальше «Показать ещё».
-// Список работает без связи: он читает только свою базу. «Не встречались: N» (визитки, чей id здесь никому не
-// принадлежит) с «Очистить»; «Получать» стоит и без них, пока есть сервер с визитками или приём выключен: иначе его
-// не включить. При двух серверах с визитками — «Передавать визитки между кристаллами» · «Включить» (net-13).
-// Передача выключена, пока её не включили.
+// Люди из облачных кристаллов. Служба ищет во всех трёх группах сразу.
 import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { Check } from "../../ui/Check";
-import { Icon } from "../../ui/icons";
+import { Unfold } from "../../ui/Fold";
 import { RegionState } from "../../ui/RegionState";
+import { PageHead } from "../settings/PageHead";
+import { Fault, GrayRows, Group, Item, None, Row } from "../settings/Row";
+import { settingsWindow } from "../settings/store";
 import { useDebounced } from "../write/Suggest";
-import { clearNotMet, crystalsOf, nameOf, PAGE, PEOPLE, type PersonRow, people, peopleSettings } from "./api";
-import Card from "./Card";
+import {
+  clearNotMet,
+  crystalsOf,
+  nameOf,
+  PAGE,
+  PEOPLE,
+  type PersonRow,
+  people,
+  peopleSettings,
+  restore,
+} from "./api";
+import { PassFace } from "./lazy";
 import { personPage } from "./store";
 import "./i18n/load";
 import "./people.css";
 
-function Row({ row, you }: { row: PersonRow; you?: boolean }) {
+function Rows({ rows }: { rows: PersonRow[] }) {
   const { t } = useTranslation();
-  const where = crystalsOf(row.met);
+  const qc = useQueryClient();
+  const [failed, setFailed] = useState("");
+  const bringBack = async (who: string) => {
+    setFailed("");
+    try {
+      await restore(who);
+      await qc.invalidateQueries({ queryKey: PEOPLE });
+    } catch {
+      setFailed(who);
+    }
+  };
   return (
-    <button type="button" className="people__row" onClick={() => personPage.open(row.who)}>
-      <span className="people__name">{you ? t("people.you") : nameOf(row)}</span>
-      {where && <span className="people__where">{where}</span>}
-      <Icon name="chev" size={13} />
-    </button>
+    <ul className="setlist">
+      {rows.map((r) => {
+        const first = crystalsOf(r.met.slice(0, 2));
+        const count = r.met.length - 2;
+        const names = count > 0 ? t("people.more", { first, count }) : first;
+        return (
+          <Item
+            key={r.who}
+            mark={<PassFace id={r.portrait} />}
+            name={nameOf(r)}
+            note={r.about || undefined}
+            info={r.num && r.num > 1 ? t("people.alike") : undefined}
+            tone="warning"
+            state={names && t("people.common", { names })}
+            onOpen={() => personPage.open(r.who)}
+            action={
+              r.removed && (
+                <Button size="sm" variant="outline" onPress={() => void bringBack(r.who)}>
+                  {t("people.return")}
+                </Button>
+              )
+            }
+          >
+            {failed === r.who && <Fault role="alert">{t("people.failed")}</Fault>}
+          </Item>
+        );
+      })}
+    </ul>
   );
-}
-
-/** «Визитка» · «не показана» · «Показать»: the own card row of the Profile, with the name of the Profile. */
-function NotHere() {
-  const me = useQuery({
-    queryKey: ["identity"],
-    queryFn: async () => data(await api.GET("/identity")),
-    retry: false,
-  });
-  return me.data ? <Card name={me.data.name} /> : null;
 }
 
 /** «Показать ещё» while the group has more people than rows. */
@@ -67,7 +97,9 @@ export default function People() {
   if (!list.data)
     return list.isError ? (
       <RegionState state="error" message={t("people.failed")} retry={() => void list.refetch()} />
-    ) : null;
+    ) : (
+      <GrayRows />
+    );
 
   const met = list.data.met;
   const removed = list.data.removed_rows ?? [];
@@ -79,15 +111,8 @@ export default function People() {
   const empty = nobody && !searching;
   return (
     <div className="people">
-      {list.data.me ? (
-        <Row row={list.data.me} you />
-      ) : (
-        <div className="people__nothere">
-          <span className="people__name">{t("people.card.title")}</span>
-          <NotHere />
-        </div>
-      )}
-      {!empty && (
+      <PageHead lead={t("people.lead")} />
+      {(searching || list.data.met_count + list.data.removed + strangerCount > 20) && (
         <input
           className="fld people__find"
           type="search"
@@ -100,16 +125,19 @@ export default function People() {
           }}
         />
       )}
-      {empty && <p className="people__empty">{t("people.nobody")}</p>}
-      {nobody && asked !== "" && !list.isPlaceholderData && (
-        <p className="people__empty">{t("palette.none")}</p>
+      {empty && (
+        <Row label={t("people.nobody")}>
+          <Button size="sm" variant="outline" onPress={() => settingsWindow.open("storage")}>
+            {t("people.crystals")}
+          </Button>
+        </Row>
       )}
+      {nobody && asked !== "" && !list.isPlaceholderData && <None>{t("people.no_hits")}</None>}
       {met.length > 0 && (
         <section aria-label={t("people.met")}>
-          <h3 className="people__group">{t("people.met")}</h3>
-          {met.map((r) => (
-            <Row key={r.who} row={r} />
-          ))}
+          <Group>
+            <Rows rows={met} />
+          </Group>
           <More shown={met.length} all={list.data.met_count} onPress={more} />
         </section>
       )}
@@ -121,7 +149,8 @@ export default function People() {
                 size="sm"
                 variant="ghost"
                 onPress={() => setShowStrangers((v) => !v)}
-                aria-expanded={showStrangers}
+                isDisabled={searching}
+                aria-expanded={searching || showStrangers}
               >
                 {t("people.not_met_n", { count: strangerCount })}
               </Button>
@@ -141,8 +170,10 @@ export default function People() {
               {t("people.get")}
             </Check>
           </div>
-          {showStrangers && strangers.map((r) => <Row key={r.who} row={r} />)}
-          {showStrangers && <More shown={strangers.length} all={strangerCount} onPress={more} />}
+          <Unfold open={searching || showStrangers}>
+            <Rows rows={strangers} />
+            <More shown={strangers.length} all={strangerCount} onPress={more} />
+          </Unfold>
         </section>
       )}
       {(list.data.servers ?? 0) >= 2 && (
@@ -163,12 +194,15 @@ export default function People() {
             size="sm"
             variant="ghost"
             onPress={() => setShowRemoved((v) => !v)}
-            aria-expanded={showRemoved}
+            isDisabled={searching}
+            aria-expanded={searching || showRemoved}
           >
             {t("people.removed_n", { count: list.data.removed })}
           </Button>
-          {showRemoved && removed.map((r) => <Row key={r.who} row={r} />)}
-          {showRemoved && <More shown={removed.length} all={list.data.removed} onPress={more} />}
+          <Unfold open={searching || showRemoved}>
+            <Rows rows={removed} />
+            <More shown={removed.length} all={list.data.removed} onPress={more} />
+          </Unfold>
         </section>
       )}
     </div>

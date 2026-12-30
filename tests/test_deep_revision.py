@@ -5,10 +5,11 @@ import json
 
 import pytest
 
-from amemo import crystals, records
+from amemo import crystals, needs, records
 from amemo.agents import accounts
-from amemo.catalyst import recovery
-from amemo.catalyst.revision import findings, reports
+from amemo.catalyst import jobs, recovery
+from amemo.catalyst.revision import findings, passes, reports
+from amemo.maintenance import executors
 from amemo.maintenance.attest import ModelEvidence
 from merge_support import link
 
@@ -259,16 +260,17 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
     a = note(pg, "Confidential hypothesis")
     offer = audit.preview([a])
     receipt = audit.start(offer)
-    audit.client.put(API + "/settings", json={"calls": 0}).raise_for_status()
+    audit.client.put(API + "/settings", json={"cost": 0}).raise_for_status()
     assert not audit.tick()
     current = audit.client.get(REPORTS + "/" + offer["report"]).json()
-    assert current["state"] == "waiting_budget" and current["coverage"]["model"] == 0
+    assert current["state"] == "waiting_user" and current["coverage"]["model"] == 0
+    assert current["job"]["proposal"]["switch"] == "key_budget" and current["job"]["proposal"]["manual"]
     assert not audit.calls
-    audit.client.put(API + "/settings", json={"calls": 1000}).raise_for_status()
+    audit.client.put(API + "/settings", json={"cost": 100000}).raise_for_status()
     result = audit.finish(offer)
     assert result["state"] == "completed"
     denied = audit.client.put(
-        API + "/policy", json={"version": 0, "crystal": audit.crystal, "mode": "deny", "priority": "auto"}
+        "/api/v1/rights", json={"version": 0, "who": "catalyst", "crystal": audit.crystal, "mode": "deny"}
     )
     assert denied.status_code == 200
     assert audit.client.get(REPORTS).json() == {"reports": []}
@@ -277,6 +279,96 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
         == 404
     )
     assert audit.client.get(DIALOGUE + "/threads/" + receipt["thread"]).json()["items"] == []
+
+
+def test_a_check_the_service_holds_says_why_and_asks_before_it_spends_again(audit, pg):
+    offer = audit.preview([note(pg, "Only page")])
+    audit.start(offer)
+    settings, report = API + "/settings", REPORTS + "/" + offer["report"]
+    usual = audit.client.get(settings).json()["mode"]
+
+    def tried(mode):
+        """The service looks again after the mode was saved: no step runs, the report and the news say why."""
+        audit.client.put(settings, json={"mode": mode}).raise_for_status()
+        pg.execute("UPDATE catalyst_job SET retry_at=now()")
+        assert not audit.tick() and not audit.tick() and not audit.calls
+        job = audit.client.get(report).json()["job"]
+        assert (job["state"], job["proposal"]) == ("paused", None)
+        (asked,) = needs._paid(needs.Call(pg, None, "person:ann", owner=audit.state.catalyst_owner))
+        assert (asked.values["id"], asked.values["reason"]) == (job["id"], job["held"])
+        assert asked.values["text"] is None and asked.values["intent"] == "deep_revision"
+        assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
+        return job
+
+    assert tried("economy")["held"] == "method_changed"
+    assert tried(usual)["held"] == "ready"
+    assert tried("economy")["held"] == "method_changed"     # changed once more before the press
+    job = tried(usual)
+    assert job["held"] == "ready" and tried(usual)["version"] == job["version"]
+    pg.execute("UPDATE catalyst_job SET deadline=now()")
+    assert tried(usual)["version"] == job["version"]        # an open question has no deadline
+    audit.client.post(API + "/jobs/" + job["id"] + "/actions", json=dict(
+        action="resume", action_key="go", expected_version=job["version"])).raise_for_status()
+    # the paid answer of a page is lost: its step stays inside, the job says it, and nothing sends the page again
+    pg.execute("UPDATE catalyst_job SET state='waiting_user'")
+    lost = [audit.client.get(url).json() for url in (report, API + "/jobs/" + job["id"])]
+    assert [j["held"] for j in (lost[0]["job"], lost[1])] == ["unconfirmed_dispatch"] * 2
+    pg.execute("UPDATE catalyst_job SET state='queued'")
+    assert audit.finish(offer)["state"] == "completed"
+
+
+def test_a_held_check_goes_on_by_itself_when_no_open_step_can_go_to_a_key(audit, pg, monkeypatch):
+    monkeypatch.setattr(executors, "available", lambda client, env=None: None if client == "claude-code"
+                        else "executor_missing")
+    settings = API + "/settings"
+    now = audit.client.get(settings).json()
+    # the first step of a page goes to the key, the others to the subscription
+    roles = {role: next(c for c in now["choices"][role]
+                        if c["client"] == ("codex-api" if role == "linker" else "claude-code"))
+             for role in passes.CHECKS}
+    audit.client.put(settings, json={"roles": roles}).raise_for_status()
+    offer = audit.preview([note(pg, "Only page")])
+    job = audit.start(offer)["id"]
+    assert audit.tick()
+    assert pg.execute("SELECT step LIKE '%/linker' AND status='completed' FROM catalyst_step").fetchall() == [(True,)]
+    audit.client.put(settings, json={"mode": "economy"}).raise_for_status()
+    assert not audit.tick()
+    audit.client.put(settings, json={"mode": now["mode"]}).raise_for_status()
+
+    def tried():
+        pg.execute("UPDATE catalyst_job SET retry_at=now()")
+        assert jobs.claim(pg, audit.state.catalyst_registry, audit.state.catalyst_owner, job, lambda: True) is None
+        return pg.execute("SELECT state,held FROM catalyst_job").fetchone()
+
+    with pg.transaction(force_rollback=True):
+        # with the paid answer lost the page can never end: nothing more is spent on it
+        pg.execute("UPDATE catalyst_step SET status='interrupted',uncertain=true,response=NULL")
+        assert tried() == ("waiting_user", None)
+    with pg.transaction(force_rollback=True):
+        pg.execute("UPDATE catalyst_step SET status='failed',response=NULL")
+        assert tried() == ("paused", "ready")       # the step on the key would run again
+    assert tried() == ("queued", None)
+    assert audit.finish(offer)["state"] == "completed"
+
+
+def test_a_held_check_names_the_reason_of_its_last_try(audit, pg, monkeypatch):
+    monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
+    offer = audit.preview([note(pg, "Only page")])
+    audit.start(offer)
+    (key,) = [a["id"] for a in accounts.listing(pg)["openai"] if a["kind"] == "api_key"]
+    accounts.remove(pg, "openai", key)
+
+    def tried():
+        pg.execute("UPDATE catalyst_job SET retry_at=now()")
+        assert not audit.tick() and not audit.calls
+        return pg.execute("SELECT held,version FROM catalyst_job").fetchone()
+
+    held, version = tried()
+    assert held == "connection_required"
+    assert tried() == (held, version)       # the same reason is no news
+    # another key is another method: a sign-in would change nothing any more
+    accounts.add(pg, "openai", "Another account", "another-fixture-key")
+    assert tried() == ("method_changed", version + 1)
 
 
 def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_resolution(audit, pg):
@@ -1064,8 +1156,8 @@ def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg
     shown = audit.finish(repeat)
     assert str(hidden) in json.dumps(shown)
     policy = audit.client.get(API + "/policy").json()
-    denied = audit.client.put(API + "/policy", json={"version": policy["version"], "crystal": str(other),
-                                                     "mode": "deny", "priority": "auto"})
+    denied = audit.client.put("/api/v1/rights", json={"version": policy["version"], "who": "catalyst",
+                                                      "crystal": str(other), "mode": "deny"})
     assert denied.status_code == 200, denied.text
     for params in ({}, {"against": first["report"]}):
         r = audit.client.get(REPORTS + "/" + repeat["report"], params=params)
@@ -1146,7 +1238,7 @@ def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit
     audit.start(offer)
     early = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert [f["kind"] for f in early["findings"]] == ["duplicate"]
-    # «Проверено без модели» counts the pages that went through the checks, not the pages a model finished
+    # The structural count includes pages checked before the model finished.
     assert early["coverage"]["structural"] == 2
     for _ in range(4):
         audit.tick()
@@ -1172,7 +1264,7 @@ def _stop_after_one_page(audit, pg, offer):
 
 def test_checking_changes_after_a_stopped_full_revision_keeps_the_pages_of_the_completed_one(audit, pg):
     """Review of PR 275 (full-repeat-reuses): with a completed revision, a full one stopped after a page does not
-    replace it as the source of «Проверить изменения»: every unchanged page comes from the completed baseline."""
+    replace it as the source of «Проверить снова»: every unchanged page comes from the completed baseline."""
     for n in range(5):
         note(pg, f"Base page {n}", body=f"Text of base page {n}.", tags=[f"base{n}"])
     first = audit.preview(mode="full")

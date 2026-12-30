@@ -8,7 +8,8 @@
 //! - Пауза и выход: служба завершается, кластер останавливается (`amemo pg stop`).
 //!
 //! - Обновление: комплект не той версии, что приложение, — сначала переход на свой (upgrade.rs, Status::Updating);
-//!   служба нового комплекта не поднялась — откат на прежний и запуск с ним.
+//!   служба нового комплекта не поднялась — откат на прежний и запуск с ним. Переход, отложенный до миграций,
+//!   повторяется при следующем запуске приложения, а не при каждом перезапуске службы.
 //!
 //! Вывод службы — `logs\serve.log`.
 
@@ -50,6 +51,8 @@ pub struct Service {
     busy: Mutex<()>,
     watching: AtomicBool,
     reusing: AtomicBool,
+    /// фон с запуска приложения уже поднимали: отложенный переход пробуется только в первый раз
+    raised: AtomicBool,
     restarts: Mutex<Vec<Instant>>,
 }
 
@@ -63,6 +66,7 @@ impl Service {
             busy: Mutex::new(()),
             watching: AtomicBool::new(false),
             reusing: AtomicBool::new(false),
+            raised: AtomicBool::new(false),
             restarts: Mutex::new(Vec::new()),
         })
     }
@@ -115,7 +119,8 @@ impl Service {
     /// Переход на свой комплект, если нужен, затем фон; служба нового комплекта не поднялась — откат и запуск
     /// с прежним.
     fn bring_up(&self) -> Result<(), String> {
-        let pending = upgrade::needed(&self.paths, &self.version).and_then(|old| {
+        let first = !self.raised.swap(true, Ordering::SeqCst);
+        let pending = upgrade::needed(&self.paths, &self.version, first).and_then(|old| {
             match upgrade::prepare(&self.paths, &self.version, old, &|step| self.set(Status::Updating(step.into()))) {
                 Ok(pending) => Some(pending),
                 Err(e) => {
@@ -171,10 +176,8 @@ impl Service {
         command.env("AMEMO_DESKTOP_PIPE", "1");
         if reused {
             crate::log!("служба на порту {port} уже отвечает — используется она");
-            command.args(["maintain", "desktop-session"]);
-        } else {
-            command.arg("serve");
         }
+        command.args(child_args(reused, &crate::word_file()));
         command.stdin(Stdio::piped()).stdout(out).stderr(err);
         let mut child = command.spawn().map_err(|e| format!("amemo serve: {e}"))?;
         if let Some(pipe) = child.stdin.as_mut() {
@@ -285,6 +288,15 @@ impl Service {
     }
 }
 
+/// What the app starts: the service, or beside a service that answers already only the session of the app. The word of
+/// the page's commands (main.rs, from_page) that an earlier service left goes first. The one that answers now writes
+/// its own, at its start or for its page (http_v1.py, get_session); a service from before the word, or one with
+/// another state folder, writes none here, and none is wanted from its page.
+fn child_args(reused: bool, word: &std::path::Path) -> &'static [&'static str] {
+    let _ = fs::remove_file(word);
+    if reused { &["maintain", "desktop-session"] } else { &["serve"] }
+}
+
 /// `amemo pg start|stop` из комплекта.
 fn pg(runtime: &std::path::Path, action: &str) -> Result<(), String> {
     let output = setup::amemo(runtime)
@@ -328,4 +340,20 @@ fn tail(path: &std::path::Path, lines: usize) -> String {
     let text = fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::child_args;
+
+    #[test]
+    fn the_word_of_an_earlier_service_is_not_asked_of_the_one_that_answers_now() {
+        let file = std::env::temp_dir().join(format!("amemo-earlier-word-{}", std::process::id()));
+        for (reused, command) in [(true, "desktop-session"), (false, "serve")] {
+            std::fs::write(&file, "w".repeat(43)).unwrap();
+            assert!(!crate::word_fits(&file, None));
+            assert_eq!(child_args(reused, &file).last(), Some(&command));
+            assert!(crate::word_fits(&file, None), "{command}");
+        }
+    }
 }

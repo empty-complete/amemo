@@ -1,61 +1,85 @@
-// Words of the versions screens: names of lines and dots («Моя 5», «Лаборатория 7», never a bare number), who and
-// when, and the sentence of a refused action by its code.
+// Words of the versions screens: what a row says of a version, who and when, and the sentence of a refused action by
+// its code.
 import type { TFunction } from "i18next";
 import { ApiError, errorText } from "../../api/errors";
-import type { VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
+import type { VersionGraph, VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
 import { i18n } from "../../app/i18n";
-import { agentName, writerTitle } from "../../ui/format";
+import { agentName, dayText, isCatalyst, writerTitle } from "../../ui/format";
+import { WRONG } from "../record/need";
+import { ownLine } from "./tree";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
 const tt = (t: T) => t as TFunction;
 
-/** The name of a line: «Моя», the crystal's name, or the author of a branch. */
+/** Whose text is joined with mine: the crystal's, that of another device of mine, or its author's. */
 export function lineName(t: T, line: VersionLine | undefined): string {
-  if (!line) return "";
-  if (line.kind === "own") return tt(t)("versions.line.mine");
-  if (line.kind === "branch") {
-    if (line.other_device) return tt(t)("versions.line.mine_device");
-    return tt(t)("versions.line.branch", { who: personName(t, line.who) });
-  }
-  return line.crystal?.name ?? "";
+  if (line?.kind !== "branch") return line?.crystal?.name ?? "";
+  return line.other_device ? tt(t)("versions.device") : personName(t, line.who);
 }
 
-export function nodeName(t: T, node: VersionNode, line: VersionLine | undefined): string {
-  return tt(t)("versions.node_name", { line: lineName(t, line), n: node.n });
+/** Where a version of another line lies: «Стройка», «другое устройство», «Стройка, данные от 12 дек.». */
+function placeWord(t: T, line: VersionLine, lang: string): string {
+  const place = line.other_device ? tt(t)("versions.device") : (line.crystal?.name ?? "");
+  const old = line.connection && !["online", "server"].includes(line.connection) && line.synced_at;
+  return old ? tt(t)("versions.as_of", { place, date: shortDate(line.synced_at, lang) }) : place;
 }
 
-/** A program with no known person: its model (Opus 5.6 XHigh), else the program's own name. */
+const same = (a: VersionPerson, b: VersionPerson) => (a.uid && b.uid ? a.uid === b.uid : a.name === b.name);
+
+/** How a version came about. A name stands after it only when it is not the one of the row. */
+function eventWord(t: T, { event, who }: VersionNode, lang: string): string {
+  if (!event) return "";
+  if (event.kind === "restored" && event.from)
+    return tt(t)("versions.event.restored_to", { date: shortDate(event.from.at, lang) });
+  const word = tt(t)(`versions.event.${event.kind}`);
+  const by = event.who && !same(event.who, who) ? personName(t, event.who) : "";
+  return by ? tt(t)("versions.event.by", { word, who: by }) : word;
+}
+
+/** The one word of a row after its code (FINAL 6.2), when there is something to say. warn: it needs the person;
+ * kind: what a version says that changed the kind alone (useRowWord.ts). */
+export function rowWord(
+  t: T,
+  lang: string,
+  graph: VersionGraph,
+  ref: string,
+  node: VersionNode,
+  kind = "",
+): { text: string; warn?: boolean } | null {
+  if (node.sign && WRONG.has(node.sign.state)) return { text: tt(t)("page.signature"), warn: true };
+  if (node.proposal) return { text: tt(t)("versions.proposes"), warn: true };
+  if (node.event?.kind === "declined") return { text: tt(t)("versions.event.declined") };
+  const line = graph.versions.find((l) => l.id === node.line);
+  const other = line && line.id !== ownLine(graph, ref)?.id;
+  const text = (other && placeWord(t, line, lang)) || eventWord(t, node, lang) || kind || didWords(t, node);
+  return text ? { text } : null;
+}
+
+/** A program with no known person: its model (Opus 5.6 XHigh), else the program's own name; Catalyst is Catalyst. */
 const programName = (who: VersionPerson) =>
-  writerTitle(who.agent, who.observed_model, who.effort) || agentName(who.agent, i18n.language);
+  (!isCatalyst(who.agent) && writerTitle(who.agent, who.observed_model, who.effort)) ||
+  agentName(who.agent, i18n.language);
 
 /** A person in the nominative; several people — «другие участники»; a program with no person — the program; «вы»
  * only when neither a name nor a program is known (the reader's own text). */
 export function personName(t: T, who: VersionPerson | null | undefined): string {
   if (!who) return "";
-  if (who.others) return tt(t)("versions.line.others");
+  if (who.others) return tt(t)("versions.others");
   if (who.name) return who.name;
   return who.agent ? programName(who) : tt(t)("versions.you");
 }
 
-/** The author in plain words (aria, tooltips): «Анна, Opus 5.6 XHigh» when an agent wrote for the person. */
-export function personSpoken(t: T, who: VersionPerson | null | undefined, lang: string): string {
-  const name = personName(t, who);
-  // a program without a person is already named by its model: not twice
-  if (!who?.agent || who.others || !who.name) return name;
-  return who.observed_model ? `${name}, ${writerTitle(who.agent, who.observed_model, who.effort)}` : name;
+/** What Catalyst did in his version of a note: «Связь, теги». */
+function didWords(t: T, { did }: VersionNode): string {
+  const words = (did ?? []).map((act) => tt(t)(`versions.did.${act}`)).join(", ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** A short date: «21 дек.», with the year only when it is not this year; with time «21 дек., 14:02». */
 export function shortDate(at: string | null | undefined, lang: string, withTime = false): string {
   if (!at) return "";
-  const d = new Date(at);
-  const en = lang.startsWith("en");
-  return new Intl.DateTimeFormat(en ? "en" : "ru", {
-    day: "numeric",
-    month: "short",
-    ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}),
-    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-  }).format(d);
+  const day = dayText(at, lang.startsWith("en") ? "en" : "ru", { month: "short" });
+  return withTime ? `${day}, ${new Date(at).toTimeString().slice(0, 5)}` : day;
 }
 
 const CODES = new Set([
@@ -104,8 +128,13 @@ export function versionError(e: unknown, t: T): string {
   }
   const code = e.code ? (ALIAS[e.code] ?? e.code) : undefined;
   if (code && CODES.has(code)) return tt(t)(`versions.error.${code}`);
-  if (e.code && i18n.exists(`error.code.${e.code}`)) return tt(t)(`error.code.${e.code}`);
+  // the title is the words of the code; for forbidden it also tells a role from «only the owner»
+  if (e.code && i18n.exists(`error.code.${e.code}`)) return e.title;
   return tt(t)("versions.error.failed");
 }
+
+/** The day and the time of a version in full, for the hint of its date. */
+export const wholeDate = (at: string, lang: string) =>
+  dayText(at, lang.startsWith("en") ? "en" : "ru", { hour: "2-digit", minute: "2-digit" });
 
 export const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : undefined);

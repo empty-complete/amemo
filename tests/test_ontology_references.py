@@ -64,7 +64,10 @@ def test_upgrade_keeps_public_and_versioned_foreign_keys(pg, migrations_before):
                                    records.Item("atom", {"ref": "@b", "kind": "hypothesis", "label": {"en": "H"}})],
                               [{"rel": "examines", "src": "@a", "dst": "@b"}], agent=OWNER)
     db.prepare(pg)
-    assert registry.state(pg, home)["digest"] == checksum
+    # «Объект» and «Формула» join the schema, everything else in it is as it was
+    now, was = (registry.document(pg, sha) for sha in (registry.state(pg, home)["digest"], checksum))
+    assert registry.covers(now, was) and now["templates"] == was["templates"]
+    assert {c["code"] for c in now["concepts"]} - {c["code"] for c in was["concepts"]} == {"object", "formula"}
     assert pg.execute("SELECT kind_reference,library_kind FROM atom WHERE id=%s", (legacy.record_id,)).fetchone() == (
         "note", "note")
     trial = made.revisions[0]

@@ -95,9 +95,11 @@ class Wire:
 
     def __init__(self, answers: dict):
         self.answers, self.requests, self.timeout = answers, [], 60.0
+        self.agents: dict = {}                    # path → the program that asked last
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None):
         self.requests.append((method, path, dict(params or {})))
+        self.agents[path] = (headers or {}).get("X-Amemo-Agent")
         for prefix, (status, body) in self.answers.items():
             if path.startswith(prefix):
                 return Answer(status, json.dumps(body).encode())
@@ -132,21 +134,32 @@ def test_an_hour_at_home_asks_a_crystal_in_brief_nothing(kb, monkeypatch):
 def test_a_press_closes_a_lost_computer_first_and_a_silent_server_keeps_it_waiting(kb, monkeypatch):
     """keys-access-1: «ждёт связи» of a crystal in brief: no exchange repeats it, the next request there does."""
     from amemo import keys
+    from test_person_keys import revoked_tokens, team_token
+
     lab, wire = brief(kb, monkeypatch, {"/api/v1/records": (200, {"items": [], "next_cursor": None, "total": 0}),
                                         "/api/v1/search": (200, {"items": []})})
+    uid = uuid7()
     lost = keys.derive(b"\x05" * 32, "computer").id()
     kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s)",
-               ("I" * 43, lost, uuid7(), [lab]))
+               ("I" * 43, lost, uid, [lab]))
 
     def closing():
         return kb.execute("SELECT closing FROM computer_key WHERE key = %s", (lost,)).fetchone()[0]
     far.records(kb, lab, agent=PERSON, tag="ножи")           # the list of tokens does not answer: the page still opens
     assert [r[1] for r in wire.requests] == ["/api/v1/team/tokens", "/api/v1/records"] and closing() == [lab]
     wire.requests.clear()
-    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [
-        {"id": "t1", "key": lost, "revoked_at": None}, {"id": "t2", "key": "M" * 43, "revoked_at": None,
-                                                        "current": True}]})
-    far.search(kb, "ножи", agent=PERSON)                      # «Искать в других» is such a request too
+    laptop = team_token(uid, "laptop")
+    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [laptop], "device_invitations": []})
+    assert far.records(kb, lab, agent=PERSON, tag="ножи")["state"] == "fresh"
+    assert [(r[0], r[1]) for r in wire.requests] == [("GET", "/api/v1/team/tokens"), ("GET", "/api/v1/records")]
+    assert closing() == [lab]                              # the token is not linked to any key yet
+    wire.requests.clear()
+    laptop["key"] = lost
+    here = team_token(uid, "here", key="M" * 43, current=True)
+    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [laptop, here], "device_invitations": []})
+    # Wire uses the first matching prefix. The POST returns only the named token after revocation.
+    wire.answers = {"/api/v1/team/tokens/revoke": (200, revoked_tokens(laptop)), **wire.answers}
+    far.search(kb, "ножи", agent=PERSON)                      # «Искать в чужих кристаллах» is such a request too
     assert [(r[0], r[1]) for r in wire.requests] == [
         ("GET", "/api/v1/team/tokens"), ("POST", "/api/v1/team/tokens/revoke"), ("GET", "/api/v1/search")]
     assert closing() == []
@@ -334,6 +347,17 @@ def test_the_search_in_others_asks_only_the_named_crystals_and_survives_a_broken
     assert {g["crystal"]["id"]: g["state"] for g in found["groups"]} == {str(lab): "fresh",
                                                                          str(parked): "no_connection"}
     assert ways["store"].requests == []           # made brief after the hint was shown: not named, not asked
+
+
+def test_a_program_asks_every_server_under_the_name_it_has_there(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/session": (200, {"agent": "person:anna"}),
+                                        "/api/v1/": (200, {"items": []})})
+    far.search(kb, "ножи", agent="model:claude-code")
+    far.records(kb, lab, agent="model:claude-code", tag="ножи")
+    assert wire.agents["/api/v1/search"] == wire.agents["/api/v1/records"] == "model:claude-code.anna"
+    assert [r[1] for r in wire.requests].count("/api/v1/session") == 1
+    far.search(kb, "ножи", agent=PERSON)                      # the person has no name of a program
+    assert wire.agents["/api/v1/search"] is None
 
 
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):

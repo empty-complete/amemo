@@ -100,6 +100,8 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
             if isinstance(exc, SystemExit):
                 raise
             ctx = made[0] if made else None
+            if ctx is not None:
+                exc = ctx.refusal(exc)
             code = report(exc, as_json=ctx.json if ctx is not None else "--json" in argv,
                           out=ctx.out if ctx else sys.stdout, err=ctx.err if ctx else sys.stderr, env=environment)
         sys.stdout.flush()                # здесь, а не при выходе: закрытый конвейер (| head) ловится ниже
@@ -196,7 +198,7 @@ def _auth_failed(exc: BaseException) -> bool:
 def report(exc: BaseException, *, as_json: bool, out, err, env: Mapping[str, str] | None = None) -> int:
     """Сообщение об ошибке и код выхода: CliError — как есть, прочее — через таблицу службы (problems.to_problem).
     AMEMO_DEBUG=1 — ещё и traceback внутренней ошибки в stderr."""
-    from .. import backup, db, settings
+    from .. import backup, cloud_scope, db, settings
     from ..service import problems
 
     if _auth_failed(exc):
@@ -207,7 +209,8 @@ def report(exc: BaseException, *, as_json: bool, out, err, env: Mapping[str, str
         exc = CliError(str(exc), exit=ENV, code="backup")
     elif isinstance(exc, db.MigrationError):
         exc = CliError(str(exc), exit=ENV, code="not_ready")
-    elif isinstance(exc, (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError)):
+    elif isinstance(exc, (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError)) \
+            and not isinstance(exc, cloud_scope.OutsideGrant):
         exc = CliError(f"{getattr(exc, 'filename', None) or ''}: {exc.strerror or exc}".lstrip(": "), exit=USAGE,
                        code="file")
     if isinstance(exc, CliError):
@@ -243,7 +246,8 @@ def problems_hint(code: str) -> str | None:
 
 
 def _details(code: str, extra: dict, err) -> None:
-    """Что ещё показать человеку при ошибке: кандидатов, отчёт проверки, коллизии подборки."""
+    """Что ещё показать человеку при ошибке: кандидатов, отчёт проверки, коллизии подборки, записи, которые мешают
+    экспорту."""
     if code == "ambiguous":
         for item in extra.get("candidates", []):
             kind = item.get("kind") or item.get("entity_class") or ""
@@ -258,3 +262,6 @@ def _details(code: str, extra: dict, err) -> None:
     elif code == "bundle_key_collision":
         for item in extra.get("collisions", []) or []:
             print(f"  {item}", file=err)
+    elif code == "bundle_blocked":
+        for item in extra.get("records", []):
+            print(f"  {item['ref']}  {item['label']}  [{item['why']}]", file=err)

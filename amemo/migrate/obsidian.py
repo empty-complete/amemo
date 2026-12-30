@@ -275,7 +275,7 @@ def read(root: Path, *, name: str | None = None, in_place: bool = False) -> Sour
             summary=str(meta.get("summary") or meta.get("description") or "").strip() or None,
             amemo_id=str(meta["amemo_id"]) if meta.get("amemo_id") else None, header_tags=header,
             cut=note.get("cut"), tail=tail, tail_links=tail_links, tail_attachments=tail_attached,
-            tail_tags=notes_md._tags(notes_md.body_tags(tail)) if tail else []))
+            tail_tags=notes_md._tags(notes_md.body_tags(tail)) if tail else [], description=note["description"]))
         if note.get("typed"):
             source.warnings.append(f"{rel}: {notes_md.BELOW}")
     source.attachments = [Attachment(rel, size, file) for rel, (file, size) in files.items()]

@@ -118,7 +118,7 @@ def _file_of(conn, store, digest: str):
             "jsonb_build_array(jsonb_build_object('object', 'obj:' || v.object_id::text, 'object_version', v.n))) "
             "ORDER BY v.object_id, v.n LIMIT 1", (digest, team)).fetchone()
     if row is None:
-        raise sync_docs.SyncError("no file of the team crystal has this content", code="not_found", status=404)
+        raise sync_docs.SyncError("no file of the cloud crystal has this content", code="not_found", status=404)
     # a version sent without its bytes, or whose bytes were taken back (lit-29, literature 10.7): no store error
     if not sync_docs.stored(conn, sync_docs.team_crystal(conn), digest):
         raise sync_docs.SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
@@ -228,7 +228,7 @@ async def crystal_sync(request: Request) -> JSONResponse:
 
 
 async def crystal_publish(request: Request) -> JSONResponse:
-    session.person_only(request, "publishing records into a team crystal")
+    session.person_only(request, "publishing records into a cloud crystal")
     from .http_v1 import _body
     body = await _body(request)
     store = request.app.state.store
@@ -251,7 +251,7 @@ async def personal_copy(request: Request) -> JSONResponse:
 
 async def remote_preview(request: Request) -> JSONResponse:
     """Что даст приглашение сервера, не тратя код. Код — только в теле, в ответе его нет; в журнал он не пишется."""
-    session.person_only(request, "connecting a team crystal")
+    session.person_only(request, "connecting a cloud crystal")
     from .http_v1 import _body
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.remote_preview(
@@ -274,7 +274,7 @@ def _first_exchange(app, name: str) -> None:
 
 async def remote_connect(request: Request) -> JSONResponse:
     """Подключить командный кристалл: принять приглашение, завести кристалл и начать первый обмен в фоне."""
-    session.person_only(request, "connecting a team crystal")
+    session.person_only(request, "connecting a cloud crystal")
     import threading
 
     from .. import sync
@@ -304,7 +304,7 @@ def _start_first(app, name: str) -> None:
 async def remote_key(request: Request) -> JSONResponse:
     """«Подключить» у кристалла этой базы (net-10): вход по ключу по запомненному адресу или crystal.mirror. Адреса
     из тела здесь нет: {moved: true} — «Перейти», адрес берётся из проверенного утверждения переезда (about.moved)."""
-    session.person_only(request, "connecting a team crystal")
+    session.person_only(request, "connecting a cloud crystal")
     from .http_v1 import _body
     moved = False
     if request.headers.get("content-length", "").strip() not in ("", "0"):
@@ -319,7 +319,7 @@ async def remote_key(request: Request) -> JSONResponse:
 async def remotes_key(request: Request) -> JSONResponse:
     """«Подключить» у кристалла, которого здесь нет (net-10): адрес — только из файла ключа или ссылки, введённых
     сейчас, или из crystal.mirror; другой — 400 address_unknown, запроса наружу нет."""
-    session.person_only(request, "connecting a team crystal")
+    session.person_only(request, "connecting a cloud crystal")
     from .http_v1 import _body
     body = await _body(request)
     made = await _call(request, lambda conn: api.remotes_key(conn, body.get("url"), body.get("crystal"),
@@ -356,7 +356,7 @@ async def pair_link(request: Request) -> JSONResponse:
 async def remote_pair(request: Request) -> JSONResponse:
     """The second computer: every crystal of the link in turn, a row for each; the first exchanges start in the
     background."""
-    session.person_only(request, "connecting a team crystal")
+    session.person_only(request, "connecting a cloud crystal")
     import threading
 
     from .. import pair, sync
@@ -376,7 +376,7 @@ async def remote_pair(request: Request) -> JSONResponse:
 
 async def remote_finish(request: Request) -> JSONResponse:
     """Завершить незавершённое подключение и начать первый обмен в фоне."""
-    session.person_only(request, "connecting a team crystal")
+    session.person_only(request, "connecting a cloud crystal")
     import threading
 
     from .. import sync
@@ -392,7 +392,7 @@ async def remote_finish(request: Request) -> JSONResponse:
 
 
 async def remote_disconnect(request: Request) -> JSONResponse:
-    session.person_only(request, "disconnecting a team crystal")
+    session.person_only(request, "disconnecting a cloud crystal")
     return JSONResponse(await _call(request, lambda conn: api.remote_disconnect(
         conn, request.path_params["id"], agent=request.state.agent)))
 

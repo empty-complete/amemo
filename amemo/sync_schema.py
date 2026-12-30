@@ -47,11 +47,14 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "enrich_proposal": (LOCAL, None), "enrich_review": (LOCAL, None), "link_run": (LOCAL, None),
     "link_proposal": (LOCAL, None), "link_review": (LOCAL, None), "link_veto": (LOCAL, None),
     "maintenance_state": (LOCAL, None), "maintenance_run": (LOCAL, None), "run_credential": (LOCAL, None),
-    "keeper_account": (LOCAL, None), "agent_chat_turn": (LOCAL, None), "agent_chat_thread": (LOCAL, None),
+    "keeper_account": (LOCAL, None), "own_model": (LOCAL, None),
+    "agent_chat_turn": (LOCAL, None), "agent_chat_thread": (LOCAL, None),
     "activity": (LOCAL, None),
     "catalyst_team": (LOCAL, None), "catalyst_team_commit": (LOCAL, None),
     "catalyst_role_state": (LOCAL, None), "catalyst_team_preview": (LOCAL, None),
     "catalyst_policy": (LOCAL, None), "catalyst_policy_epoch": (LOCAL, None),
+    "crystal_right": (LOCAL, None),                       # what agents may do here: of this computer, never sent
+    "note_read": (LOCAL, None), "note_mark": (LOCAL, None), "name_word": (LOCAL, None),     # his reading of the notes
     "catalyst_run_scope": (LOCAL, None),
     "catalyst_app_lease": (LOCAL, None),
     "catalyst_report": (LOCAL, None), "catalyst_snapshot_item": (LOCAL, None),
@@ -62,6 +65,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "catalyst_turn_job": (LOCAL, None), "catalyst_text_proposal": (LOCAL, None),
     "catalyst_job": (LOCAL, None), "catalyst_request": (LOCAL, None), "catalyst_step": (LOCAL, None),
     "catalyst_decision": (LOCAL, None), "catalyst_usage": (LOCAL, None), "catalyst_settings": (LOCAL, None),
+    # what Catalyst's work costs and what it has to say (0091): this computer only, never sent; the notices are part of
+    # the backup, the runs and the readings are not (backup.NO_DATA)
+    "model_run": (LOCAL, None), "limit_reading": (LOCAL, None), "catalyst_notice": (LOCAL, None),
     # доступ из облачных чатов (0044): вход OAuth своей службы — только это устройство
     "cloud_access": (LOCAL, None), "oauth_client": (LOCAL, None), "oauth_grant": (LOCAL, None),
     "oauth_request": (LOCAL, None), "oauth_token": (LOCAL, None),
@@ -75,23 +81,28 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # far_page holds the opened records of a crystal kept in brief — the text of others, never in a backup
     "atom_family": (LOCAL, None), "far_page": (LOCAL, None),
     # files in place (literature, 0070): places of files, copies, facts read from the bytes, held files, equal texts,
-    # the box «Для AI», requests for a file, works with a count — this computer only, rows of the backup, never sent;
+    # the box «Для агентов», requests for a file, works with a count — this computer only, in the backup, never sent;
     # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
     "object_place": (LOCAL, None), "object_copy": (LOCAL, None), "object_facts": (LOCAL, None),
     "object_held": (LOCAL, None), "object_text_equal": (LOCAL, None), "object_agents": (LOCAL, None),
-    "file_request": (LOCAL, None), "doc_job": (LOCAL, None),
+    "file_request": (LOCAL, None), "doc_job": (LOCAL, None), "doc_job_card": (LOCAL, None),
+    "doc_list_retraction": (LOCAL, None), "doc_quote_location": (LOCAL, None), "doc_quote_answer": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
     "catalyst_memory_item": (LOCAL, None), "catalyst_dependency": (LOCAL, None),
     "catalyst_exclusion": (LOCAL, None), "catalyst_suppressed": (LOCAL, None),
     "catalyst_memory": (LOCAL, None), "catalyst_note_flag": (LOCAL, None),
+    # «Прибирать записи» (0101): какой текст уже пробовали прибрать и версия, которую Каталист записал сам
+    "catalyst_tidy": (LOCAL, None),
     # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
     # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно
     "distinct_pair": (LOCAL, None), "record_merge": (LOCAL, None),
     # отметка «прочитано»: в своём amemo — личных кристаллов; на сервере — участников, читается только маршрутами
     # /crystals/{id}/news и /read, в обмен не входит
     "read_mark": (LOCAL, None),
+    # «Новое» (0094): «Позже», «открыто» и как вернуть ответ — там, где отвечали; сами вопросы не хранятся
+    "need_mark": (LOCAL, None), "need_answer": (LOCAL, None),
     # подтверждение привязки репозитория человеком — только это устройство
     "project_trust": (LOCAL, None),
     # карточки документов (0071, литература 4.3): ключи выводятся из блока bib тела; имена-метки, записи как пришли
@@ -111,12 +122,14 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "bib_style": (LOCAL, None),
     # запомненные файлы экспорта и прочитанные файлы импорта (0074, литература 8.1–8.2): тоже вещь этого компьютера
     "bib_export": (LOCAL, None),
-    "bib_import": (LOCAL, None),
+    "bib_import": (LOCAL, None), "bib_import_place": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
     # страница кристалла, ссылки на неё и соседи (0063) — только сервер
     "crystal_about": (SERVER, None), "about_link": (SERVER, None), "neighbour": (SERVER, None),
+    # подписанные смены владельца (0087): участнику идут на странице кристалла, не обменом
+    "crystal_owner_step": (SERVER, None),
 }
 
 COLUMNS: dict[str, dict[str, str]] = {
@@ -148,7 +161,9 @@ COLUMNS: dict[str, dict[str, str]] = {
                                        "changed_at")},
     "folder": {"path": SYNCED, "created_at": SYNCED, "created_by": LOCAL},
     "changeset": {"id": SYNCED, "agent": SYNCED, "person": SYNCED, "reason": SYNCED, "state": SYNCED,
-                  "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL},
+                  "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL,
+                  # the format of check_report (0082): each base computes it from the report it holds
+                  "report_format": DERIVED},
     "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL, "named_by": LOCAL},
     "review_item": {c: SYNCED for c in ("id", "target", "record_id", "atom_revision_id", "reason", "state",
                                         "changeset_id", "details", "created_at", "created_by", "claimed_by",

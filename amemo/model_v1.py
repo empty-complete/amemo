@@ -224,6 +224,19 @@ class CheckCode(str, Enum):
     source_not_here = "source_not_here"
     numbers_unchecked = "numbers_unchecked"
     label_long = "label_long"
+    text_place = "text_place"
+    text_wall = "text_wall"
+    text_form = "text_form"
+    facts_packed = "facts_packed"
+    quote_beside = "quote_beside"
+    numbers_unquoted = "numbers_unquoted"
+    link_sort = "link_sort"
+    code_value = "code_value"
+    label_facts = "label_facts"
+    facts_many = "facts_many"
+    numbers_partly = "numbers_partly"
+    place_is_text = "place_is_text"
+    about_missing = "about_missing"
     edition_filled = "edition_filled"
     unknown_property = "unknown_property"
     out_of_range = "out_of_range"
@@ -337,6 +350,21 @@ class TemplateWidget(str, Enum):
     values_table = "values_table"
     similar = "similar"
     children = "children"
+
+
+class TemplateFont(str, Enum):
+    text = "text"
+    mono = "mono"
+
+
+class TemplateSize(str, Enum):
+    text = "text"
+    small = "small"
+
+
+class TemplateWidth(str, Enum):
+    text = "text"
+    wide = "wide"
 
 
 class FieldType(str, Enum):
@@ -849,11 +877,11 @@ class AtomPayload(ConfiguredBaseModel):
                        'Concept',
                        'TemplateUiField',
                        'Activity']} })
-    summary_plain: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
-    body: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
+    summary_plain: Optional[LangString] = Field(default=None, description="""Суть записи одной простой фразой.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    body: Optional[LangString] = Field(default=None, description="""Единственное место текста: сначала утверждение, затем причины, условия, исключения — короткими абзацами.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     aliases: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
-    codes: Optional[list[str]] = Field(default=None, description="""Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
-    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'Template']} })
+    codes: Optional[list[str]] = Field(default=None, description="""Марки, обозначения, символы самой записи целиком — m10, dn50, w0, 10.1. Величина — не код.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    description: Optional[LangString] = Field(default=None, description="""Старое место текста. Текст — в body; поле остаётся видам, чей шаблон его называет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'Template']} })
     external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     edition_of: Optional[str] = Field(default=None, description="""Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     retrieval_context: Optional[LangString] = Field(default=None, description="""Фраза агента к контексту поиска; остальное сервер собирает сам.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
@@ -1009,11 +1037,11 @@ class Atom(AtomPayload):
                        'Concept',
                        'TemplateUiField',
                        'Activity']} })
-    summary_plain: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
-    body: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
+    summary_plain: Optional[LangString] = Field(default=None, description="""Суть записи одной простой фразой.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    body: Optional[LangString] = Field(default=None, description="""Единственное место текста: сначала утверждение, затем причины, условия, исключения — короткими абзацами.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     aliases: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
-    codes: Optional[list[str]] = Field(default=None, description="""Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
-    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'Template']} })
+    codes: Optional[list[str]] = Field(default=None, description="""Марки, обозначения, символы самой записи целиком — m10, dn50, w0, 10.1. Величина — не код.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    description: Optional[LangString] = Field(default=None, description="""Старое место текста. Текст — в body; поле остаётся видам, чей шаблон его называет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'Template']} })
     external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     edition_of: Optional[str] = Field(default=None, description="""Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     retrieval_context: Optional[LangString] = Field(default=None, description="""Фраза агента к контексту поиска; остальное сервер собирает сам.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
@@ -1366,7 +1394,7 @@ class ObjectVersion(ConfiguredBaseModel):
 
     n: int = Field(default=..., ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion']} })
     digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment', 'ObjectVersion']} })
-    size: Optional[int] = Field(default=None, ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion']} })
+    size: Optional[int] = Field(default=None, ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion', 'TemplateStyle']} })
     recorded_at: Optional[datetime ] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Atom', 'ObjectVersion']} })
 
     @field_validator('digest')
@@ -2071,6 +2099,17 @@ class TemplateUiField(ConfiguredBaseModel):
         return v
 
 
+class TemplateStyle(ConfiguredBaseModel):
+    """
+    Оформление текста записи при чтении и правке.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
+
+    font: Optional[TemplateFont] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateStyle']} })
+    size: Optional[TemplateSize] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion', 'TemplateStyle']} })
+    width: Optional[TemplateWidth] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateStyle']} })
+
+
 class TemplateUi(ConfiguredBaseModel):
     """
     Как показывать вид в интерфейсе (спецификация подпроекта 4, разд. 6a.2): текст записи, блоки страницы, подписи и типы полей формы. На проверку записей не влияет; ключи fields сверяет проверка пакета (packs.py).
@@ -2080,6 +2119,7 @@ class TemplateUi(ConfiguredBaseModel):
     body: Optional[TemplateBody] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     widgets: Optional[list[TemplateWidget]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateUi']} })
     fields: Optional[list[TemplateUiField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'Template', 'TemplateUi']} })
+    style: Optional[TemplateStyle] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateUi']} })
 
 
 class Agent(ConfiguredBaseModel):
@@ -2477,6 +2517,7 @@ PropertyCard.model_rebuild()
 BundleManifest.model_rebuild()
 Template.model_rebuild()
 TemplateUiField.model_rebuild()
+TemplateStyle.model_rebuild()
 TemplateUi.model_rebuild()
 Agent.model_rebuild()
 Activity.model_rebuild()

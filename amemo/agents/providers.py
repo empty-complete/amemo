@@ -49,6 +49,8 @@ log = logging.getLogger("amemo.agents")
 TIMEOUT = 15
 CHECK_TIMEOUT = 60                            # секунд на один ход без окна в exact()
 TTL = 600                                     # seconds a model list or an account state is reused
+UNKNOWN_TTL = 60                              # …and the state of a client that did not answer about its sign-in
+UNKNOWN = {"state": "unknown", "label": None}
 # псевдонимы Claude Code (code.claude.com/docs/en/model-config, «Model aliases»): сохраняется только точный ID
 ALIASES = ("default", "best", "fable", "opus", "sonnet", "haiku")
 EFFORT = re.compile(r"[a-z]{2,16}")
@@ -92,7 +94,7 @@ def reset() -> None:
 
 def _cached(key, refresh: bool, make):
     hit = _cache.get(key)
-    if hit and not refresh and time.monotonic() - hit[0] < TTL:
+    if hit and not refresh and time.monotonic() - hit[0] < (UNKNOWN_TTL if hit[1] == UNKNOWN else TTL):
         return hit[1]
     value = make()
     _cache[key] = (time.monotonic(), value)
@@ -119,11 +121,43 @@ def _probe(p: Provider, args: list[str], env) -> tuple[int | None, str, str]:
     return res.returncode, out, out + "\n" + res.stderr.decode("utf-8", "replace")
 
 
-def _http_json(url: str, headers: dict) -> dict:
+CLAUDE_MODELS = "https://api.anthropic.com/v1/models?limit=1000"
+OPENAI_MODELS = "https://api.openai.com/v1/models"
+
+
+def _claude_headers(key: str) -> dict:
+    return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+
+
+def _openai_headers(key: str) -> dict:
+    return {"Authorization": "Bearer " + key}
+
+
+def _answer(url: str, headers: dict) -> dict:
     request = urllib.request.Request(url, headers={**headers, "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as res:
+        return json.loads(res.read(8 * 1024 * 1024))
+
+
+def key_refused(provider: str, key) -> bool:
+    """Does the provider say that it does not know this key? Asked before the key is kept. No answer is no refusal,
+    nor is 403: a key may answer questions and still not list the models."""
+    if provider not in accounts.KEY_PROVIDERS or not isinstance(key, str) or not key.strip():
+        return False                                        # accounts.add says what is wrong
+    url, headers = ((CLAUDE_MODELS, _claude_headers(key.strip())) if provider == "claude"
+                    else (OPENAI_MODELS, _openai_headers(key.strip())))
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as res:
-            return json.loads(res.read(8 * 1024 * 1024))
+        _answer(url, headers)
+    except urllib.error.HTTPError as e:
+        return e.code == 401
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def _http_json(url: str, headers: dict) -> dict:
+    try:
+        return _answer(url, headers)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise ProviderError(409, "auth_required", "the provider refused the API key") from None
@@ -144,6 +178,8 @@ def _listed(p: Provider, env) -> bool:
 
 
 def _account(p: Provider, env) -> dict:
+    """Вход клиента. Проба, которая не запустилась или промолчала до конца срока (code None), о входе ничего не
+    говорит: unknown, а не signed_out."""
     if _which(p, env) is None:
         return {"state": "missing", "label": None}
     if p.client == "claude-code":
@@ -151,29 +187,28 @@ def _account(p: Provider, env) -> dict:
         code, out, _ = _probe(p, ["--setting-sources=", "auth", "status"], env)
         data = _auth(out)
         if data is None:
-            return {"state": "unknown" if code == 0 else "signed_out", "label": None}
+            return UNKNOWN if code in (0, None) else {"state": "signed_out", "label": None}
         if code != 0 or not data.get("loggedIn"):
             note = _ignored_key(p, env)
             return {"state": "signed_out", "label": None, **({"note": note} if note else {})}
         if data.get("authMethod") in ("api_key", "api_key_helper"):
             return {"state": "api_key", "label": None}
+        # subscriptionType is not read: no documented field tells the plans apart, and a wrong name is worse than none
         label = data.get("email") or data.get("orgName")
-        plan = data.get("subscriptionType")
-        return {"state": "signed_in", "label": label if isinstance(label, str) else None,
-                "plan": plan if isinstance(plan, str) and plan else None}
+        return {"state": "signed_in", "label": label if isinstance(label, str) else None}
     if p.client == "codex":
         code, _, text = _probe(p, ["login", "status"], env)
         if code == 0 and "Logged in using ChatGPT" in text:
             return {"state": "signed_in", "label": None}
         if code == 0 and "Logged in using an API key" in text:
             return {"state": "api_key", "label": None}
-        return {"state": "signed_out", "label": None}
+        return UNKNOWN if code is None else {"state": "signed_out", "label": None}
     if p.client == "opencode":
-        try:
-            return {"state": "signed_in" if _opencode(p, env)["models"] else "signed_out", "label": None}
-        except ProviderError:
-            return {"state": "signed_out", "label": None}
-    return {"state": "unknown", "label": None}
+        code, out, _ = _probe(p, ["models"], env)
+        if code is None:
+            return UNKNOWN
+        return {"state": "signed_in" if code == 0 and _opencode_ids(out) else "signed_out", "label": None}
+    return UNKNOWN
 
 
 def _auth(out: str) -> dict | None:
@@ -197,15 +232,25 @@ def _ignored_key(p: Provider, env) -> str | None:
     return None
 
 
+def row(p: Provider, env, *, refresh: bool = False) -> dict | None:
+    """AgentProvider of one provider; None — it is not listed on this computer. A silent client holds it for TIMEOUT
+    seconds per probe."""
+    if not _listed(p, env):
+        return None
+    return {"id": p.id, "name": p.name, "client": p.client, "installed": _which(p, env) is not None,
+            "account": _cached(("account", p.id), refresh, lambda: _account(p, env))}
+
+
 def listing(env, *, refresh: bool = False) -> dict:
     """{providers: [AgentProvider]} in registry order. Account states are cached for TTL seconds."""
-    out = []
-    for p in REGISTRY:
-        if not _listed(p, env):
-            continue
-        out.append({"id": p.id, "name": p.name, "client": p.client, "installed": _which(p, env) is not None,
-                    "account": _cached(("account", p.id), refresh, lambda p=p: _account(p, env))})
-    return {"providers": out}
+    rows = [row(p, env, refresh=refresh) for p in REGISTRY]
+    return {"providers": [r for r in rows if r is not None]}
+
+
+def known_account(provider: str) -> dict | None:
+    """The last account state read, however old; None — not read yet, or forgotten with the chosen account."""
+    hit = _cache.get(("account", provider))
+    return hit[1] if hit else None
 
 
 def _exact(model_id: str, client: str) -> bool:
@@ -287,8 +332,7 @@ def _claude(p: Provider, env) -> dict:
     key = env.get(accounts.CLAUDE_KEY, "").strip()
     if not key:
         return _fallback("claude")
-    data = _http_json("https://api.anthropic.com/v1/models?limit=1000",
-                      {"x-api-key": key, "anthropic-version": "2023-06-01"})
+    data = _http_json(CLAUDE_MODELS, _claude_headers(key))
     models = [_model(m["id"], m.get("display_name"))
               for m in data.get("data", []) if isinstance(m, dict) and _exact(m.get("id"), "claude-code")]
     return {"source": "api", "models": models}
@@ -300,7 +344,55 @@ def _codex_catalogue(p: Provider, env) -> list | None:
         catalogue = json.loads(out)["models"] if code == 0 else None
     except (ValueError, KeyError, TypeError):
         catalogue = None
-    return catalogue if isinstance(catalogue, list) else None
+    entries = catalogue if isinstance(catalogue, list) else None
+    if entries is not None:
+        _cache[("pictures", client(p.id, env))] = (time.monotonic(), {
+            m["slug"] for m in entries if isinstance(m, dict) and isinstance(m.get("slug"), str)
+            and isinstance(m.get("input_modalities"), list) and "image" in m["input_modalities"]})
+    return entries
+
+
+PICTURE_CLIENTS = ("claude-code", "codex", "codex-api")
+
+
+def _save_pictures(state, name, marks):
+    """Only model ids from a successful catalogue. No account data, keys or prompts."""
+    if state is None or name not in PICTURE_CLIENTS:
+        return
+    try:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=state, mode="w", encoding="utf-8", delete=False) as out:
+            json.dump(sorted(marks), out)
+        os.replace(out.name, state / f"chat-pictures-{name}.json")
+    except OSError:
+        log.warning("picture capabilities could not be cached")
+
+
+def restore_pictures(state):
+    """On a cold cache read the last local catalogues without probing a client."""
+    for name in PICTURE_CLIENTS:
+        key = ("pictures", name)
+        if key in _cache:
+            continue
+        path = state / f"chat-pictures-{name}.json"
+        try:
+            values = json.loads(path.read_text(encoding="utf-8")) if path.stat().st_size <= 256 * 1024 else []
+            marks = set(values) if isinstance(values, list) and all(isinstance(v, str) for v in values) else set()
+        except (ValueError, OSError):
+            marks = set()
+        _cache.setdefault(key, (time.monotonic(), marks))
+
+
+def pictures(client_name: str, model: str) -> bool:
+    """Only proven image inputs. Reading the chat never starts a client to probe its models."""
+    if client_name == "claude-code":
+        if not re.fullmatch(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9.-]*", model or ""):
+            return False
+        if efforts(client_name, model) is not None or any(m["id"] == model for m in _fallback("claude")["models"]):
+            return True
+    if client_name in PICTURE_CLIENTS:
+        return model in _cache.get(("pictures", client_name), (None, ()))[1]
+    return False
 
 
 def _codex_entry(m: dict, model_id: str | None = None) -> dict:
@@ -322,7 +414,7 @@ def _openai(p: Provider, env) -> dict:
     key = env.get("OPENAI_API_KEY", "").strip()
     if not key:
         raise ProviderError(409, "auth_required", "add an OpenAI API key account")
-    data = _http_json("https://api.openai.com/v1/models", {"Authorization": "Bearer " + key})
+    data = _http_json(OPENAI_MODELS, _openai_headers(key))
     ids = sorted(m["id"] for m in data.get("data", []) if isinstance(m, dict) and isinstance(m.get("id"), str)
                  and OPENAI_TEXT.match(m["id"]) and not any(s in m["id"] for s in OPENAI_SKIP)
                  and _exact(m["id"], "codex-api"))
@@ -331,12 +423,15 @@ def _openai(p: Provider, env) -> dict:
     return {"source": "api", "models": [_codex_entry(known[i], i) if i in known else _model(i) for i in ids]}
 
 
+def _opencode_ids(out: str) -> list[str]:
+    return [line.strip() for line in out.splitlines() if _exact(line.strip(), "opencode")]
+
+
 def _opencode(p: Provider, env) -> dict:
     code, out, _ = _probe(p, ["models"], env)
     if code != 0:
         raise ProviderError(503, "models_unavailable", "OpenCode did not list its models")
-    ids = [line.strip() for line in out.splitlines() if _exact(line.strip(), "opencode")]
-    return {"source": "cli", "models": [_model(i) for i in ids]}
+    return {"source": "cli", "models": [_model(i) for i in _opencode_ids(out)]}
 
 
 LISTERS = {"claude-code": _claude, "codex": _codex, "codex-api": _openai, "opencode": _opencode}
@@ -350,7 +445,7 @@ def client(provider_id: str, env) -> str | None:
     return accounts.openai_client(env) if p.id == "openai" else p.client
 
 
-def models(provider_id: str, env, *, refresh: bool = False) -> dict:
+def models(provider_id: str, env, *, refresh: bool = False, state=None) -> dict:
     """ProviderModels of one listed, installed provider; cached for TTL seconds unless refresh. stale — the client
     gave no list, and the list is the dated fallback file."""
     p = BY_ID.get(provider_id)
@@ -359,8 +454,18 @@ def models(provider_id: str, env, *, refresh: bool = False) -> dict:
     if _which(p, env) is None:
         raise ProviderError(409, "executor_missing", f"{p.name} is not installed on the service computer")
     kind = client(p.id, env)
-    return _cached(("models", p.id, kind), refresh,
-                   lambda: {"provider": p.id, "client": kind, "stale": False, "checked": None, **LISTERS[kind](p, env)})
+
+    def read():
+        key = ("pictures", kind)
+        previous = _cache.get(key)
+        result = {"provider": p.id, "client": kind, "stale": False, "checked": None, **LISTERS[kind](p, env)}
+        if kind == "claude-code" and not result["stale"]:
+            _cache[key] = (time.monotonic(), {m["id"] for m in result["models"]})
+        if key in _cache and _cache[key] is not previous:
+            _save_pictures(state, kind, _cache[key][1])
+        return result
+
+    return _cached(("models", p.id, kind), refresh, read)
 
 
 def efforts(client_name: str, model_id: str) -> list[str] | None:
@@ -449,6 +554,7 @@ def exact(client: str, model: str, env, effort: str | None = None) -> str:
     named = [m["id"] for m in _claude_entries(raw or []) if model in m["aliases"]]
     if len(named) == 1:
         return named[0]
+    from ..catalyst import spending
     from .chat import _client_env
 
     child = _client_env(env, client)
@@ -456,8 +562,10 @@ def exact(client: str, model: str, env, effort: str | None = None) -> str:
     with tempfile.TemporaryDirectory(prefix="amemo-alias-") as tmp:
         cmd = executors.claude_turn_argv(claude, model=model, mcp_config=executors.empty_mcp_config(Path(tmp)),
                                          effort=effort)
+        started = spending.now()
         res = executors.spawn(cmd, env=child, timeout=CHECK_TIMEOUT, cwd=tmp,
                               input_text="Reply with the single word OK.")
+        spending.note(client, model, started, res, effort=effort, key=spending.key_of(client, child))
     if res.state != "done":
         raise failure(res, client, model, child, env)
     try:

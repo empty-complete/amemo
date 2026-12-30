@@ -31,8 +31,11 @@ test("tokens and Markdown become plain words", () => {
   expect(titleOf("- пункт списка")).toBe("пункт списка");
 });
 
-test("characters that cannot stand in a file name are removed", () => {
+test("a colon stays only between digits", () => {
   expect(titleOf("Итог: всё готово")).toBe("Итог всё готово");
+  expect(titleOf("Начало: в 8:00. Сверить")).toBe("Начало в 8:00");
+  expect(titleOf("# 12:34:56 / ١:٢")).toBe("12:34:56 ١:٢");
+  expect(titleOf("A:2 3:B 4: 5 6::7")).toBe("A 2 3 B 4 5 6 7");
   expect(titleOf("a/b \\ c ^ d | e")).toBe("a b c d e");
 });
 

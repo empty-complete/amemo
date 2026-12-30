@@ -1,60 +1,53 @@
-// The page «Документы» (literature, lit-6, lit-8, lit-17a, lit-17b): every document in one list, «Добавить», files
-// dropped on the page, the filters and the search, the top lines, rows chosen for the selection bar. The rows come
-// from GET /documents without offset (lit-15): a card by its title, or a file without a card by its name, a page at
-// a time by a cursor.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
-import { type ComponentType, type DragEvent, lazy, Suspense, useState } from "react";
+import { type DragEvent, lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import { Icon } from "../../ui/icons";
+import { usePageMemory } from "../../app/tabs/memory";
+import { InfoTip } from "../../ui/InfoTip";
+import { Leaving, useStays } from "../../ui/Leaving";
+import { More } from "../../ui/More";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
+import { useReferenceWindow } from "../references/open";
+import { Fault } from "../settings/Row";
+import { settingsWindow } from "../settings/store";
 import { AddDocument } from "./AddDocument";
 import { addAll } from "./addBytes";
+import { Care } from "./Care";
 import { DocumentRow } from "./DocumentRow";
 import { Filters } from "./Filters";
 import { isListFile } from "./importTypes";
 import { JobBar } from "./JobBar";
-import { SelectionBar } from "./SelectionBar";
-import { allRows, CHOICE, type DocumentFilter, type DocumentRowData, useDocuments } from "./useDocuments";
+import { reportAdded } from "./jobUndo";
+import { ReadFault } from "./ReadFault";
+import { Retractions } from "./Retractions";
+import { SelectionBar, useRestore } from "./SelectionBar";
+import { look, useCare } from "./useCare";
+import {
+  allRows,
+  askRowsAgain,
+  CHOICE,
+  type DocumentFilter,
+  type DocumentRowData,
+  FILTERS,
+  useDocuments,
+} from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
 
 const Import = lazy(() => import("./Import"));
+const Export = lazy(() => import("./Export"));
+const AWAY = <Navigate to="/records" replace />;
 
-/** What a top line may use from the first page of the list. */
-export type TopProps = { noCard: number };
-// the lines at the top of the page, one file per part (plan, rule 3.2), each exporting Top, which shows nothing when
-// it has nothing to say: top/Held.tsx (lit-8), top/NoCard.tsx (lit-17a)
-const TOP = Object.entries(import.meta.glob<{ Top: ComponentType<TopProps> }>("./top/*.tsx", { eager: true }))
-  .sort(([a], [b]) => a.localeCompare(b))
-  .map(([path, m]) => ({ path, Top: m.Top }));
-
-// the actions under «Ещё», one file per part (plan, rule 3.2): more/check.tsx is the first (lit-9); actions/ is the
-// folder of the selection bar
-const ACTIONS = Object.entries(import.meta.glob<{ default: ComponentType }>("./more/*.tsx", { eager: true }))
-  .sort(([a], [b]) => a.localeCompare(b))
-  .map(([, m]) => m.default);
-
-function More() {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+function Empty({ children }: { children: ReactNode }) {
+  const here = useStays();
   return (
-    <span className="docs-menu">
-      <Button size="sm" variant="ghost" aria-expanded={open} onPress={() => setOpen(!open)}>
-        <Icon name="more" />
-        {t("docs.do.more")}
-      </Button>
-      {open && (
-        <span className="docs-menu__list">
-          {ACTIONS.map((Action, i) => (
-            <Action key={String(i)} />
-          ))}
-        </span>
-      )}
-    </span>
+    <div className={here ? "docs-empty" : undefined} hidden={!here}>
+      {children}
+    </div>
   );
 }
 
@@ -62,8 +55,11 @@ export function DocumentsPage() {
   const { t } = useTranslation();
   const session = useQuery(q.session());
   const owner = session.data?.owner ? session.data.base : undefined;
-  const [filter, setFilter] = useState<DocumentFilter>("all");
-  const [search, setSearch] = useState("");
+  // the filter and the typed words come back with the page
+  const [picked, setPicked] = usePageMemory<DocumentFilter>("docs.filter", "all");
+  const filter = FILTERS.includes(picked) ? picked : "all";
+  const [words, setWords] = usePageMemory("docs.words", "");
+  const [search, setSearch] = useState(() => words.trim());
   const docs = useDocuments(owner, filter, search);
   const { rows } = docs;
   const narrowed = filter !== "all" || search !== "";
@@ -72,16 +68,26 @@ export function DocumentsPage() {
   // «Все»: the filter and the search it was pressed for, with the rows it brought
   const [whole, setWhole] = useState<(Awaited<ReturnType<typeof allRows>> & { view: string }) | null>(null);
   const view = `${filter} ${search}`;
-  const choose = (doc: DocumentRowData, on: boolean) => {
+  const [choosing, setChoosing] = useState(false);
+  const last = useRef<string | null>(null);
+  const choose = (doc: DocumentRowData, on: boolean, range: boolean) => {
+    const from = range ? rows.findIndex((r) => r.id === last.current) : -1;
+    const to = rows.indexOf(doc);
+    const target = from < 0 ? [doc] : rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+    last.current = doc.id;
     if (!on) setWhole(null);
     setChosen((was) => {
       const next = new Map(was);
-      if (on) next.set(doc.id, doc);
-      else next.delete(doc.id);
+      for (const row of target) {
+        if (!on) next.delete(row.id);
+        else if (next.size < CHOICE) next.set(row.id, row);
+      }
       return next;
     });
   };
   const clear = () => {
+    setChoosing(false);
+    last.current = null;
     setWhole(null);
     setChosen(new Map());
   };
@@ -100,12 +106,36 @@ export function DocumentsPage() {
   const pressed = whole?.view === view ? whole : null;
   const loaded = !docs.hasNextPage && rows.length > 0 && rows.every((doc) => chosen.has(doc.id));
   const client = useQueryClient();
+  const care = useCare(!!owner);
+  const refs = useReferenceWindow(care.view.data?.filters.all ?? rows.length);
+  const [dialog, setDialog] = useState<"export" | "retract">();
+  const restore = useRestore();
+  const selecting = choosing || chosen.size > 0;
+  const counts: Partial<Record<DocumentFilter, number>> = {
+    all: care.view.data?.filters.all,
+    removed: care.view.data?.filters.removed,
+  };
+  for (const { code, count } of care.view.data?.lines ?? [])
+    if (FILTERS.some((f) => f === code)) counts[code as DocumentFilter] = count;
+  const empty =
+    docs.isSuccess &&
+    (!owner || care.view.isSuccess) &&
+    !narrowed &&
+    !rows.length &&
+    !counts.removed &&
+    !docs.isPlaceholderData;
+  const blank = docs.isSuccess && !rows.length && !docs.isPlaceholderData && (narrowed || !!counts.removed);
+  const fixed = words || search || docs.hasNextPage || docs.isPlaceholderData;
   const [over, setOver] = useState(false);
   // a .bib, .ris or .json dropped on the page opens «Импорт» (lit-27); other files are added as documents
+  const [folder, setFolder] = useState<string>();
   const [list, setList] = useState<File | null>(null);
   const dropped = useMutation({
     mutationFn: (files: File[]) => addAll(files, "drop"),
-    onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
+    onSuccess: (got) => {
+      reportAdded(got.added, got.created, t, client);
+    },
+    onSettled: () => void askRowsAgain(client),
   });
   // files dragged from the system (HTML5 drag: the desktop window gives bytes, not a path): amemo finds them on the
   // disk or holds them until a place is known; records dragged inside the page are not files and pass
@@ -121,7 +151,7 @@ export function DocumentsPage() {
     if (rest.length) dropped.mutate(rest);
   };
   // the documents belong to the own service: on a cloud server the page has nothing and the menu does not name it
-  if (session.data && !owner) return <Navigate to="/records" replace />;
+  if (session.data && !owner) return AWAY;
   return (
     <section
       className="docs-page"
@@ -136,64 +166,157 @@ export function DocumentsPage() {
       onDrop={onDrop}
     >
       <header className="docs-page__head">
-        <h1 id="docs-title">{t("docs.title")}</h1>
-        {owner && <AddDocument />}
-        {owner && ACTIONS.length > 0 && <More />}
+        <h1 id="docs-title">
+          {t("docs.title")}
+          <InfoTip>
+            {[t("docs.page.about1"), t("docs.page.about2"), t("docs.page.about3")].join("\n")}
+          </InfoTip>
+        </h1>
+        {owner && !empty && <AddDocument onImport={setList} onFolder={setFolder} />}
+        {owner && (
+          <More
+            deeds={[
+              { id: "check", label: t("docs.do.check"), run: () => care.start(look) },
+              {
+                id: "choose",
+                label: t("docs.page.choose"),
+                run: () => setChoosing(true),
+                disabled: !rows.length || filter === "removed",
+              },
+              { id: "export", label: t("docs.page.export"), run: () => setDialog("export") },
+              { id: "list", label: t("docs.page.list"), run: () => refs.open({ all: true }) },
+              { id: "retract", label: t("docs.page.retract"), run: () => setDialog("retract") },
+              { id: "settings", label: t("docs.page.settings"), run: () => settingsWindow.open("documents") },
+            ]}
+          />
+        )}
       </header>
-      {owner && TOP.map(({ path, Top }) => <Top key={path} noCard={docs.noCard} />)}
-      {owner && <JobBar />}
-      {list && (
-        <Suspense fallback={null}>
-          <Import initial={list} onClose={() => setList(null)} />
-        </Suspense>
-      )}
       {owner && (
-        <p className="docs-drop muted" aria-hidden={!over}>
-          {t("docs.drop")}
-        </p>
+        <JobBar folder={folder}>
+          {(working) => {
+            if (empty || docs.error || docs.isLoading) return null;
+            return <Care care={care} show={setPicked} working={working || dropped.isPending} />;
+          }}
+        </JobBar>
       )}
-      {dropped.data?.added ? <p role="status">{t("docs.added", { count: dropped.data.added })}</p> : null}
+      {refs.window}
+      <Suspense fallback={null}>
+        <Leaving>
+          {dialog === "export" ? (
+            <Export
+              source={{ all: true }}
+              count={counts.all ?? rows.length}
+              onClose={() => setDialog(undefined)}
+            />
+          ) : dialog === "retract" ? (
+            <Retractions onClose={() => setDialog(undefined)} />
+          ) : null}
+        </Leaving>
+      </Suspense>
+      <Suspense fallback={null}>
+        <Leaving>{list && <Import initial={list} onClose={() => setList(null)} />}</Leaving>
+      </Suspense>
+      {over && (
+        <div className="docs-drop">
+          {t("docs.page.drop")}
+          <small>{t("docs.page.empty")}</small>
+        </div>
+      )}
+      {dropped.data?.cut && <p role="status">{t("error.partly")}</p>}
       {dropped.data?.refused.map((r) => (
-        <p key={r.name} role="alert" className="docs-add__refused">
+        <Fault key={r.name} role="alert">
           {r.name}: {errorText(r.error, t("chat.offline"))}
-        </p>
+        </Fault>
       ))}
-      {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
-      {owner && <Filters filter={filter} onFilter={setFilter} onSearch={setSearch} />}
-      <SelectionBar
-        rows={[...chosen.values()]}
-        clear={clear}
-        every={{
-          on: !!pressed || loaded,
-          cut: !!pressed && (pressed.cut || pressed.rows.some((doc) => !chosen.has(doc.id))),
-          busy: every.isPending,
-          error: every.error,
-          pick: (on) => (on ? every.mutate({ filter, search }) : clear()),
-        }}
-        done={() => {
-          clear();
-          void client.invalidateQueries({ queryKey: ["documents"] });
-        }}
-      />
-      {docs.error && <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>}
-      {docs.isLoading && <RegionState state="loading" />}
-      {docs.data && !rows.length && <p className="muted">{t(narrowed ? "docs.none" : "docs.empty")}</p>}
+      {dropped.error && <Fault role="alert">{errorText(dropped.error, t("chat.offline"))}</Fault>}
+      <Leaving>
+        {selecting && (
+          <SelectionBar
+            rows={[...chosen.values()]}
+            clear={clear}
+            every={{
+              on: !!pressed || loaded,
+              cut: !!pressed && (pressed.cut || pressed.rows.some((doc) => !chosen.has(doc.id))),
+              busy: every.isPending,
+              error: every.error,
+              pick: (on) => (on ? every.mutate({ filter, search }) : clear()),
+            }}
+            done={() => {
+              clear();
+              void askRowsAgain(client);
+            }}
+          />
+        )}
+      </Leaving>
+      {!selecting && owner && !empty && (
+        <Filters
+          counts={counts}
+          filter={filter}
+          onFilter={setPicked}
+          words={words}
+          onWords={setWords}
+          onSearch={setSearch}
+        />
+      )}
+      {docs.error && !docs.isFetchNextPageError && (
+        <ReadFault error={docs.error} retry={() => void docs.refetch()} />
+      )}
+      {docs.isFetchNextPageError && <ReadFault error={docs.error} retry={() => void docs.fetchNextPage()} />}
+      {docs.isLoading && (
+        <RegionState
+          state="loading"
+          skeleton={
+            <div className="docs-list">
+              {[1, 2, 3, 4, 5].map((id) => (
+                <div key={id} className="skeleton-row" />
+              ))}
+            </div>
+          }
+        />
+      )}
+      <Leaving>
+        {empty && (
+          <Empty>
+            {t("docs.page.empty")}
+            <AddDocument onImport={setList} onFolder={setFolder} />
+          </Empty>
+        )}
+      </Leaving>
+      {blank && (
+        <div className="docs-empty">
+          {words ? t("docs.page.nothing") : t("docs.page.blank")}
+          {!words && (
+            <Button size="sm" variant="outline" onPress={() => setPicked("all")}>
+              {t("docs.page.all")}
+            </Button>
+          )}
+        </div>
+      )}
       {rows.length > 0 && (
-        <ul className="docs-list">
+        <MovingRows className="docs-list" order={fixed ? null : shortOrder(rows, (d) => d.id)}>
           {rows.map((doc) => (
             <DocumentRow
               key={doc.id}
               doc={doc}
               chosen={chosen.has(doc.id)}
-              onChoose={(on) => choose(doc, on)}
+              selecting={selecting}
+              onChoose={(on, range) => choose(doc, on, range)}
+              onRestore={
+                filter === "removed" && !docs.isPlaceholderData ? () => restore.mutate(doc) : undefined
+              }
             />
           ))}
-        </ul>
+        </MovingRows>
       )}
       {docs.hasNextPage && (
-        <button type="button" className="docs-more" onClick={() => void docs.fetchNextPage()}>
-          {t("docs.do.more")}
-        </button>
+        <Button
+          size="sm"
+          variant="ghost"
+          isPending={docs.isFetchingNextPage}
+          onPress={() => void docs.fetchNextPage()}
+        >
+          {t("docs.page.more")}
+        </Button>
       )}
     </section>
   );

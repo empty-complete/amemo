@@ -1,6 +1,19 @@
 // lit-31. Files in a cloud crystal: the confirmation of the publish window lists the cited files under «Файлы»,
-// each with its tick «Отправить файл», off for a document; the source panel of a received record says «Сверено у
-// автора · Анна, 21 декабря».
+// each with its tick off for a document. A received record with a witness and a file removed from the cloud.
+import { fakeCard, openFile, openSource } from "./card.mjs";
+
+const CLOUD = {
+  crystal: "team",
+  crystal_id: "0193b7c2-0000-7000-8000-0000000f3101",
+  remote: "https://amemo.example.org",
+  stored: true,
+  mine: false,
+  sender: "Анна",
+  may_take_back: true,
+  cached: false,
+  taken: 0,
+};
+
 export default ({ open, shot, team, find, t }) => ({
   async "lit31-publish-files"(page) {
     const ref = await find("Погрешность влажности В-2");
@@ -48,11 +61,12 @@ export default ({ open, shot, team, find, t }) => ({
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
-    const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
-    // the files stand in the confirmation, with what leaves: «Опубликовать…» opens it
-    await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
+    await page.getByRole("button", { name: t("page.more"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("page.send") }).click();
+    await page.getByRole("menuitem", { name: team.crystal.name, exact: true }).click();
+    const dialog = page.getByRole("dialog", {
+      name: t("team.publish.title", { crystal: team.crystal.name }),
+    });
     await dialog.locator('[data-testid="publish-files"]').waitFor();
     await shot(page, "lit31-publish-files");
   },
@@ -70,9 +84,27 @@ export default ({ open, shot, team, find, t }) => ({
     );
     // a record with a quote from a file of the sample: the first of the list may have no source at all
     await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
-    const witness = page.locator('[data-testid="witness"]').first();
-    await witness.waitFor({ timeout: 10_000 });
-    await witness.scrollIntoViewIfNeeded();
+    await (await openSource(page)).locator(".textLayer mark.q").first().waitFor({ timeout: 15_000 });
     await shot(page, "lit31-source-checked");
+  },
+  async "lit31-cloud-file"(page) {
+    await fakeCard(page, { state: "in_cloud", cloud: CLOUD });
+    const file = (await openFile(page, open)).getByTestId("cloud-file");
+    await file.scrollIntoViewIfNeeded();
+    await shot(page, "lit31-cloud-file");
+    // an administrator takes the file back: the copies of the members stay with them, and the window says so first
+    await file.getByRole("button", { name: t("docs_cloud.do.take_back") }).click();
+    await file.getByText(t("docs_cloud.copies"), { exact: true }).waitFor();
+    await shot(page, "lit31-cloud-file-take");
+  },
+  async "lit31-cloud-file-taken"(page) {
+    await fakeCard(page, {
+      state: "copy",
+      cloud: { ...CLOUD, stored: false, may_take_back: false, taken: 1 },
+    });
+    const taken = (await openFile(page, open)).locator(".cloud-file__taken");
+    await taken.waitFor();
+    await taken.scrollIntoViewIfNeeded();
+    await shot(page, "lit31-cloud-file-taken");
   },
 });

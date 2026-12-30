@@ -106,12 +106,12 @@ Basis:
 
 `AtomPayload.basis` — необязательное поле. Правила уровня 1:
 - `basis: author` у записи агента `model:` — `violation` `basis_author_model`;
-- `basis: default` или `assumed` без `derived_from` — `warning` `basis_without_rule`: откуда правило, по которому принято умолчание, должно быть видно; целью `derived_from` обычно служит атом `method` или `decision` пакета;
+- `basis: default` или `assumed` без `derived_from` — `warning` `basis_without_rule`: откуда правило, по которому принято умолчание, должно быть видно; целью `derived_from` обычно служит атом `method` или `decision` пакета. У мысли из беседы (вид семьи `work`), которую записала программа через внешний вход, это сведение (`info`): правила у неё нет, и человека ради него не зовут;
 - вид атома `basis` не ограничивает: умолчание бывает у параметра, утверждение автора — у заметки, решения, факта или вопроса.
 
 ### 2.2. `confidence` у атома
 
-`AtomPayload.confidence` — число от 0 до 1, уверенность агента-модели в утверждении (распознавание чертежа, извлечение из скана). Человек поле не заполняет: у записи `person:` поле `confidence` — `violation` `confidence_person`. Новое правило риска `HighRiskRule.low_confidence`: записи с `confidence < 0.8` уходят к человеку (`needs_review`, пункт `high_risk`). Порог — константа `check.LOW_CONFIDENCE`; шаблон включает правило строкой `high_risk: [low_confidence]`. Без правила в шаблоне низкая уверенность ничего не меняет — она только хранится и видна в выдаче.
+`AtomPayload.confidence` — число от 0 до 1, уверенность агента-модели в утверждении (распознавание чертежа, извлечение из скана). Человек поле не заполняет: у записи `person:` поле `confidence` — `violation` `confidence_person`. Новое правило риска `HighRiskRule.low_confidence`: записи с `confidence < 0.8` — черновики с пунктом `high_risk` (до 0.1.0a20 — `needs_review`). Порог — константа `check.LOW_CONFIDENCE`; шаблон включает правило строкой `high_risk: [low_confidence]`. Без правила в шаблоне низкая уверенность ничего не меняет — она только хранится и видна в выдаче.
 
 ### 2.3. `skip_if_set` у правила поля
 
@@ -213,10 +213,13 @@ bundle.Selection(tags=(), project=None, kinds=(), entity_classes=(), refs=(), st
 
 Запись попадает в подборку, если подходит под **все** заданные условия (пустое условие не ограничивает): есть хоть один из тегов; `scope.project` или `about` ведёт на проект (для сущностей — есть атом подборки о ней либо она достижима по `part_of` от сущности подборки); вид или класс из перечня; явная ссылка `atm:` / `ent:`; статус из перечня (по умолчанию — все, кроме `rejected`); `recorded_at` текущей ревизии не раньше `since`.
 
+С a20: ещё `crystals` (любой из кристаллов), `projects` (любой из проектов, условие то же, что у списка записей), `authors` (как фильтр по автору) и `tags_mode` (`any` или `all`). Под отбор не подошло ничего — отказ `bundle_empty`; `bundle.count` считает записи отбора без файла.
+
 Замыкание — всегда:
 - сущности из `about`, `scope.project`, `sources[].edition`, `edition_of` отобранных записей;
 - связи, у которых оба конца в подборке (с `retired_at`, если есть);
 - записи объектов (`object`, `object_version`, `object_path`, итоги `source`) для всех источников подборки — без файлов;
+- ссылка на личную, отклонённую или пропавшую запись — отказ `bundle_blocked` с перечнем записей; с `leave_out=True` они остаются дома и названы в ответе (`left`);
 - пакеты, которым принадлежат коды записей: `kind`, `entity_class`, `rel`, `selector_type`, `property` → владелец из `concept.origin`; понятия `origin = 'agent'` (величины, добавленные агентами) выгружаются в `concepts.jsonl`.
 
 По выбору: `with_files` — файлы версий объектов из OCFL по digest; `with_history` — все ревизии записей, а не только текущая; `with_packs` — копии папок пакетов (находятся через `packs.discover()`; digest папки обязан совпасть с `pack.digest` в базе, иначе отказ).
@@ -336,7 +339,7 @@ bundle.import_(conn, store, folder, *, agent, trust="keep", dry_run=False) -> Im
 - шаблон с `parameters` и неизвестной величиной, неизвестным `origin`, не-UCUM `default.unit`, повтором `property` или `target: atom` — ошибка с файлом.
 
 Схема и проверка:
-- `basis: author` от `model:` — `violation`; `basis: default` без `derived_from` — `warning`; `confidence` у `person:` — `violation`; `confidence: 0.5` при `high_risk: [low_confidence]` — `needs_review` и пункт `high_risk`; без правила — `draft`;
+- `basis: author` от `model:` — `violation`; `basis: default` без `derived_from` — `warning`; `confidence` у `person:` — `violation`; `confidence: 0.5` при `high_risk: [low_confidence]` — `draft` и пункт `high_risk`; без правила — пункт `semantic`;
 - атом `person:` без источника и с `basis: author` проходит и получает `verified` без пунктов очереди; тот же атом без `basis` — отклонён `has_source`;
 - правка моделью атома человека — `pending`;
 - `gen_schema.py --check` чист; старые примеры `tests/v1_examples` проходят без изменений.

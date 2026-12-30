@@ -4,6 +4,7 @@ import { Button } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../../ui/IconButton";
+import { Leaving } from "../../../ui/Leaving";
 import { useCopy } from "../../../ui/useCopy";
 import { onDoor } from "./api";
 import { KeyDialog } from "./KeyDialog";
@@ -26,44 +27,49 @@ export function DoorCode() {
       ),
     [],
   );
-  if (!answer) return null;
   const done = (value: string | null) => {
-    answer(value);
+    answer?.(value);
+    setCode("");
     setAnswer(null);
   };
   return (
-    <KeyDialog
-      title={t("identity.code")}
-      onClose={() => done(null)}
-      actions={
-        <>
-          <Button size="sm" variant="ghost" onPress={() => done(null)}>
-            {t("identity.cancel")}
-          </Button>
-          <Button size="sm" isDisabled={!code.trim()} onPress={() => done(code)}>
-            {t("identity.next")}
-          </Button>
-        </>
-      }
-    >
-      <input
-        className="fld"
-        aria-label={t("identity.code")}
-        autoComplete="off"
-        spellCheck={false}
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && code.trim()) done(code);
-        }}
-      />
-      <span className="settings__id">
-        <code>{COMMAND}</code>
-        <IconButton icon="copy" label={t("identity.copy")} onPress={() => void copy.copy(COMMAND, "")} />
-      </span>
-      <span role="status" className="muted">
-        {copy.message}
-      </span>
-    </KeyDialog>
+    <Leaving>
+      {answer && (
+        <KeyDialog
+          title={t("identity.code_title")}
+          onClose={() => done(null)}
+          actions={
+            <>
+              <Button size="sm" variant="ghost" onPress={() => done(null)}>
+                {t("identity.cancel")}
+              </Button>
+              <Button size="sm" isDisabled={!code.trim()} onPress={() => done(code)}>
+                {t("identity.next")}
+              </Button>
+            </>
+          }
+        >
+          <span>{t("identity.terminal")}</span>
+          <span className="settings__id">
+            <code>{COMMAND}</code>
+            <IconButton icon="copy" label={t("identity.copy")} onPress={() => void copy.copy(COMMAND, "")} />
+          </span>
+          <input
+            className="fld"
+            aria-label={t("identity.code")}
+            autoComplete="off"
+            spellCheck={false}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && code.trim()) done(code);
+            }}
+          />
+          <span role="status" className="muted">
+            {copy.message}
+          </span>
+        </KeyDialog>
+      )}
+    </Leaving>
   );
 }

@@ -1,16 +1,23 @@
-// A suggested version waiting in the review queue: the same merge step as on the screen «Версии». «Принять» merges
-// it with the main version of now (choose only where both changed), «Взять целиком» names what leaves the current
-// text, «Оставить веткой» closes the item and keeps the text as a branch. Nobody's text is refused.
+// A proposal waiting in «Проверка»: the same joining as on the page of the versions. «Принять» joins it with the text of
+// now (one chooses only where both changed), «Не принимать» closes the item: the text stays with its author. What was
+// decided is taken back from the line that says it.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { Button as AriaButton } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { refreshVersions, versionsApi } from "../../api/queries/versions";
-import { MergeStep } from "./MergeStep";
+import { LocalError } from "../../api/errors";
+import { refreshVersions, type VersionUndo, versionsApi } from "../../api/queries/versions";
+import { JoinRows } from "./Joining";
+import type { Settle } from "./kept";
 import { versionError } from "./words";
+import "../record/i18n/load";
 import "./i18n/load";
 import "./versions.css";
+
+/** What was decided, and the way back. settle: that of the joining it was accepted with. */
+type Done = { text: string; undo?: VersionUndo; settle?: Settle };
 
 export function ProposalPane({
   recordRef,
@@ -26,60 +33,100 @@ export function ProposalPane({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [done, setDone] = useState("");
+  const [done, setDone] = useState<Done | null>(null);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<Done>) => {
+    setBusy(true);
+    setFailure("");
+    try {
+      setDone(await work());
+    } catch (e) {
+      setFailure(versionError(e, t));
+    } finally {
+      setBusy(false);
+      refreshVersions(qc, recordRef);
+    }
+  };
+  const failed = failure && (
+    <p className="crymerge__error" role="alert">
+      {failure}
+    </p>
+  );
   if (done)
     return (
       <div className="vproposal">
         <p className="recsync__status" role="status">
-          {done}
+          {done.text}
         </p>
-        <Link
-          className="navlink"
-          to="/atom/$ref"
-          params={{ ref: recordRef }}
-          search={{ view: "versions" } as never}
-        >
-          {t("versions.title")}
-        </Link>
+        <div className="vproposal__acts">
+          {done.undo && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() =>
+                run(async () => {
+                  const { undone } = done.undo ? await versionsApi.undo(done.undo) : { undone: 0 };
+                  // somebody has written since: nothing was taken back, and the line does not say it was
+                  if (!undone) throw new LocalError(t("versions.done.not_undone"));
+                  done.settle?.(false);
+                  return { text: t("session.undone") };
+                })
+              }
+            >
+              {t("write.undo")}
+            </Button>
+          )}
+          <Link
+            className="navlink"
+            to="/atom/$ref"
+            params={{ ref: recordRef }}
+            search={{ view: "versions" } as never}
+          >
+            {t("page.versions")}
+          </Link>
+        </div>
+        {failed}
       </div>
     );
   return (
     <div className="vproposal">
-      <p className="recsync__line">{t("versions.strip.suggested_other", { who })}</p>
-      <MergeStep
-        aim={{ kind: "proposal", recordRef, item: itemId, otherName: who }}
-        crystal={crystal}
-        onDone={(_, what) => setDone(t(`versions.done.${what}`))}
-      />
-      <div className="vmerge__acts">
-        <Button
-          size="sm"
-          variant="ghost"
+      <p className="recsync__line">{t("page.proposes", { name: who })}</p>
+      <JoinRows
+        aim={{
+          kind: "proposal",
+          page: recordRef,
+          recordRef,
+          item: itemId,
+          names: { mine: crystal, other: who },
+        }}
+        label={t("versions.act.accept")}
+        onDone={(made, settle) =>
+          setDone({
+            text: t("versions.done.accept", { crystal }),
+            undo: made?.changeset_id ? { accepted: made.changeset_id } : undefined,
+            settle,
+          })
+        }
+      >
+        <AriaButton
+          className="pillbtn join__cancel"
           isPending={busy}
-          onPress={async () => {
-            setBusy(true);
-            setFailure("");
-            try {
+          onPress={() =>
+            run(async () => {
               await versionsApi.answer(recordRef, itemId, "branch");
-              refreshVersions(qc, recordRef);
-              setDone(t("versions.done.branch"));
-            } catch (e) {
-              setFailure(versionError(e, t));
-            } finally {
-              setBusy(false);
-            }
-          }}
+              return {
+                text: t("versions.done.decline"),
+                undo: { declined: { ref: recordRef, item: itemId } },
+              };
+            })
+          }
         >
-          {t("versions.act.branch")}
-        </Button>
-      </div>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
+          {t("versions.act.decline")}
+        </AriaButton>
+      </JoinRows>
+      {failed}
     </div>
   );
 }

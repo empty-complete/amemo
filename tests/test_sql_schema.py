@@ -30,7 +30,11 @@ ENUM_COLUMNS = [
 NOT_ENUM = {
     # how two cloud rows became one record (0063, net-2): read by amemo/versions/family.py
     ("atom_family", "found"),
-    ("catalyst_policy", "mode"), ("catalyst_policy", "priority"),
+    ("catalyst_policy", "priority"),
+    # what an agent may do in a crystal of this computer, and the notice of the update (0096): amemo/rights.py
+    ("crystal_right", "mode"), ("crystal_right", "sort"), ("catalyst_policy_epoch", "right_notice"),
+    # marks at a record (0097): amemo/catalyst/marks.py
+    ("note_mark", "kind"), ("note_mark", "by"), ("note_mark", "answer"),
     ("catalyst_report", "mode"), ("catalyst_revision_unit", "outcome"),
     ("catalyst_research_offer", "status"), ("document_attachment", "receipt_action"),
     ("catalyst_job", "state"), ("catalyst_job", "switch"), ("catalyst_step", "status"),
@@ -84,14 +88,21 @@ NOT_ENUM = {
     ("maintenance_run", "model_source"),
     ("maintenance_run", "state"),
     ("maintenance_state", "last_result"),
+    # Когда Каталист работает сам и сколько процентов недели (0092).
+    ("maintenance_state", "run_when"), ("maintenance_state", "week_share"),
     ("run_credential", "role"),
     ("record_merge", "rule"),  # признак объединения дубликатов (amemo/merges.py: RULES)
-    # Доступ из облачных чатов (0044): вид клиента OAuth, объём и причина отзыва доступа, решение, вид токена.
+    # Доступ из облачных чатов (0044): вид клиента OAuth, объём и причина отзыва доступа, решение, вид токена; вход
+    # это или ключ доступа (0088).
     ("oauth_client", "kind"),
+    ("oauth_grant", "kind"),
     ("oauth_grant", "scope"),
     ("oauth_grant", "revoked_why"),
     ("oauth_request", "decision"),
     ("oauth_request", "approved_scope"),
+    # права входа и ключа в своих и облачных кристаллах (0099): те же deny, read, service, что у crystal_right
+    ("oauth_grant", "own_mode"), ("oauth_grant", "cloud_mode"),
+    ("oauth_request", "approved_own"), ("oauth_request", "approved_cloud"),
     ("oauth_token", "kind"),
     ("link_run", "role"),
     ("link_run", "model_source"),
@@ -116,6 +127,7 @@ NOT_ENUM = {
     ("enrich_review", "outcome"),
     # Учётные записи хранителя с ключом API: у каких провайдеров они бывают.
     ("keeper_account", "provider"),
+    ("own_model", "result"),  # что умеет модель для ответов в панели (0093)
     # Командный кристалл: роль участника и приглашения, действие журнала доступа, роль в подключённом кристалле.
     ("member", "role"),
     ("invitation", "role"),
@@ -129,6 +141,10 @@ NOT_ENUM = {
     ("catalyst_verdict", "state"),
     ("catalyst_memory", "origin"),
     ("catalyst_note_flag", "decision"),
+    # Расходы Каталиста (0091): итог запуска модели, вид окна лимита, ответ на сообщение.
+    ("model_run", "state"),
+    ("limit_reading", "kind"),
+    ("catalyst_notice", "answer"),
 }
 
 # поля записей схемы, которых нет в теле ревизии, → где они хранятся

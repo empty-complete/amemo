@@ -1,76 +1,159 @@
-import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
 import {
-  Dialog,
-  Heading,
-  Keyboard,
-  Menu,
-  MenuItem,
-  Modal,
-  ModalOverlay,
-  Popover,
-  Separator,
-  SubmenuTrigger,
-} from "react-aria-components";
+  lazy,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { Icon } from "../../ui/icons";
-import { langString, pickText } from "../../ui/lang";
+import type { components } from "../../api/schema";
+import { shortcuts } from "../../app/shortcuts";
+import { type Lang, type LangString, pickText } from "../../ui/lang";
+import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
+import { ownDescription, wholePieces, wholeText, withDecision } from "../../ui/textOf";
+import type { Arrival } from "../record/arrival";
+import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
+import { useRemoteOf, writeGate } from "../team/state";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
-import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
-import { draftMark, dropDraft, holdSignIn, saveDraft } from "./drafts";
-import { PropertyEditor } from "./fields";
+import { type TextStyle, textAttributes } from "../text/textStyle";
+import { cardBegan, goesAlone, overShared } from "./afterShared";
+import {
+  beginText,
+  cameOf,
+  missingFields,
+  noLink,
+  sourceFields,
+  takeAway,
+  withAsked,
+  withMade,
+} from "./asked";
+import type { BodyEditorApi, Hit, Suggest, VoiceField } from "./BodyEditor";
+import {
+  draftMark,
+  dropDraft,
+  hasText,
+  holdKey,
+  holdSignIn,
+  loadDraft,
+  NEW,
+  newDraftId,
+  onTexts,
+  saveBeside,
+  saveDraft,
+  untouched,
+  withStart,
+} from "./drafts";
+import { type Asking, FieldRow } from "./fields";
+import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
-import { fetchMentions, useMentionKind } from "./mentionKind";
+import { endText, type From, landText, tellHeld } from "./land";
+import { fetchMentions } from "./mentionKind";
+import { openText } from "./openText";
+import { pack, storedTags, tagsOf } from "./pack";
+import { withPasted } from "./pasted";
 import {
   type Draft,
+  type DraftSource,
+  decisionLeft,
   type FieldIssues,
-  issuesToFields,
-  type Proposal,
+  fieldsForKind,
+  fieldsOf,
   type Template,
-  toProposal,
+  typedBeside,
   wikiKey,
+  withKind,
+  withoutCopy,
+  withWords,
 } from "./proposal";
+import { type Parts, RecordForm } from "./RecordForm";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
-import { overlay, useSharedFields, withField } from "./sharedFields";
-import { landsTogether } from "./submitQueue";
-import { poolSpelling, typedFirst } from "./tagPool";
+import {
+  asideOf,
+  differs,
+  type Lost,
+  lostWords,
+  onlyPressed,
+  type Session,
+  type SessionOf,
+  savedWords,
+  setAside,
+  touch,
+} from "./session";
+import { overlay, storedKeys, useSharedFields, withField } from "./sharedFields";
+import { sourceOf, withSource } from "./source";
+import { landsTogether, remark } from "./submitQueue";
+import { typedFirst } from "./tagPool";
+import { settleLinks } from "./ties";
+import { longTitle } from "./title";
 import { bodyTags } from "./tokens";
-import { useSubmit, WRITTEN } from "./useSubmit";
+import { WRITTEN } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
-import { useKindVocab } from "../crystals/kindVocab";
-import type { SharedText } from "../live/collab";
-import type { OwnTextNow } from "../live/fields";
+import type { Ended, SharedText } from "../live/collab";
+import { same, slotText } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
-import { type OwnAction, QuestionBar, type Together, TogetherBar } from "../live/Together";
+import { Left } from "../live/Left";
+import type { Together } from "../live/Together";
+import { NamedText } from "../record/RecordText";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
-/** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
-const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
+/** Why «Готово» did not write a shared text. moved: another set the same value; full: this device has no place. */
+export type NotWritten = "moved" | "old_server" | "failed" | "full";
 
-/** References in an «About» value: plain refs or {ref} objects. */
-const refsOf = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value
-        .map((v) => (typeof v === "string" ? v : (v as { ref?: unknown } | null)?.ref))
-        .filter((r): r is string => typeof r === "string")
-    : [];
+/** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
+function AsideText({ name, text, textStyle }: { name: string; text: string; textStyle?: TextStyle }) {
+  return (
+    <section className="prose" {...textAttributes(textStyle)} aria-label={name}>
+      <NamedText name={name} text={text} />
+    </section>
+  );
+}
 
-/** What a save goes out with after another may have written: the joined text and the revision it goes over. */
-export type CaughtUp = Partial<Pick<Proposal, "payload" | "base_revision">>;
+/** How the text of a record ends: a press, leaving its editor in any way, or another deed that has taken it. */
+export type Ending = "press" | "leave" | "taken";
+/** What the page of a record, stored or new, gives its editor: the text typed there ends by itself (land.ts). */
+export interface EditorSession {
+  of: SessionOf;
+  /** The revision the text began from. */
+  start?: From;
+  /** Where the caret begins. */
+  first?: Arrival;
+  /** Others see the crystal, or it is not known yet: a press sends the text, leaving keeps it on this computer. */
+  seen: boolean;
+  /** The name of a crystal others see, for the toast of a press. */
+  name?: string;
+  /** The editor puts its end here. */
+  end: RefObject<((how: Ending) => boolean) | null>;
+  /** The comparison, or the forms that load, stand in the place of the editor: its text is not left. */
+  stays: RefObject<boolean>;
+  /** Only the tab of the page is behind another one now: the text rests, and the editor opens again with it. */
+  rests: RefObject<boolean>;
+}
 
 export interface RecordEditorProps {
   initial: Draft;
-  onBodySelection?: (text: string, from: number, to: number) => void;
+  /** A correction from Documents is already an edit, even before the first keystroke. */
+  sourcesChanged?: boolean;
+  session: EditorSession;
+  onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
+  voice?: { onEditor: (field: VoiceField | "none" | null) => void; preview: ReactNode; wait: () => boolean };
+  /** What keeps its place under the title: the grey line of the record. */
+  under?: ReactNode;
   crystal?: string | null;
   /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
   onKind?: (code: string, draft: Draft) => boolean;
@@ -80,50 +163,46 @@ export interface RecordEditorProps {
   recordId?: string | null;
   base?: Record<string, unknown>;
   draftKey: string;
-  /** Пакет ушёл в очередь (окно отмены); ref появится в onDone. A shared text does not go there: its save leaves the
-   * editor open. */
+  /** The text has ended: the page shows what became of it. */
   onQueued: () => void;
+  /** The editor is left with nothing to show of it: a shared text, or a new record without a word. */
   onCancel: () => void;
   onConfigure?: () => void;
   issues?: FieldIssues | null;
-  /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. */
-  onRejected?: (d: Draft, issues: FieldIssues) => void;
-  /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
-  extraLinks?: { src: string; dst: string; rel: string }[];
-  /** Write into this crystal, not the chosen one: a decision goes where its question is. */
+  /** What the page of a stored record has besides its fields, written in the same session. */
+  parts?: (draft: Draft, change: (next: Draft) => void) => Parts;
+  /** A typed source with what the page knows of its file; onSource opens it beside the text. */
+  sourceView?: (source: DraftSource) => components["schemas"]["SourceView"];
+  onSource?: (source: components["schemas"]["SourceView"]) => void;
+  /** Write into this crystal, not the chosen one: a record goes where the one it is begun at is (NewRecord). */
   writeTo?: string | null;
-  /** Папка новой записи («» — корень); без неё — из настроек. */
-  folder?: string;
-  /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
+  /** «Писать вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
-  /** «Своя версия» from a shared text that is over here: makes an own record of the text on the screen. text gives it
-   * as it stands when it is sent: the person may type on while the question about a chat waits. */
-  own?: Omit<OwnAction, "make"> & { make: (text: OwnTextNow) => void };
-  /** Another may have written the stored record since the text here began: the text joined with theirs and the revision
-   * it is joined with, {} to send it as it is, null when the person has to choose (nothing is sent then). */
-  catchUp?: (payload: Record<string, unknown>, draft: Draft) => Promise<CaughtUp | null>;
-  /** The editor puts here whether «Записать» still waits for an answer: the pencil does not close it then. */
+  /** The shared text is over for this person: the whole of it lies in the ordinary draft now. caret: it stood in the
+   * text, at that letter of the title, or in neither. */
+  onAlone?: (why: Ended, caret: "text" | number | null) => void;
+  /** «Готово» of a shared text did not write it; null: that is over. */
+  onNotWritten?: (why: NotWritten | null) => void;
+  /** The person may not write there any more: the text is typed on and kept, and nothing sends it. */
+  lost?: Lost | null;
+  /** The text goes into a record of the person's own: nothing is typed meanwhile. */
+  taking?: boolean;
+  /** The editor puts here whether a save still waits for its answer: the pencil does not close it then. */
   waits?: RefObject<(() => boolean) | null>;
 }
 
-/** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
+/** A card whose bib has a title: a server of 0.1.0a19 names it by its rule, so one typed in its room would not stay. */
 const cardTitled = (base: Record<string, unknown> | undefined) => {
   const bib = base?.bib as { title?: unknown } | undefined;
   return base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title;
-};
-
-/** The own properties the source view can show: one text each, under a name that is no key of the source itself. */
-const inSource = (extra: Draft["extra"]) => {
-  const alone = (name: string) => extra.filter((x) => x.property === name).length === 1;
-  return extra.filter((x) => x.value.trim() && !KNOWN.has(x.property) && alone(x.property));
 };
 
 type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) => void };
 
 /** Команды меню по правой кнопке — как в Obsidian: ссылка, «Формат», «Абзац», «Вставить», буфер обмена. */
 const FORMAT: Cmd[] = [
-  { key: "b", label: "edit.t_bold", keys: "B", run: (e) => e.wrap("**") },
-  { key: "i", label: "edit.t_italic", keys: "I", run: (e) => e.wrap("*") },
+  { key: "b", label: "edit.t_bold", keys: shortcuts.bold.keys, run: (e) => e.wrap("**") },
+  { key: "i", label: "edit.t_italic", keys: shortcuts.italic.keys, run: (e) => e.wrap("*") },
   { key: "s", label: "edit.t_strike", run: (e) => e.wrap("~~") },
   { key: "hl", label: "edit.t_highlight", run: (e) => e.wrap("==") },
   { key: "code", label: "edit.t_code", run: (e) => e.wrap("`") },
@@ -139,7 +218,7 @@ const PARAGRAPH: Cmd[] = [
   { key: "quote", label: "edit.t_quote", run: (e) => e.line("> ") },
 ];
 const INSERT: Cmd[] = [
-  { key: "wiki", label: "edit.t_link", keys: "K", run: (e) => e.wrap("[[", "]]") },
+  { key: "wiki", label: "edit.t_link", keys: shortcuts.link.keys, run: (e) => e.wrap("[[", "]]") },
   { key: "mathblock", label: "edit.t_mathblock", run: (e) => e.insert("\n$$\n\n$$\n") },
   { key: "table", label: "edit.t_table", run: (e) => e.insert("\n| | |\n|---|---|\n| | |\n") },
   { key: "hr", label: "edit.t_hr", run: (e) => e.insert("\n---\n") },
@@ -160,10 +239,11 @@ function FormatMenu({
 }) {
   const { t } = useTranslation();
   const anchor = useRef<HTMLSpanElement>(null);
+  const { point, selected } = useHeld({ point: at, selected: hasSelection }, !!at);
   const item = (c: Cmd) => (
     <MenuItem key={c.key} id={c.key} textValue={t(c.label)} className="palette__opt ctxmenu__opt">
       <span className="palette__label">{t(c.label).replace(/, .*$/, "")}</span>
-      {c.keys && <Keyboard className="palette__meta">{`${MOD}${c.keys}`}</Keyboard>}
+      {c.keys && <Keyboard className="palette__meta">{c.keys}</Keyboard>}
     </MenuItem>
   );
   const sub = (id: string, label: string, list: Cmd[]) => (
@@ -183,7 +263,12 @@ function FormatMenu({
   );
   return (
     <>
-      <span ref={anchor} aria-hidden="true" className="ctx__anchor" style={{ left: at?.x, top: at?.y }} />
+      <span
+        ref={anchor}
+        aria-hidden="true"
+        className="ctx__anchor"
+        style={{ left: point?.x, top: point?.y }}
+      />
       <Popover
         triggerRef={anchor}
         isOpen={!!at}
@@ -196,12 +281,12 @@ function FormatMenu({
           aria-label={t("edit.toolbar")}
           autoFocus="first"
           className="palette__list"
-          disabledKeys={hasSelection ? [] : ["cut", "copy"]}
+          disabledKeys={selected ? [] : ["cut", "copy"]}
           onAction={(k) => onPick(String(k))}
         >
           <MenuItem id="wiki" textValue={t("edit.m_link")} className="palette__opt ctxmenu__opt">
             <span className="palette__label">{t("edit.m_link")}</span>
-            <Keyboard className="palette__meta">{`${MOD}K`}</Keyboard>
+            <Keyboard className="palette__meta">{shortcuts.link.keys}</Keyboard>
           </MenuItem>
           <Separator className="ctxmenu__sep" />
           {sub("format", t("edit.m_format"), FORMAT)}
@@ -242,17 +327,9 @@ async function runMenu(key: string, e: BodyEditorApi) {
   }
   if (key === "paste") {
     const text = await navigator.clipboard?.readText().catch(() => "");
-    if (text) e.insert(text);
+    if (text) e.insert(text, true);
     else e.focus();
   }
-}
-
-/** The body of a stored record in all its language slots; a new record has none. */
-function storedBodies(base: Record<string, unknown> | undefined): string[] {
-  const b = base?.body;
-  if (typeof b === "string") return [b];
-  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
-  return [];
 }
 
 /** Правка записи (разд. 5.4) — тот же экран, что чтение: заголовок, вид, свойства, тело, источники. */
@@ -262,29 +339,22 @@ export function RecordEditor(p: RecordEditorProps) {
   const qc = useQueryClient();
   // the crystal is known a moment after the page opens: the fields stay, with what is typed and open in them
   const templates = useQuery({ ...q.templates("atom", p.crystal), placeholderData: keepPreviousData });
-  // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
-  const [markKind] = useMentionKind();
-  const kindNames = useKindVocab(p.crystal);
-  // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
+  // the crystal the record is written to (useSubmit): «Уже есть» looks there; none chosen — everywhere
   const { writeId } = useCrystal();
-  const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
-  const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
-  const [d, setD] = useState<Draft>(p.initial);
+  const [d, setD] = useState<Draft>(() => {
+    // An older draft has no decision of its own. Take the words and their language from the stored record.
+    const { initial, base } = p;
+    return base && ownDescription(base) && ownDescription(initial) && initial.decided === undefined
+      ? withField(initial, "description", base, undefined)
+      : initial;
+  });
   // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
   // of the previous render in the same keystroke, after the field has put its value into the draft
   const latest = useRef(d);
   latest.current = d;
-  // #tags of the stored body (every language slot): only tags new to it join the field at save, so a record saved
-  // untouched stays as it was and a tag removed from the field does not come back from old text. The baseline is the
-  // stored record, not p.initial: a draft restored from localStorage already holds the #tags typed before
-  const [openedTags] = useState(
-    () =>
-      new Set(
-        storedBodies(p.recordId ? p.base : undefined)
-          .flatMap(bodyTags)
-          .map((x) => x.toLowerCase()),
-      ),
-  );
+  // the baseline is the stored record, not p.initial: a draft restored from localStorage already holds the #tags typed
+  // before
+  const [openedTags] = useState(() => storedTags(p.recordId ? p.base : undefined));
   const countTags = useCallback(
     (body: string, field: unknown) => {
       const there = new Set(Array.isArray(field) ? field.map((x) => String(x).toLowerCase()) : []);
@@ -293,52 +363,119 @@ export function RecordEditor(p: RecordEditorProps) {
     [openedTags],
   );
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
-  const [source, setSource] = useState(false);
-  const [sourceText, setSourceText] = useState("");
-  const [sourceErr, setSourceErr] = useState<string | null>(null);
+  // «Исходник» left with typed text opens again as it was
+  const left = p.initial.session?.source;
+  const [source, setSource] = useState(left !== undefined);
+  const [sourceText, setSourceText] = useState(left ?? "");
+  const badSource = (e: unknown) => t("edit.source_bad", { error: (e as Error).message.split("\n")[0] });
+  const [sourceErr, setSourceErr] = useState<string | null>(() => {
+    try {
+      if (left !== undefined) withSource(p.initial, left);
+      return null;
+    } catch (e) {
+      return badSource(e);
+    }
+  });
+  /** The source as of the last letter, and as it was made from the text: the same means nothing was typed there. */
+  const inSource = useRef<{ text: string; made: string | null }>({ text: left ?? "", made: null });
   const issues = p.issues ?? null;
-  const [asking, setAsking] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [wide, setWide] = useState<boolean | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [cutFailed, setCutFailed] = useState(false);
-  const dirty = useRef(false);
+  const dirty = useRef(!!p.sourcesChanged);
   const editor = useRef<BodyEditorApi>(null);
-  const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
-  // a decision for a question is written into the question's crystal: its kinds, not the switcher's
+  // one begun at another record is written into the crystal of that one: its kinds, not the chosen crystal's
   const chosenKinds = useAllowedKinds();
   const writeKinds = useKindsOf(p.writeTo);
   const allowed = p.writeTo ? writeKinds : chosenKinds;
-  const tpl = templates.data?.find((x) => x.code === d.kind);
+  // a record begun from a field of this one goes into the crystal of this one
+  const homeKinds = useKindsOf(p.crystal);
+  const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
+  const tpl = formOf(d.kind);
+  // A missing field can also mean the editor is still loading. Only this form knows the difference.
+  const joined = !!d.joined || (ownDescription(p.base) && !ownDescription(d));
+  const noBody = tpl?.body === "none" && !joined;
+  const onEditor = p.voice?.onEditor;
+  useEffect(() => {
+    if (source || !noBody || !onEditor) return;
+    onEditor("none");
+    return () => onEditor(null);
+  }, [source, noBody, onEditor]);
 
   // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
   const together = p.together;
   const sharedText = (together?.showing && together.shared) || null;
+  // A room of 0.1.0a19 may keep a part of the text beside it.
+  const held: Record<string, unknown> = sharedText?.fields ?? p.base ?? {};
+  const decided = !!p.recordId && ownDescription(d);
   // the ordinary text of before, while a shared one is on the screen. A shared text that leaves an editor that stays
   // open gives it back: left here, the shared one would go into the room a second time (read-15 live-editor-1)
   const [before, setBefore] = useState<string | null>(null);
   // the ordinary draft: beside a shared text it holds what was typed here, not the values the others set there
   const plain = useRef(d);
+  if (sharedText && d.copied) {
+    plain.current = withoutCopy(plain.current);
+    setD(withoutCopy(d));
+  }
   if (sharedText && before !== (together?.body ?? "")) setBefore(together?.body ?? "");
   if (!sharedText && before !== null) {
     setBefore(null);
     plain.current = { ...plain.current, body: before };
     setD(plain.current);
   }
+  const root = useRef<HTMLDivElement>(null);
+  const { lost } = p;
+  // the session of the text, and whether this editor has added a letter to it
+  const typing = useRef<Session | undefined>(p.initial.session);
+  const letters = useRef(!!p.sourcesChanged);
+  const keep = (text: Draft, now: Partial<Session> = {}) => {
+    const { session, draftKey: key } = p;
+    const was = typing.current;
+    const there = loadDraft(key);
+    // another window typed over this record too: its text goes aside, not away
+    const others = !!there && there.session?.id !== was?.id;
+    if (others) setAside(key, draftMark(key), "other");
+    // of a record that is gone from its server the text itself has to say so
+    const gone = lost === "record_closed" || sharedText?.ended === "record_closed";
+    typing.current = { ...touch(was, session.of), ...(gone ? { gone } : {}), ...now };
+    if (there && !others && there.session?.hand !== was?.hand && there.session?.hand !== HAND) {
+      // the text went on in another window at this very letter: what stands here is not to be lost
+      const here = { ...text, session: typing.current };
+      if (key.startsWith(NEW)) return void saveBeside(key, here);
+      return saveDraft(asideOf(key, newDraftId()), { ...here, kept: { as: "other", at: Date.now() } });
+    }
+    saveDraft(key, { ...text, session: typing.current });
+    // the other window had put this one aside; its own text may have gone into the record since
+    const laid = asideOf(key, typing.current.id);
+    if (loadDraft(laid)?.kept?.as === "other") dropDraft(laid);
+  };
   // the ordinary draft in the browser. While the shared text is on the screen it keeps the body of before: the shared
   // text has a copy of its own, and must not go into the room a second time from here (read-13 live-0, live-2)
   const persist = useRef<(was: Draft, next: Draft) => void>(() => {});
   persist.current = (was, next) => {
     plain.current = sharedText ? overlay(plain.current, was, next) : next;
-    saveDraft(p.draftKey, sharedText ? { ...plain.current, body: together?.body ?? "" } : next);
+    if (sharedText) return keep({ ...plain.current, body: together?.body ?? "" }, { state: "shared" });
+    letters.current = true;
+    const { text, made } = inSource.current;
+    keep(next, source && text !== made ? { source: text } : {});
   };
+  // A correction brought from Documents already changed the text, even before the first keystroke.
+  const arrived = useRef(!!p.sourcesChanged);
+  useEffect(() => {
+    if (!arrived.current) return;
+    arrived.current = false;
+    persist.current(plain.current, plain.current);
+  }, []);
   /** After a save or a choice: the draft stays only while something typed here is not written, a value that waits in
-   * «Не вошло» too. */
+   * «Не вошло» and a field that waits for its record too. */
   const settleDraft = (text: SharedText, unwritten: boolean, mark?: string | null) => {
-    if (!unwritten && !Object.keys(text.aside).length) dropDraft(p.draftKey, mark);
+    const waits = unwritten || !!latest.current.asked?.length;
+    if (!waits && !Object.keys(text.aside).length) dropDraft(p.draftKey, mark);
     // left meanwhile: the draft may be the one of an editor opened after it
-    else if (onScreen.current) saveDraft(p.draftKey, { ...plain.current, body: together?.body ?? "" });
+    else if (onScreen.current) keep({ ...plain.current, body: together?.body ?? "" }, { state: "shared" });
   };
   const fields = useSharedFields(sharedText, tpl, latest, (next, chosen) => {
     latest.current = next;
@@ -346,29 +483,45 @@ export function RecordEditor(p: RecordEditorProps) {
     if (!sharedText || !chosen.length) return;
     // what was chosen is so in the ordinary draft too
     for (const key of chosen) plain.current = withField(plain.current, key, sharedText.fields, tpl);
-    settleDraft(sharedText, dirty.current || sharedText.wrote);
+    settleDraft(sharedText, dirty.current || sharedText.wrote || goesAlone(latest.current));
   });
+  // the words of the room that are not in the live text: of a room of 0.1.0a19, or typed into «Решили» by another after
+  // the kind was changed here
+  const theirs = sharedText && !ownDescription(d) ? fields.left(d) : undefined;
+  const words = theirs ? wholePieces({ body: d.body, description: theirs }, sharedText?.slot) : [];
+  const aside = words.find((x) => x.field === "description")?.text;
   /** A field waits while another person is in it, and without a connection. */
   const fieldWaits = (key: string) => fields.shut || !!fields.holder(key);
   // the editor stays open over many saves of a shared text: a #tag of the text that once stood in the field is
-  // counted too, or one that somebody takes out would come back with the next «Записать»
+  // counted too, or one that somebody takes out would come back with the next «Готово»
   const stamp = sharedText?.stamp ?? 0;
   useEffect(() => {
     if (sharedText && stamp) countTags(latest.current.body, sharedText.fields.tags);
   }, [sharedText, stamp, countTags]);
   // another wrote the text with everything changed here: the ordinary draft says nothing new, and would only ask to
-  // be compared at the next opening
+  // be joined at the next opening
   const sentLinks = useRef<Draft["links"]>(undefined);
   /** Links picked in the form go with this person's own save alone: a shared text does not hold them. */
   const linksWait = () => {
-    const { links } = latest.current;
+    const { links, ties, untied } = latest.current;
+    if (typedBeside({ ties, untied })) return true;
     return links !== sentLinks.current && Object.values(links ?? {}).some((refs) => refs.length > 0);
+  };
+  // the same of the records picked for a [[Name]] of the text: another's save links it by the name alone
+  const sentPicks = useRef<Draft["wiki"]>(undefined);
+  const picksWait = () => {
+    const { wiki, body } = latest.current;
+    if (!wiki || wiki === sentPicks.current) return false;
+    const text = body.toLowerCase();
+    return Object.keys(wiki).some((label) => text.includes(`[[${label}`));
   };
   const writtenAt = sharedText?.saved?.at ?? 0;
   const settled = useRef(() => {});
   settled.current = () => {
-    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait()) return;
-    settleDraft(sharedText, false);
+    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait() || picksWait())
+      return;
+    settleDraft(sharedText, goesAlone(latest.current));
+    dirty.current = sharedText.mine; // what is in no record
   };
   useEffect(() => {
     if (writtenAt) settled.current();
@@ -386,6 +539,73 @@ export function RecordEditor(p: RecordEditorProps) {
     },
     [fieldChanged],
   );
+
+  // a record that is not there is begun from the field that needs it, and comes into that field once it is written
+  const router = useRouter();
+  const writer = useQuery(q.session()).data;
+  const { remote } = useRemoteOf(p.crystal);
+  // it goes into the crystal of this one, so that has to be known
+  const mayBegin =
+    !lost &&
+    !!writer?.can_write &&
+    writer.agent.startsWith("person:") &&
+    writeGate(remote).create === null &&
+    (!p.recordId || !!p.crystal);
+  const setAsked = (asked: NonNullable<Draft["asked"]>) => change(withAsked(latest.current, asked));
+  const asking = (at: string): Asking => {
+    const others = (key: string) => (latest.current.asked ?? []).filter((a) => a.key !== key);
+    return {
+      waits: (d.asked ?? []).filter((a) => a.at === at),
+      kinds: homeKinds,
+      begin: mayBegin
+        ? (label, kinds) => {
+            const key = beginText(label, kinds, p.crystal);
+            setAsked([...others(key), { key, label, at }]);
+            openText(router, key);
+          }
+        : undefined,
+      open: ({ key }) => {
+        if (!openText(router, key)) setAsked(others(key));
+      },
+      drop: ({ key }) => setAsked(others(key)),
+    };
+  };
+  /** The written ones come into their fields, as if they were picked there. Not while the field waits for another
+   * person, never into a text that went out: it may be a record already, and not into one that is to be joined before
+   * a letter is typed in it: leaving would send it. */
+  const taking = useRef(false);
+  const take = useRef(() => {});
+  take.current = () => {
+    const s = typing.current;
+    const shut = s?.sent || s?.state === "apart" || (s?.state === "shared" && !sharedText);
+    if (taking.current || ended.current || !latest.current.asked || shut || source) return;
+    const may = (at: string) => {
+      const f = fieldsOf(tpl).find((x) => at === `values.${x.key}`);
+      return !f || !storedKeys(f).some(fieldWaits);
+    };
+    const made = withMade(latest.current, p.session.of.by, may);
+    if (!made) return;
+    taking.current = true; // the change is told to this very listener
+    setLabels((prev) => ({ ...prev, ...made.labels }));
+    change(made.draft);
+    taking.current = false;
+    for (const key of made.taken) takeAway(key);
+  };
+  useEffect(() => onTexts(() => take.current()), []);
+  useEffect(() => take.current()); // one may lie there already, or its field be free only now
+  useEffect(() => {
+    // the text of one was thrown away meanwhile: nothing comes of it
+    const { asked = [] } = latest.current;
+    const waits = asked.filter((a) => cameOf(a.key, p.session.of.by)?.is !== "gone");
+    if (waits.length === asked.length) return;
+    latest.current = withAsked(latest.current, waits);
+    setD(latest.current);
+  }, [p.session.of.by]);
+  /** The text is left without them. */
+  const forgo = () => {
+    for (const a of latest.current.asked ?? []) remark(noLink(a));
+    latest.current = withAsked(latest.current, []);
+  };
 
   // подсказки @, # и [[: выбор запоминает, на какую запись ссылается [[подпись]] (связь при записи), а @объект
   // ещё и кладёт в «О чём», если у вида есть такое поле
@@ -428,85 +648,74 @@ export function RecordEditor(p: RecordEditorProps) {
     };
   }, [qc]);
 
-  /** [[подписи]] текста без известной ссылки — по точному названию записи или объекта в базе (как в Obsidian). */
-  const resolveWiki = async (
-    body: string,
-    known: Record<string, string>,
-    picked?: Record<string, string>,
-  ) => {
-    const out = { ...known };
-    const have = new Set([...Object.values(out).map((l) => l.toLowerCase()), ...Object.keys(picked ?? {})]);
-    const want = [
-      ...new Set([...body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].map((m) => (m[1] ?? "").trim())),
-    ].filter((l) => l && !have.has(l.toLowerCase()));
-    for (const label of want) {
-      const items = (await qc.fetchQuery(q.pick("atom", label)).catch(() => ({ items: [] }))).items ?? [];
-      const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase());
-      if (hit && hit.ref !== p.recordId) out[hit.ref] = hit.label ?? label;
-    }
-    return out;
-  };
-
-  const toSource = () => {
-    setSourceText(
-      recordToDocument(
-        {
-          kind: d.kind,
-          label: langString(d.label, lang),
-          summary_plain: langString(d.summary, lang),
-          body: langString(d.body, lang),
-          tags: (d.values.tags as string[]) ?? [],
-          basis: d.basis,
-          qualifiers: inSource(d.extra).map((x) => ({
-            property: x.property,
-            label: langString(x.label, lang),
-            value_text: x.value,
-          })),
-        },
-        ((d.values.about as string[]) ?? []).map((r) => ({ ref: r, label: labels[r] ?? r })),
-        d.sources as never,
-        lang,
-      ),
-    );
+  const makeSource = () => {
+    const text = sourceOf(latest.current, lang);
+    inSource.current = { text, made: text };
+    setSourceText(text);
     setSourceErr(null);
+  };
+  const toSource = () => {
+    makeSource();
+    if (root.current) sourceOpened(root.current);
     setSource(true);
   };
+  const inSourceTyped = () => source && inSource.current.text !== inSource.current.made;
+  /** The draft of a new record with the starting text of its kind; what is typed in «Исходник» is a text too. */
+  const started = (next: Draft, form: Template) =>
+    inSourceTyped() ? next : withStart({ ...next, session: undefined }, form, lang);
+  // a text nobody has touched goes on with its kind: another crystal has its own, the kind is edited over this page, the
+  // language changes. It is not typed by the person: there is no draft of it and no session
+  const begins = p.recordId || !tpl ? null : tpl.body === "none" ? "" : pickText(tpl.start, lang);
+  const renew = useRef(() => {});
+  renew.current = () => {
+    const was = latest.current;
+    if (!tpl || ended.current || !untouched(was)) return;
+    const next = started(was, tpl);
+    if (next.body === was.body && next.start === was.start) return;
+    latest.current = next;
+    setD(next);
+    if (source) makeSource();
+  };
+  useEffect(() => {
+    if (begins !== null) renew.current();
+  }, [begins]);
+  /** A long piece came from elsewhere: it is the text of the record, but not the person's own word to Catalyst. */
+  const notePasted = (piece: string, into: string, cut: string) => {
+    const pasted = withPasted(latest.current.pasted, into, piece, cut);
+    if (pasted === latest.current.pasted) return;
+    latest.current = { ...latest.current, pasted };
+    setD(latest.current);
+  };
+  const typeSource = (text: string) => {
+    if (text === inSource.current.text) return; // laid there by makeSource
+    inSource.current.text = text;
+    setSourceText(text);
+    dirty.current = true;
+    letters.current = true;
+    keep(latest.current, { source: text });
+  };
+  const readSource = (draft: Draft, text: string) =>
+    sourceFields(draft, withSource(draft, text, p.base), templates.data, remark);
   const fromSource = (): Draft | null => {
+    const { text, made } = inSource.current;
+    // only looked at: the text stays as it was, to the letter
+    if (text === made) {
+      setSource(false);
+      return latest.current;
+    }
     try {
-      const r = documentToRecord(sourceText);
-      // a property the source does not show stays as it is: its absence there says nothing
-      const shown = inSource(d.extra);
-      const gone = shown.filter((x) => !(x.property in r.qualifiers));
-      const extra = d.extra
-        .filter((x) => !gone.includes(x))
-        .map((x) => (shown.includes(x) ? { ...x, value: r.qualifiers[x.property] ?? "" } : x));
-      for (const [property, value] of Object.entries(r.qualifiers))
-        if (!shown.some((x) => x.property === property)) extra.push({ property, label: property, value });
-      const next: Draft = {
-        ...d,
-        kind: r.kind,
-        label: r.label,
-        summary: r.summary_plain,
-        body: r.body,
-        extra,
-        removed: [...(d.removed ?? []), ...gone.map((x) => x.property)],
-        values: { ...d.values, tags: r.tags },
-        sources:
-          r.quote && d.sources[0] ? [{ ...d.sources[0], quote: r.quote }, ...d.sources.slice(1)] : d.sources,
-      };
+      const next = readSource(d, text);
+      inSource.current = { text, made: text };
       change(next);
       setSource(false);
       return next;
     } catch (e) {
-      setSourceErr(t("edit.source_bad", { error: (e as Error).message.split("\n")[0] }));
+      setSourceErr(badSource(e));
       return null;
     }
   };
 
   const saving = useRef(false);
-  // «Выйти без записи» while «Записать» still waits for an answer: nothing is sent (read-20 live-3). An editor left in
-  // another way sends its text, but the screen is no longer its own (read-21 live-4)
-  const dropped = useRef(false);
   const onScreen = useRef(true);
   const waits = p.waits;
   useEffect(() => {
@@ -519,9 +728,7 @@ export function RecordEditor(p: RecordEditorProps) {
   }, [waits]);
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
-  // the text is compared with a revision another wrote: what is typed now would not be in the result
-  const [joining, setJoining] = useState(false);
-  const [sharedNote, setSharedNote] = useState<string | null>(null);
+  const [notWritten, setNotWritten] = useState<NotWritten | null>(null);
   // the editor binds a document once: its key changes with the document, not with each letter
   const shared = useMemo(
     () =>
@@ -550,7 +757,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const settle = together?.settle;
   useEffect(() => {
     if (!typed) return;
-    typed.current = () => editor.current?.state() ?? null;
+    typed.current = (at) => {
+      if (at !== undefined) editor.current?.focus(at);
+      return editor.current?.state() ?? null;
+    };
     return () => {
       typed.current = null;
     };
@@ -559,180 +769,363 @@ export function RecordEditor(p: RecordEditorProps) {
   const ready = useCallback(() => {
     if (settle) setTimeout(settle, 0);
   }, [settle]);
-  /** The tags of the field and the #tags newly written in the text; one the field has, case aside, is there once. */
-  const tagsOf = (now: Draft): string[] => {
-    const field = (now.values.tags as string[] | undefined) ?? [];
-    const inField = new Set(field.map((x) => x.toLowerCase()));
-    const added = bodyTags(now.body).filter(
-      (x) => !openedTags.has(x.toLowerCase()) && !inField.has(x.toLowerCase()),
-    );
-    return [...field, ...added];
-  };
-  const own = p.own;
-  const ownText: OwnTextNow = async () => {
+  /** The shared text and every field stand in the record as they are here: there is nothing to write. */
+  const idle = () => {
+    if (!sharedText?.nothing || source || fields.rest() || linksWait() || picksWait()) return false;
     const now = latest.current;
-    const typedTags = tagsOf(now);
-    const tags = await poolSpelling(qc, typedTags).catch(() => typedTags);
-    return together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
+    return tagsOf(now, openedTags).length === ((now.values.tags as string[] | undefined) ?? []).length;
   };
-  const save = async () => {
-    // Ctrl+Enter in a shared text: the person goes on typing where they were
-    const inText = !!document.activeElement?.closest(".bodyedit");
-    // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
-    let draft: Draft | null = source ? fromSource() : latest.current;
-    if (!draft || saving.current) return;
+  // written by another meanwhile, it is no news that this press did not write it
+  const stuck = notWritten && !idle() ? notWritten : null;
+  const { onNotWritten } = p;
+  useEffect(() => {
+    onNotWritten?.(stuck);
+  }, [stuck, onNotWritten]);
+  /** The shared text is written: true, once it is. */
+  const save = async (text: SharedText, room: Together): Promise<boolean> => {
+    if (idle()) return false;
+    const first = source ? fromSource() : latest.current;
+    if (!first || saving.current) return false;
     saving.current = true;
     setBusy(true);
-    // #tags newly written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
-    // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
-    // the labels as known now, not only when the editor opened: a late answer of the links counts
-    let given: Record<string, string> = p.labels ?? {};
-    if (p.waitLabels) given = { ...given, ...(await p.waitLabels().catch(() => ({}))) };
-    const start = { ...labels, ...given };
-    let known: Record<string, string> = start;
-    let tags: string[] | undefined;
-    try {
-      for (let round = 0; round < 5; round++) {
-        const now: Draft = draft;
-        const typedTags = tagsOf(now);
-        [known, tags] = await Promise.all([
-          resolveWiki(now.body, start, now.wiki),
-          typedTags.length ? poolSpelling(qc, typedTags) : undefined,
-        ]);
-        draft = now;
-        if (latest.current === now || round === 4) break;
-        draft = latest.current;
-      }
-    } finally {
-      saving.current = false;
-      setBusy(false);
-    }
-    if (dropped.current) return;
-    if (tags) {
-      draft = { ...draft, values: { ...draft.values, tags } };
-      if (sharedText) {
-        // the form stays open beside the shared text: without these tags the next save would take them away again
-        latest.current = { ...latest.current, values: { ...latest.current.values, tags } };
-        setD(latest.current);
-      }
-    }
-    // the record picked for this [[label]] first (Draft.wiki), then the known labels and the lookup by name
-    const picked = draft.wiki ?? {};
-    const resolve = (text: string) => {
-      const label = text.split("|")[0] ?? text;
-      return (
-        picked[wikiKey(label)] ?? Object.entries(known).find(([, l]) => wikiKey(l) === wikiKey(label))?.[0]
-      );
-    };
-    const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
-    const about = (draft.values.about as string[]) ?? [];
-    // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
-    const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
-    const sent = [...links, ...(p.extraLinks ?? [])].filter(
-      (l) => !(l.rel === "see_also" && named.has(l.dst)),
-    );
-    if (p.together?.shared) {
-      // its room has not opened, or not yet taken the text typed here: the room's text would be written without it
-      if (!p.together.showing) return setSharedNote(t("live.not_saved"));
-      // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»). The pencil
-      // waits for the answer as in a plain save, and only the draft that was sent goes (read-22 editor-4)
-      const mark = draftMark(p.draftKey);
-      saving.current = true;
-      setBusy(true);
-      const text = p.together.shared;
-      const going = p.together.save(fields.own(draft), sent).then((done) => {
-        // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
-        if (done === "saved" || done === "same")
-          for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
-        return done;
+    setNotWritten(null);
+    const packing = async () => {
+      // the labels as known now, not only when the editor opened: a late answer of the links counts
+      const late = p.waitLabels ? await p.waitLabels().catch(() => ({})) : {};
+      return pack(qc, first, () => latest.current, {
+        forms: templates.data,
+        recordId: p.recordId,
+        base: p.base,
+        stored: openedTags,
+        labels: { ...labels, ...p.labels, ...late },
       });
-      // left meanwhile, the pencil opens the editor only on what this save wrote
-      if (p.recordId) landsTogether(p.recordId.replace(/^(atm|ent):/, ""), going);
-      const done = await going;
+    };
+    const packed = await packing().finally(() => {
       saving.current = false;
       setBusy(false);
-      if (done === "saved" || done === "same") {
-        // everyone stays in the text (spec «Сейчас», «Общий редактор»); «Выйти» closes it
-        dirty.current = text.mine;
-        sentLinks.current = draft.links;
-        settleDraft(text, false, mark);
-        setSharedNote(null);
-        if (inText) requestAnimationFrame(() => editor.current?.focus());
-      } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
-      return;
+    });
+    const { draft, tags, sent } = packed;
+    if (tags) {
+      // the form stays open beside the shared text: without these tags the next save would take them away again
+      latest.current = { ...latest.current, values: { ...latest.current.values, tags } };
+      setD(latest.current);
     }
-    let going = proposal;
-    if (p.recordId && p.catchUp) {
-      saving.current = true;
-      setBusy(true);
-      setJoining(true);
-      const joined = await p.catchUp(proposal.payload, draft);
-      saving.current = false;
-      setBusy(false);
-      setJoining(false);
-      if (!joined || dropped.current) return; // null: the merge step is on the screen, with this draft
-      going = { ...proposal, ...joined };
-    }
+    // frozen in the room and written at once, no undo window («Запись общего текста»). The pencil waits for the answer
+    // as in a plain save, and only the draft that was sent goes (read-22 editor-4)
     const mark = draftMark(p.draftKey);
-    submit(
-      { proposals: [going], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
-      {
-        label: draft.label,
-        what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
-        kind: draft.kind,
-        about,
-        family: tpl?.family === "source" ? "source" : "work",
-        folder: p.folder,
-        onDone: () => dropDraft(p.draftKey, mark),
-        onIssues: (list, message) => {
-          const f = issuesToFields(list, tpl);
-          if (!list.length) f.other.push(message);
-          p.onRejected?.(draft, f);
-        },
-      },
-    );
-    dirty.current = false;
-    if (onScreen.current) p.onQueued();
+    saving.current = true;
+    setBusy(true);
+    const going = room.save(fields.own(draft), sent).then((done) => {
+      // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
+      if (done === "saved" || done === "same")
+        for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
+      return done;
+    });
+    // left meanwhile, the pencil opens the editor only on what this save wrote
+    if (p.recordId) landsTogether(p.recordId.replace(/^(atm|ent):/, ""), going);
+    const done = await going;
+    saving.current = false;
+    setBusy(false);
+    if (done !== "saved" && done !== "same") {
+      setNotWritten(done);
+      return false;
+    }
+    // the others stay in the text (spec «Сейчас», «Общий редактор»)
+    dirty.current = text.mine;
+    sentLinks.current = draft.links;
+    sentPicks.current = draft.wiki;
+    if (p.recordId && typedBeside(draft)) {
+      // the ones added went with the text; what was done with them meanwhile stays for the next save
+      void settleLinks(qc, p.recordId, draft);
+      const { ties, untied } = latest.current;
+      const next = {
+        ...latest.current,
+        ties: ties === draft.ties ? undefined : ties,
+        untied: untied === draft.untied ? undefined : untied,
+      };
+      plain.current = overlay(plain.current, latest.current, next);
+      latest.current = next;
+      setD(next);
+    }
+    settleDraft(text, linksWait() || goesAlone(latest.current), mark);
+    return true;
   };
 
-  const leaving = useRef(false);
-  const leave = () => {
-    // «Записать» still waits: nothing is sent of a plain text, and a shared one is written by its room
-    if (saving.current) dropped.current = true;
-    p.onCancel();
+  const ended = useRef(false);
+  /** All of a shared text that is in no record yet, as an ordinary one over the last revision its room stood on: also
+   * the values that gave way to those of another. false: there is nothing of this person in it. */
+  const takeOut = (text: SharedText, state: "held" | "typing", others?: boolean): boolean => {
+    // a field that waits for its record goes on in the ordinary editor, and does not keep a text that is left
+    const asks = state === "typing" && !!latest.current.asked?.length;
+    const waits = asks || dirty.current || text.wrote || Object.keys(text.aside).length > 0;
+    if (!(waits || fields.rest() || linksWait() || goesAlone(latest.current))) {
+      forgo();
+      dropDraft(p.draftKey);
+      return false;
+    }
+    const { o, beside, slot } = text;
+    // the room may hold another language of the text than this screen
+    const slotted = (body: string, of: string): Draft => {
+      const now = latest.current;
+      if (of === (now.slots?.body ?? lang)) return { ...now, body };
+      return { ...now, body, slots: { ...now.slots, body: of as Lang } };
+    };
+    let left = slotted(text.text.toString(), slot);
+    const base = cardBegan(left, p.session.start, text.fields) ?? text.base;
+    for (const key of Object.keys(text.aside)) left = withField(left, key, text.aside, tpl);
+    // «Решили» has no place in this kind: the own words of «Не вошло», or those another typed since, go into the text
+    const own = decisionLeft(text.aside.description, left.joined);
+    if (!ownDescription(left)) left = withWords(left, { ...fields.left(left), ...own }, slot);
+    if (left.joined?.texts) {
+      // the texts of a joining are in the room since, with what the others changed in them
+      const { body } = fields.own(latest.current);
+      const texts = (same(body, text.start.body) ? text.fields.body : body) as LangString | undefined;
+      left = { ...left, joined: { ...left.joined, texts: { ...texts, [slot]: left.body } } };
+    }
+    const over = base?.n ? { id: base.id, n: base.n } : null;
+    if (over) left = { ...left, revision: over.n };
+    const room = { id: o.room, ...(others ? { others } : {}) };
+    keep(left, { state, room, ...(over ? { base: over } : {}) });
+    // the text of this screen's own language, typed before the shared one opened: only a save of the room took it
+    if (beside && slotText(text.fields, beside.slot) !== beside.text)
+      saveDraft(asideOf(p.draftKey, newDraftId()), {
+        ...slotted(beside.text, beside.slot),
+        revision: left.revision,
+        session: typing.current,
+        kept: { as: "other", at: Date.now() },
+      });
+    return true;
   };
+  /** A shared text is left: it goes on with those who stay in it. What of it is in no record yet the page shows from
+   * here on. */
+  const leaveRoom = (text: SharedText) => {
+    if (ended.current) return;
+    ended.current = true;
+    takeOut(
+      text,
+      "held",
+      text.people.some((x) => x.n !== text.you),
+    );
+    dirty.current = false;
+    if (onScreen.current) p.onCancel();
+    else tellHeld(p.draftKey);
+  };
+  // the shared text is over for this person: every letter of it goes on in the ordinary editor. A save that waits for
+  // its answer says first what it wrote
+  const endedBy = sharedText?.ended ?? null;
+  const goAlone = useRef((_: Ended) => {});
+  goAlone.current = (why) => {
+    if (!sharedText || ended.current || saving.current) return;
+    const at = document.activeElement;
+    const here = at instanceof HTMLElement && root.current?.contains(at) ? at : null;
+    const title = here instanceof HTMLTextAreaElement && here.matches(".title--edit") ? here : null;
+    const caret = title ? title.selectionStart : here?.closest(".cm-editor") ? "text" : null;
+    here?.blur(); // a half-typed tag becomes a tag
+    p.together?.keep(); // with the letters another tab of this browser kept
+    takeOut(sharedText, "typing");
+    p.onAlone?.(why, caret);
+  };
+  useEffect(() => {
+    if (endedBy && !busy) goAlone.current(endedBy);
+  }, [endedBy, busy]);
+  /** «Готово» wrote the text: what no save of it takes goes out after it. false: there is none, or it waits here with
+   * something that is not written. */
+  const landAlone = async (text: SharedText): Promise<boolean> => {
+    const left = latest.current;
+    const waits = (text.mine && !text.nothing) || fields.rest() || linksWait() || picksWait();
+    if (!p.recordId || !goesAlone(left) || waits || Object.keys(text.aside).length) return false;
+    saving.current = true;
+    setBusy(true);
+    const over = await overShared(qc, p.recordId, left, { start: p.session.start, formOf });
+    saving.current = false;
+    setBusy(false);
+    if (!over || ended.current || !onScreen.current) return false;
+    ended.current = true;
+    dirty.current = false;
+    forgo();
+    keep(over.draft, { state: "ended", room: undefined, base: over.base });
+    p.together?.dropCopy();
+    p.onQueued();
+    void landText(qc, p.draftKey, { name: p.session.name });
+    return true;
+  };
+  /** «Готово» of a shared text writes it, and leaves it. */
+  const finish = async (text: SharedText) => {
+    if (saving.current) return;
+    const open = text.state !== "closed";
+    const writes = open && !idle();
+    if (writes && !(p.together && (await save(text, p.together)))) return;
+    if (open && (await landAlone(text))) return;
+    if (writes && p.session.name) remark(savedWords(d.label, { seen: p.session.name, here: true }));
+    // «Не вошло» is still to be chosen above the text
+    if (writes && Object.keys(text.aside).length) return;
+    if (onScreen.current) leaveNow.current();
+  };
+  /** The text ends, by any way out of its editor and once. The editor goes first; what the text still needs is asked
+   * after it. */
+  const end = (how: Ending): boolean => {
+    const { session, draftKey: key } = p;
+    if (how === "press" && p.voice?.wait()) return true;
+    if (sharedText && how !== "taken") {
+      if (how === "press") void finish(sharedText);
+      else leaveRoom(sharedText);
+      return true;
+    }
+    if (ended.current) return true;
+    // a half-typed tag becomes a tag
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && root.current?.contains(at)) at.blur();
+    ended.current = true;
+    dirty.current = false;
+    if (how === "taken") return true;
+    const close = (shown = true) => {
+      if (onScreen.current) (shown ? p.onQueued : p.onCancel)();
+      return true;
+    };
+    const fresh = !p.recordId;
+    const there = loadDraft(key);
+    const { start, name } = session;
+    if (!templates.data) {
+      // the form never came: what lay here before goes on without it
+      if (there?.session?.state === "typing") void endText(qc, key, how, { start, name });
+      return close(!fresh);
+    }
+    if (!letters.current) {
+      if (!there && !fresh) return close();
+      // only looked at: what lay here before stays as it was
+      if (there && how === "leave" && onlyPressed(there)) return close(!fresh);
+    }
+    let text: Draft = { ...latest.current, session: undefined };
+    const { text: typedSource, made } = inSource.current;
+    if (source && typedSource !== made) {
+      try {
+        text = readSource(text, typedSource);
+      } catch {
+        keep(text, { state: "refused", why: t("session.why.unread"), source: typedSource });
+        return close(!fresh);
+      }
+    }
+    // a new record without a word leaves nothing behind
+    if (fresh && !hasText(text)) {
+      dropDraft(key);
+      return close(false);
+    }
+    // what went out without an answer may be in the record: then only the service knows what is left to write
+    const asBefore = () => !differs(text, p.base ?? {}, formOf, (ref) => ref in (p.labels ?? {}));
+    if (!fresh && !there?.session?.sent && asBefore()) {
+      if (there && there.session?.id === typing.current?.id) dropDraft(key);
+      return close();
+    }
+    // where one may not write any more nothing is sent, by a press either
+    const held = !!lost || (how === "leave" && session.seen);
+    const voice = letters.current ? undefined : typing.current?.voice;
+    keep(text, { state: held ? "held" : "ended", voice });
+    close();
+    const known = { start, name, forms: templates.data, labels: { ...labels, ...p.labels } };
+    if (!held) void landText(qc, key, { ...known, waitLabels: p.waitLabels });
+    else if (!onScreen.current) tellHeld(key, lost && lostWords(lost, name));
+    return true;
+  };
+  const press = () => void end("press");
+  const endNow = useRef(end);
+  endNow.current = end;
+  const { end: ends, stays, rests } = p.session;
+  useEffect(() => {
+    ends.current = (how) => endNow.current(how);
+    return () => {
+      ends.current = null;
+      // not at once: StrictMode puts the same editor back in this very step
+      queueMicrotask(() => {
+        if (!onScreen.current && !stays.current && !rests.current) endNow.current("leave");
+      });
+    };
+  }, [ends, stays, rests]);
+  // the pencil was pressed on this text in another window: it goes on there, with every letter typed here
+  const elsewhere = useRef(() => {});
+  elsewhere.current = () => {
+    const there = ended.current ? null : loadDraft(p.draftKey)?.session;
+    if (!there?.hand || there.hand === HAND || there.id !== typing.current?.id) return;
+    ended.current = true;
+    dirty.current = false;
+    if (onScreen.current) (p.recordId ? p.onQueued : p.onCancel)();
+  };
+  useEffect(() => onTexts(() => elsewhere.current()), []);
+
+  const leaving = useRef(false);
   const cancel = () => {
     if (leaving.current) return;
-    // the text goes on with the others who stay in it: only the last one is asked
-    const others =
-      sharedText?.state === "open" && sharedText.people.some((person) => person.n !== sharedText.you);
-    if (!others && (dirty.current || sharedText?.wrote)) return setAsking(true);
-    if (!others || !(fields.rest() || linksWait())) return leave();
-    // a field typed just now goes to the others first; what cannot go there is asked about
+    if (!sharedText) return void end("leave");
+    // left, its last letters lie on this computer alone: without a place for them the text stays here
+    if (!p.together?.keep()) return setNotWritten("full");
+    if (!fields.rest()) return void end("leave");
+    // a field typed just now goes to the others first
     leaving.current = true;
-    void fields.flush().then((sent) => {
+    void fields.flush().then(() => {
       leaving.current = false;
-      if (!onScreen.current) return;
-      if (sent && !linksWait()) leave();
-      else setAsking(true);
+      if (onScreen.current) endNow.current("leave");
     });
   };
+  const leaveNow = useRef(cancel);
+  leaveNow.current = cancel;
+
+  // where one may not write any more the rows under the text wait: a half-typed tag becomes a tag first
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (lost && at instanceof HTMLElement && root.current?.contains(at) && at.closest("dd, .v")) at.blur();
+  }, [lost]);
 
   // while its text is unsaved, a lost sign-in does not cover this editor (SignIn)
   useEffect(() => holdSignIn(() => dirty.current), []);
+  // it is typed here: «Черновики» does not call the text unsaved meanwhile
+  useEffect(() => holdKey(p.draftKey), [p.draftKey]);
+
+  // a value of a thing was pressed in writing: here is its record, and the caret stands in the value
+  const first = p.session.first === "value" && !!templates.data;
+  useEffect(() => {
+    const form = root.current;
+    if (!first || !form) return;
+    return afterTurn(form, () => {
+      const at = form.querySelector<HTMLInputElement>(".rec__value input");
+      at?.focus();
+      at?.setSelectionRange(at.value.length, at.value.length);
+    });
+  }, [first]);
+
+  // «Исправить»: straight to what the service did not take
+  const faulty = templates.data ? issues : null;
+  useEffect(() => {
+    const form = root.current;
+    if (!faulty || !form) return;
+    return afterTurn(form, () => {
+      const fields = ["input", "textarea", "button"].map((x) => `[data-invalid] ${x}`);
+      const at = form.querySelector<HTMLElement>(['[aria-invalid="true"]', ...fields].join());
+      if (at) at.focus();
+      else if (faulty.body) editor.current?.focus();
+    });
+  }, [faulty]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (at?.closest('[role="dialog"], [role="alertdialog"]')) return;
+      // Enter and Esc typed in the talk or in a panel are not meant for this text
+      const page = root.current?.closest("article") ?? root.current;
+      const elsewhere = !!at && !!page && !page.contains(at) && !at.contains(page);
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === "Enter") {
+      if (mod && e.key === shortcuts.save.code) {
+        if (elsewhere) return;
         e.preventDefault();
-        void save();
-      } else if (mod && e.code === "Backslash") {
+        press();
+      } else if (mod && e.code === shortcuts.source.code) {
         e.preventDefault();
+        // not in a shared text: what is typed in the source would not reach the others
         if (source) fromSource();
         else if (!sharedText) toSource();
-      } else if (e.key === "Escape" && !document.querySelector("[data-rac][role=dialog], .palette")) {
+      } else if (e.key === "Escape" && !elsewhere && !e.defaultPrevented) {
+        // a menu, a list of names or a window that is open takes it for itself
+        if (document.querySelector("[data-rac][role=dialog], .palette, .cm-tooltip-autocomplete")) return;
+        // one Esc ends one thing: what stands beside the text stays for the next one
+        e.preventDefault();
         cancel();
       }
     };
@@ -742,8 +1135,156 @@ export function RecordEditor(p: RecordEditorProps) {
 
   if (templates.isPending) return <RegionState state="loading" />;
 
+  const asks = d.wanted?.kinds ?? [];
+  const offered = asks.length ? asks.filter((x) => !allowed || allowed.includes(x)) : allowed;
+  const kindField = (
+    <KindPicker
+      crystal={p.crystal}
+      value={d.kind}
+      onConfigure={p.onConfigure}
+      kinds={p.recordId ? undefined : offered}
+      onChange={(nt: Template) => {
+        if (!p.recordId && p.onKind?.(nt.code, d)) {
+          missingFields(d, { ...d, asked: undefined }, remark);
+          return;
+        }
+        // what was typed in the other language before the shared text opened takes its part of «Решили» too
+        const beside = sharedText?.beside;
+        const texts = {
+          ...(held.body as LangString | undefined),
+          ...(beside && { [beside.slot]: beside.text }),
+        };
+        // the words the form was counted from: what the room got since is of another, and stays there
+        const over = sharedText
+          ? { ...held, body: texts, description: fields.left(d, sharedText.start) }
+          : held;
+        const live = sharedText?.slot as Lang | undefined;
+        const kind = withKind(d, nt.code, over, live);
+        const next = fieldsForKind(kind, tpl, nt, held);
+        // A shared editor follows the room, never the value prop.
+        if (sharedText && next.body !== d.body) {
+          const why = sharedText.carry(d.body, next.body);
+          if (why) return remark(t(`live.why.${why}`));
+        }
+        const said = next.joined !== d.joined && next.joined?.said.at(-1);
+        if (beside && live && said)
+          beside.text =
+            withDecision({ ...texts, [live]: d.body }, said, live)[beside.slot as Lang] ?? beside.text;
+        missingFields(d, next, remark);
+        if (p.recordId) return change(next);
+        change(started(next, nt));
+        if (source && !inSourceTyped()) makeSource();
+      }}
+    />
+  );
+  const typeBody = (v: string) => {
+    if (sharedText) return follow(v, sharedText.mine);
+    // the starting text of a kind comes back from the editor as it was laid there: nobody has typed it
+    if (v !== latest.current.body) change({ ...latest.current, body: v });
+  };
+  const text =
+    !source && noBody ? (
+      <p className="muted">{t("edit.no_body")}</p>
+    ) : (
+      <div className="bodyedit">
+        <Suspense fallback={<RegionState state="loading" />}>
+          {p.voice?.preview}
+          {decided && (
+            <div className="prose">
+              <h2>{t("teamwork.deviation.failed")}</h2>
+            </div>
+          )}
+          <BodyEditor
+            key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
+            shared={shared}
+            ref={editor}
+            value={d.body}
+            quiet={!p.recordId && d.start !== undefined && untouched(d)}
+            textStyle={tpl?.style}
+            record={p.recordId ? { id: p.recordId, text: wholeText(p.base, lang) } : undefined}
+            onSelection={p.onBodySelection}
+            onPasted={notePasted}
+            onReady={ready}
+            onVoice={p.voice?.onEditor}
+            onChange={typeBody}
+            label={t("edit.body")}
+            placeholder={tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph")}
+            suggest={suggest}
+            onSubmit={press}
+            onMenu={setMenu}
+            live
+          />
+        </Suspense>
+        <FormatMenu
+          at={menu}
+          hasSelection={!!menu && !!editor.current?.selection()}
+          onClose={() => setMenu(null)}
+          onPick={(k) => {
+            // a second key while the menu leaves does nothing
+            if (!menu) return;
+            setMenu(null);
+            if (k === "cut") {
+              setCutFailed(false);
+              void editor.current?.cut(() => setCutFailed(true));
+              requestAnimationFrame(() => editor.current?.focus());
+              return;
+            }
+            // после закрытия меню: фокус и выделение возвращаются в текст
+            requestAnimationFrame(() => editor.current && void runMenu(k, editor.current));
+          }}
+        />
+        {cutFailed && (
+          <p className="fielderr" role="alert">
+            {t("record.copy_failed")}
+          </p>
+        )}
+        {issues?.body && (
+          <p className="fielderr" role="alert">
+            {issues.body}
+          </p>
+        )}
+        {decided ? (
+          <section className="prose" {...textAttributes(tpl?.style)}>
+            <h2>{t("teamwork.deviation.decided")}</h2>
+            <textarea
+              className="fld"
+              data-field="description"
+              aria-label={t("teamwork.deviation.decided")}
+              value={d.decided ?? ""}
+              readOnly={fieldWaits("description")}
+              onChange={(e) => change({ ...latest.current, decided: e.target.value })}
+            />
+            <HeldBy person={fields.holder("description")} />
+          </section>
+        ) : (
+          aside && <AsideText name={t("review.field.description")} text={aside} textStyle={tpl?.style} />
+        )}
+      </div>
+    );
+  const form = {
+    template: tpl,
+    draft: d,
+    labels,
+    onChange: change,
+    crystal: p.crystal,
+    asking,
+    holder: fields.holder,
+    shut: fields.shut || (!p.recordId && !!lost),
+  };
+
+  // a value of the thing is a record of its own, and a bibliography is one block: the room of a shared text holds neither
+  const { blanks, card, ...others } = p.parts?.(d, change) ?? {};
+  const read = card && (
+    <>
+      {others.values}
+      {card.read}
+    </>
+  );
+  const parts = sharedText ? { ...others, ...(read && { values: read }) } : { ...others, blanks, card };
+  const named = !!sharedText && cardTitled(p.base);
+
   return (
-    <div className="editor">
+    <div className="editor" data-lost={lost || undefined} ref={root}>
       {issues?.other.length ? (
         <p className="fielderr" role="alert">
           {issues.other.join(" ")}
@@ -755,21 +1296,17 @@ export function RecordEditor(p: RecordEditorProps) {
         return cross ? <PublishOffer recordRef={cross} /> : null;
       })()}
       {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save drops
-          the draft (read-9 live-screens-3); «Выйти» stays */}
-      <div
-        className="editor__fields"
-        inert={(busy && !!p.together?.shared) || joining || own?.busy || undefined}
-      >
+          the draft (read-9 live-screens-3) */}
+      <div className="editor__fields" inert={(busy && !!p.together?.shared) || p.taking || undefined}>
         {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
         <textarea
           className="title title--edit"
-          data-field={cardTitled(p.base) ? undefined : "label"}
+          data-long={longTitle(d.label)}
+          data-field={named ? undefined : "label"}
           rows={1}
-          // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
-          readOnly={cardTitled(p.base) || fieldWaits("label")}
+          readOnly={named || fieldWaits("label")}
           aria-label={t("edit.title")}
           placeholder={t("edit.title_ph")}
-          title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
           value={d.label}
           aria-invalid={issues?.label ? true : undefined}
           onKeyDown={(e) => {
@@ -786,37 +1323,9 @@ export function RecordEditor(p: RecordEditorProps) {
             {issues.label}
           </p>
         )}
+        {p.under}
+        {sharedText && <Left shared={sharedText} names={labels} />}
         {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
-        <div className="editor__kind">
-          <span className="muted">{t("record.p_kind")}</span>
-          <KindPicker
-            crystal={p.crystal}
-            value={d.kind}
-            onConfigure={p.onConfigure}
-            kinds={p.recordId ? undefined : allowed}
-            onChange={(nt: Template) => {
-              if (!p.recordId && p.onKind?.(nt.code, d)) return;
-              // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
-              const keep = Object.fromEntries(
-                Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),
-              );
-              change({ ...d, kind: nt.code, values: keep });
-            }}
-          />
-          {/* not in a shared text: what is typed there would not reach the others */}
-          {!sharedText && (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-pressed={source}
-              onPress={() => (source ? fromSource() : toSource())}
-            >
-              <Icon name="code" />
-              {t("record.mode_source")}
-            </Button>
-          )}
-        </div>
-
         {source ? (
           <>
             {sourceErr && (
@@ -827,98 +1336,51 @@ export function RecordEditor(p: RecordEditorProps) {
             <Suspense fallback={<RegionState state="loading" />}>
               <BodyEditor
                 value={sourceText}
-                onChange={setSourceText}
+                quiet
+                onVoice={(field) => p.voice?.onEditor(field && { ...field, source: true })}
+                onChange={typeSource}
+                onPasted={notePasted}
                 label={t("record.source_view")}
                 placeholder=""
                 suggest={suggest}
-                onSubmit={save}
+                onSubmit={press}
               />
             </Suspense>
+            {!p.recordId && !lost && (
+              <dl className="facts facts--edit">
+                <FieldRow p={{}} name={t("record.p_kind")}>
+                  {kindField}
+                </FieldRow>
+              </dl>
+            )}
           </>
         ) : (
           <>
-            <PropertyEditor
-              template={tpl}
-              draft={d}
-              labels={labels}
-              issues={issues?.fields ?? {}}
-              onChange={change}
-              crystal={p.crystal}
-              holder={fields.holder}
-              shut={fields.shut}
-            />
-            {tpl?.body === "none" ? (
-              <p className="muted">{t("edit.no_body")}</p>
-            ) : (
-              <div className="bodyedit">
-                <Suspense fallback={<RegionState state="loading" />}>
-                  {p.together && (
-                    <TogetherBar
-                      together={p.together}
-                      names={labels}
-                      own={own && { ...own, make: () => own.make(ownText) }}
-                    />
-                  )}
-                  {sharedNote && <p className="muted">{sharedNote}</p>}
-                  <BodyEditor
-                    key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
-                    shared={shared}
-                    ref={editor}
-                    value={d.body}
-                    onSelection={p.onBodySelection}
-                    onReady={ready}
-                    onChange={(v) =>
-                      sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })
-                    }
-                    label={t("edit.body")}
-                    placeholder={
-                      tpl?.body === "required"
-                        ? t("edit.body_required")
-                        : t("edit.body_ph", { kind: markName })
-                    }
-                    suggest={suggest}
-                    onSubmit={save}
-                    onMenu={setMenu}
-                    live
+            <RecordForm
+              {...form}
+              fresh={!p.recordId}
+              issues={issues}
+              body={text}
+              kind={kindField}
+              lost={!!lost}
+              parts={parts}
+              wide={wide}
+              onWide={setWide}
+              sourceView={p.sourceView}
+              onSource={p.onSource}
+              onAddSource={() => setPicking(true)}
+              attachments={
+                !p.recordId &&
+                d.sources.length > 0 && (
+                  <SourcesEditor
+                    sources={d.sources}
+                    issues={issues?.sources ?? {}}
+                    onChange={(sources) => change({ ...d, sources })}
+                    onAdd={lost ? undefined : () => setPicking(true)}
                   />
-                </Suspense>
-                <FormatMenu
-                  at={menu}
-                  hasSelection={!!menu && !!editor.current?.selection()}
-                  onClose={() => setMenu(null)}
-                  onPick={(k) => {
-                    setMenu(null);
-                    if (k === "cut") {
-                      setCutFailed(false);
-                      void editor.current?.cut(() => setCutFailed(true));
-                      requestAnimationFrame(() => editor.current?.focus());
-                      return;
-                    }
-                    // после закрытия меню: фокус и выделение возвращаются в текст
-                    requestAnimationFrame(() => editor.current && void runMenu(k, editor.current));
-                  }}
-                />
-                {cutFailed && (
-                  <p className="fielderr" role="alert">
-                    {t("record.copy_failed")}
-                  </p>
-                )}
-                {issues?.body && (
-                  <p className="fielderr" role="alert">
-                    {issues.body}
-                  </p>
-                )}
-              </div>
-            )}
-            <HeldBy person={fields.holder("sources")} />
-            <div data-field="sources" inert={fieldWaits("sources") || undefined}>
-              <SourcesEditor
-                sources={d.sources}
-                issues={issues?.sources ?? {}}
-                onChange={(s) => change({ ...d, sources: s })}
-                onAdd={() => setPicking(true)}
-              />
-            </div>
+                )
+              }
+            />
             <SourcePicker
               open={picking}
               onClose={() => setPicking(false)}
@@ -927,52 +1389,6 @@ export function RecordEditor(p: RecordEditorProps) {
           </>
         )}
       </div>
-
-      {/* in view while a stored record is open, with the question of another above «Записать» */}
-      <div className={p.recordId ? "editor__foot editor__foot--stick" : "editor__foot"}>
-        {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
-        {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
-        <Button className="pillbtn" onPress={save} isDisabled={busy || sharedText?.state === "closed"}>
-          {t("edit.save")}
-        </Button>
-        <Button variant="ghost" onPress={cancel}>
-          {sharedText ? t("live.leave") : t("edit.cancel")}
-        </Button>
-        <span className="editor__keys">
-          <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
-          <kbd>
-            {MOD}
-            {"\\"}
-          </kbd>{" "}
-          {t("edit.k_source")} <kbd>Esc</kbd> {t("edit.k_leave")}
-        </span>
-      </div>
-
-      <ModalOverlay isOpen={asking} onOpenChange={setAsking} isDismissable className="modal-overlay">
-        <Modal className="modal">
-          <Dialog role="alertdialog" className="modal__in">
-            <Heading slot="title">{t("edit.leave_title")}</Heading>
-            <p>{t("edit.leave_text")}</p>
-            <div className="editor__foot">
-              <Button className="pillbtn" onPress={() => setAsking(false)}>
-                {t("edit.leave_stay")}
-              </Button>
-              <Button
-                variant="ghost"
-                onPress={() => {
-                  setAsking(false);
-                  dropped.current = true;
-                  dropDraft(p.draftKey);
-                  if (sharedText) p.together?.dropCopy();
-                  p.onCancel();
-                }}
-              >
-                {t("edit.leave_drop")}
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
     </div>
   );
 }

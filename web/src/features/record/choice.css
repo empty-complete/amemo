@@ -1,0 +1,57 @@
+/* The same choice in a shared editor and when joining versions. */
+.together-left {
+  --name: 8rem;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.together-value {
+  white-space: pre-line;
+}
+.join__choice {
+  padding-block: var(--s-sm);
+  border-block: 1px solid var(--separator);
+}
+/* the next question stands off by as much as every part of the form */
+.join__choice + .join__choice {
+  margin-top: 1.25rem;
+  border-top: 0;
+}
+.join__name {
+  margin: 0;
+  color: var(--muted);
+}
+.join__choice .uiradios {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+.join__choice .uiradio {
+  grid-template-columns: auto calc(var(--name) - 16px - var(--s-sm)) minmax(0, 1fr);
+  align-items: start;
+  min-height: 0;
+  padding: var(--s-xs) 0;
+  border: 0;
+  line-height: 1.6875rem;
+}
+.join__choice .uiradio[data-hovered] {
+  background: none;
+}
+.join__choice .uiradio > .uicheck__box {
+  margin-top: 0.34375rem;
+}
+.join__choice .uiradio__name {
+  font-weight: 600;
+}
+.join__choice .uiradio__detail {
+  grid-column: 3;
+  color: var(--foreground);
+  font-size: var(--t-text);
+  white-space: normal;
+}
+.rec[data-room="phone"] .join__choice .uiradio {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.rec[data-room="phone"] .join__choice .uiradio__detail {
+  grid-column: 2;
+}

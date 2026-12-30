@@ -19,8 +19,9 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-from . import cards, copies, limits
+from . import authorship, cards, copies, limits
 from .catalyst import credits
+from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 
 import psycopg
 
@@ -38,7 +39,16 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional", "join_key", "together_alone")
+            "files_optional", "join_key", "together_alone", "reopen", "batch_text_links", "card_home", "catalyst")
+# batch_text_links — POST /submit resolves [[@name|words]] alongside @name in about
+# card_home — a card edit from a copy keeps the fields a card never sends (cards.filled: abstract, note, a closed
+# address, …) unless home_removed of the proposal or of the pushed record names them (literature 10.3); a client that
+# named it also gets the signatures of a revision whose text here holds such fields (they sign the wire form)
+# catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record and leaves its basis
+# «author» as it was, a new kind keeps the author of the text, and he takes back the links he made. A client leaves the
+# texts and the old links to a person where a server does not name it (0.1.0a19)
+# reopen — a decision «do not accept» about a proposed version is taken back: answer reopen of
+# POST /records/{ref}/versions/proposals/{id}, the version waits again
 # together_alone — a shared text saved alone names the room version it was taken from (room, room_version): the server
 # writes the frozen text and merges the revision into the room from that version (read-8 live-witness-2)
 # files_optional — a file version without bytes ({n, digest, size, pages, stored: false}) in push, pages and stored of
@@ -174,7 +184,7 @@ def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> 
 def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
     """«Кто приглашает» в состоянии: pass_on всем; администратору — team.joined, номер последней строки журнала
     «вошёл по приглашению не-администратора», и имя вошедшего (точка «Новый участник»), и team.asks — сколько
-    заявок ждут ответа (точка «Заявки: N»)."""
+    заявок ждут ответа."""
     from . import team
     if not team.initialised(conn):
         return {}
@@ -183,7 +193,7 @@ def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
         out["team"] = team.joined(conn)
         if conn.execute("SELECT to_regclass('access_ask')").fetchone()[0] is not None:
             from . import asks
-            out["team"]["asks"] = asks.waiting_count(conn)       # net-14: the point «Заявки: N»
+            out["team"]["asks"] = asks.waiting_count(conn)       # net-14
     return out
 
 
@@ -280,6 +290,12 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
             if r["id"] in given:
                 r["witnesses"] = given[r["id"]]
         witness_people = witness.people(conn, kept_revisions)
+    if "card_home" not in features:
+        # a signature covers the wire form of a card: an older copy checks it over the whole stored text and would
+        # mark a right one «Автор не подтверждён»
+        for r in rev_rows:
+            if "signatures" in r and cards.home(r["payload"]):
+                del r["signatures"]
     reviews = [r for r in reviews if r["revision"] in kept_revisions]
     links = [link for link in links if link["src"] in inside and link["dst"] in inside]
     records = _record_rows(conn, _ids(inside))
@@ -391,7 +407,10 @@ def _person_rows(conn, uids: list, agents: list[str], *, crystal=None, journal: 
 
 
 def _changeset_rows(conn, ids: list) -> list[dict]:
-    rows = conn.execute("SELECT id, agent, person, reason, state, created_at, check_report, "
+    """Packages of a page. What Catalyst did at the words of a note (authorship.REQUEST_REPORT) is told to nobody else:
+    folders and names of its owner. For a member it is an ordinary version of his."""
+    rows = conn.execute("SELECT id, agent, person, reason, state, created_at, "
+                        f"CASE WHEN NOT {authorship.requested_sql('changeset')} THEN check_report END, "
                         "octet_length(check_report::text) FROM changeset WHERE id = ANY(%s) ORDER BY id",
                         (ids,)).fetchall()
     return [{"type": "changeset", "id": r[0], "agent": r[1], "person": r[2], "reason": r[3], "state": r[4],
@@ -471,9 +490,9 @@ def _revision_rows(conn, ids: list) -> list[dict]:
     sources: dict = {}
     payload_sources = {r[0]:r[4].get("sources") or [] for r in rows}
     for s in conn.execute(
-            "SELECT atom_revision_id, id, position, object_id, object_version, selectors, quote, edition_id, role, "
-            "verdict, page, anchor, checked_at FROM source WHERE atom_revision_id = ANY(%s) "
-            "ORDER BY atom_revision_id, position", (ids,)):
+            "SELECT s.atom_revision_id, s.id, s.position, s.object_id, s.object_version, s.selectors, s.quote, "
+            f"s.edition_id, s.role, {QUOTE_STATE} FROM source s {QUOTE_JOIN}"
+            "WHERE s.atom_revision_id = ANY(%s) ORDER BY s.atom_revision_id, s.position", (ids,)):
         pins = payload_sources[s[0]]
         citation = pins[s[2]] if s[2] < len(pins) else {}
         sources.setdefault(s[0], []).append({
@@ -610,7 +629,7 @@ def _check_unit(unit) -> dict:
     out["records"] = []
     for r in records_:
         if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent", "same",
-                                                 "checked", "signature"} \
+                                                 "checked", "signature", "home_removed"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
                 or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
@@ -636,6 +655,12 @@ def _check_unit(unit) -> dict:
             raise SyncError(str(e), code="bad_request") from None
         if marks is not None and (r.get("base") is not None or propose is not None):
             raise SyncError("units[].records[]: same goes only with a new record", code="bad_request")
+        # home_removed (FEATURES: card_home) — names of the fields a card never sends that its person removed; only
+        # with base: a new card and a proposed version bring nothing to remove them from
+        removed = r.get("home_removed")
+        if removed is not None and (r.get("base") is None or not cards.home_names(removed)):
+            raise SyncError("units[].records[]: home_removed is a list of field names and goes only with base",
+                            code="bad_request")
         # checked (FEATURES: cards) — человек отметил свою карточку «Верно» (литература 5.7): только у тела с bib
         checked = r.get("checked")
         if checked is not None and (checked is not True or not cards.is_card(r["payload"].get("kind"), r["payload"])):
@@ -643,7 +668,7 @@ def _check_unit(unit) -> dict:
                             code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base"),
-                               "same": marks,
+                               "same": marks, "home_removed": removed,
                                "propose": propose is True, "checked": checked is True,
                                "parent": _uuid(r["parent"], "records[].parent") if propose else None,
                                # net-11: подпись текста; её форма не отвергает единицу — только подпись (refused)
@@ -677,6 +702,32 @@ def _check_unit(unit) -> dict:
                                 "with stored false has its digest and size", code="bad_request")
         out["objects"].append({**o, "id": _fresh(o.get("id"), "objects[].id")})
     return out
+
+
+CARD_REASON = "document cards"          # reason of a unit of «Отправить» for own cards (card_sync), since 0.1.0a19
+
+
+def _with_home(conn, record: dict, reason) -> dict:
+    """The body of a pushed edit (base) with the fields a card never sends, from the text of revision base
+    (cards.filled). home_removed tells that the sender knows about them; own cards sent by 0.1.0a19 are known by the
+    reason of the unit. Any other unit without home_removed is a lost revision 0.1.0a19 sends again under its own id
+    (sync.resend_lost): it would not know that revision again with more text in it, so the unit is refused, and the
+    client then sends the same text as an edit (POST /submit), which keeps the fields."""
+    payload = record["payload"]
+    if not cards.is_card(payload.get("kind"), payload):
+        return payload
+    row = conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                       (record["id"], record["base"])).fetchone()
+    if row is None:
+        return payload                   # no such revision: the check refuses the edit
+    if record["home_removed"] is None and reason != CARD_REASON:
+        lost = cards.home_lost(row[1], payload)
+        if lost:
+            raise SyncError(f"the card {record['id']} has fields that are not sent ({', '.join(lost)}) and this unit "
+                            "does not say what becomes of them: send its text as an edit", code="card_home")
+        return payload
+    from . import verbatim
+    return cards.filled(verbatim.overlay(conn, "atom", *row), payload, record["home_removed"] or ())
 
 
 def _refs_in(payload) -> list[str]:
@@ -1047,7 +1098,7 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
             raise SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
         known = conn.execute("SELECT 1 FROM object_version WHERE digest = %s", (digest,)).fetchone()
         if row is None and known is None:
-            raise SyncError("no file of the team crystal has this content", code="not_found", status=404)
+            raise SyncError("no file of the cloud crystal has this content", code="not_found", status=404)
         # the taking back is of a sending, not of a fingerprint (read-7 files-lists-1): a member takes back the
         # objects they brought; the same file another member sent stays for everybody
         senders = _senders(conn, digest)
@@ -1156,7 +1207,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
         raise SyncError("this cloud crystal holds document cards that this amemo cannot read: update amemo",
                         code="client_too_old", status=409)
     if str(body.get("crystal")) != str(crystal) or str(body.get("base")) != str(crystal):
-        raise SyncError("crystal and base must name the team crystal of this server", code="bad_request")
+        raise SyncError("crystal and base must name the cloud crystal of this server", code="bad_request")
     # installation — a stable id the computer keeps across invitations (sync.installation): the same computer stays
     # one branch after it disconnects and joins again (server-15). Optional; an older client does not send it
     installation = body.get("installation")
@@ -1222,8 +1273,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                                                  "device_name": device,
                                                                  "installation": installation}))
                     elif r["base"] is not None:
-                        proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
-                                                        base_revision=r["base"]))
+                        proposals.append(check.Proposal("atom", _rewrite(_with_home(conn, r, unit["reason"]), names),
+                                                        record_id=r["id"], base_revision=r["base"]))
                     else:
                         proposals.append(check.Proposal("atom", {**_rewrite(r["payload"], names), "ref": f"@s{i}"}))
                 links, link_ids = [], {}

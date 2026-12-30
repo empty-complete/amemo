@@ -166,7 +166,8 @@ def test_a_shared_text_saved_from_here_is_marked_as_sent_from_here(monkeypatch):
     monkeypatch.setattr(sync, "forward", lambda conn, remote, method, path, body, agent, sign_as:
                         sent.update(sign_as=sign_as) or {"changeset_id": "01a2a2af-ae78-7294-96cc-f3458fa7c64b"})
     monkeypatch.setattr(api, "_catch_up", lambda *a: rows.append("caught up"))
-    monkeypatch.setattr(text_signatures, "written", lambda conn, changeset, how: rows.append((str(changeset), how)))
+    monkeypatch.setattr(text_signatures, "written",
+                        lambda conn, changeset, how, pasted=None: rows.append((str(changeset), how)))
     proposals = [{"target": "atom", "record_id": RECORD, "payload": {"kind": "note"},
                   "together": {"room": "r1", "version": 5}}]
     api.submit(types.SimpleNamespace(), None, None, agent="person:me", proposals=proposals)
@@ -212,6 +213,17 @@ def test_a_share_with_a_private_mark_never_leaves_and_one_room_opens_in_one_tab(
     relay.post({"crystal": "crystal", "tab": "t2", "type": "room.resume", "record": RECORD, "key": "K",
                 "origin": "o1", "client": 1, "share": {"state": _doc("текст"), "fields": {}}})
     assert relay.room_tabs[RECORD] == "t2"
+
+
+def test_a_bibliography_is_no_value_of_a_shared_text(monkeypatch):
+    """Its abstract, note and closed address stay on this computer: only a submit keeps them here."""
+    relay, _, asked = _relay_with_reader(monkeypatch)
+    for key, value in (("bib", {"type": "report", "abstract": "Свои слова"}), ("bib_en", {"abstract": "Own words"})):
+        with pytest.raises(live.Refused) as e:
+            relay.post({"crystal": "crystal", "type": "room.set", "room": "R", "key": key, "value": value})
+        assert (e.value.status, e.value.code) == (400, "bad_message") and asked == []
+    relay.post({"crystal": "crystal", "type": "room.set", "room": "R", "key": "tags", "value": ["ветер"]})
+    assert asked[-1]["key"] == "tags"
 
 
 def test_an_answer_opens_no_room_and_a_closed_tab_leaves_its_own(monkeypatch):

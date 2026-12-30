@@ -3,6 +3,8 @@ docs/api/http-v1.openapi.yaml; операции amemo/api.py — нормали�
 starlette.testclient на настоящей базе (PostgreSQL 18), порт не слушается."""
 import json
 import os
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +12,7 @@ import pytest
 import yaml
 
 import contract
-from amemo import api, crystals, db, embed, folders, objects, recipes, records, review
+from amemo import api, crystals, db, embed, folders, objects, recipes, records, review, rights
 from amemo.ocfl_store import ObjectStore
 from amemo.records import Item
 from conftest import FakeProvider
@@ -36,9 +38,10 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 
 @pytest.fixture
 def serve(serve, docs):
-    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1)."""
-    def start(env=None, **kw):
-        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, **kw)
+    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1). Клиент —
+    своя страница: программе не видны документы, которых никто не цитирует, и пути (tests/test_rights_roads.py)."""
+    def start(env=None, *, page=True, **kw):
+        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, page=page, **kw)
     return start
 
 
@@ -132,7 +135,7 @@ def test_contract_check_is_strict_but_problem_is_open():
 # --- сессия ---
 
 def test_session(serve, pg):
-    client = serve()
+    client = serve(page=False)
     body = contract.check(client.get(f"{V1}/session"), "/session")
     assert (body["agent"], body["base_name"], body["semantic"]) == ("model:local", None, "unavailable")
     db.set_base_name(pg, "Метеоплощадка")
@@ -172,6 +175,40 @@ def test_search_filters_and_empty_filter_is_no_filter(serve, wind):
     # операция напрямую: пустой список статусов — без фильтра (у recipes.exact_fact он дал бы пустую выдачу)
     direct = api.search(wind.conn, "ветра", agent=PERSON, status=[], kind=[], entity_class=[])
     assert [h["ref"] for h in direct["items"]] == everything
+
+
+def test_search_takes_several_crystals_every_tag_and_a_time(serve, wind):
+    """crystal повторяется — запись из любого; tag повторяется — у записи все; since — изменена не раньше. Доля
+    записей с вектором — запрос по всей базе, поэтому только с coverage=1."""
+    places = [crystals.create(wind.conn, name, agent=PERSON)["id"] for name in ("Первый", "Второй", "Третий")]
+
+    def put(place, *tags):
+        body = {"kind": "fact", "label": {"ru": "Шквал"}, "summary_plain": {"ru": f"Порыв {place}"}, "tags": list(tags)}
+        done = records.commit(wind.conn, [Item("atom", body)], agent=PERSON, crystal=uuid.UUID(place))
+        return f"atm:{done.revisions[0].record_id}"
+
+    one, two, three = put(places[0], "ветер", "крыша"), put(places[1], "ветер"), put(places[2], "крыша")
+    wind.conn.execute("UPDATE search_document SET updated_at = '2026-01-01T00:00:00Z' WHERE record_id = %s", (two[4:],))
+    client = serve()
+
+    def refs(**params):
+        body = contract.check(client.get(f"{V1}/search", params={"q": "шквал", **params}), "/search")
+        return {h["ref"] for h in body["items"]}
+
+    assert refs() == {one, two, three} and refs(crystal=places[0]) == {one}
+    assert refs(crystal=places[:2]) == {one, two}
+    assert refs(tag="ветер") == {one, two} and refs(tag=["ветер", "крыша"]) == {one}
+    assert refs(since="2026-06-01T00:00:00Z") == {one, three}
+    assert refs(crystal=places[1:], tag="крыша", since="2026-06-01T00:00:00Z") == {three}
+    problem(client.get(f"{V1}/search", params={"q": "шквал", "since": "2026-06-01"}), 400, "bad_request", "/search")
+
+    provider = FakeProvider()
+    model = embed.register_model(wind.conn, provider)
+    embed.sync_embeddings(wind.conn, model["id"], provider)
+    embed.activate_model(wind.conn, model["id"])
+    shares = [contract.check(client.get(f"{V1}/search", params={"q": "шквал", **more}), "/search")["embedding_coverage"]
+              for more in ({}, {"coverage": "1"})]
+    assert shares == [None, 1.0]
 
 
 @pytest.mark.parametrize("params, word", [
@@ -320,11 +357,123 @@ def test_records_list_filters_and_about(serve, wind):
     assert [i["ref"] for i in listed(tag="ветер")["items"]] == [wind.w0]
     assert [i["ref"] for i in listed(tag=["ветер", "ветер"])["items"]] == [wind.w0]
     assert listed(tag=["ветер", "снег"])["total"] == 0         # несколько тегов — нужны все
-    assert {i["ref"] for i in listed(about=wind.sensor)["items"]} == {wind.w0, wind.gusts}
+    named = listed(about=wind.sensor)
+    assert {i["ref"] for i in named["items"]} == {wind.w0, wind.gusts}
+    assert named["kinds"] == [{"kind": kind, "count": 1, "tags": []} for kind in ("fact", "lesson")]
     assert {i["ref"] for i in listed(about="ent:sensor")["items"]} == {wind.w0, wind.gusts}
     assert [i["ref"] for i in listed(about=f"obj:{oid(wind.pdf)}")["items"]] == [wind.w0]   # цитирует объект
     assert [i["ref"] for i in listed(about=oid(wind.pdf))["items"]] == [wind.w0]
     assert listed(about="ent:no_such")["items"] == []
+    # проект — с тем, что в него входит, и с записями о частях; несколько — любой из них
+    assert {i["ref"] for i in listed(project=wind.sensor)["items"]} == {wind.sensor, wind.w0, wind.gusts}
+    assert listed(project=wind.area)["total"] == 5
+    assert listed(project=[wind.sensor, wind.station], kind="artifact")["total"] == 2
+    assert listed(project="atm:no_such")["items"] == []
+
+
+def test_a_deprecated_project_stays_a_subject_of_live_records(wind):
+    note = Item("atom", {"kind": "note", "label": {"ru": "Отчёт"}, "about": [wind.area]})
+    row = records.commit(wind.conn, [note], agent=PERSON).revisions[0]
+    records.set_status(wind.conn, "atom", records.resolve(wind.conn, wind.area)[1], "deprecated", agent=PERSON)
+    page = api.record_list(wind.conn, subject=wind.area)
+    assert [r["ref"] for r in page["items"]] == [f"atm:{row.record_id}"]
+    counts = api.record_counts(wind.conn, by="subject,project", words="Отчёт")
+    assert counts["subject"]["items"] == [{"id": wind.area, "name": "Площадка", "n": page["total"]}]
+    assert counts["project"]["items"] == []
+
+
+def test_subject_choices_apply_within_about_and_do_not_clear_it(wind):
+    rows = [Item("atom", {"kind": "note", "label": {"ru": "Осмотр"}, "about": [wind.station, wind.sensor]}),
+            Item("atom", {"kind": "note", "label": {"ru": "Станция"}, "about": [wind.station]})]
+    both = records.commit(wind.conn, rows, agent=PERSON).revisions[0]
+    query = {"about": wind.station, "subject": [wind.sensor, wind.area]}
+    page = api.record_list(wind.conn, **query)
+    assert [r["ref"] for r in page["items"]] == [f"atm:{both.record_id}"]
+    assert api.record_list(wind.conn, about="atm:missing", subject=wind.sensor)["total"] == 0
+    counts = api.record_counts(wind.conn, by="subject", **query)
+    assert {r["id"]: r["n"] for r in counts["subject"]["items"]} == {wind.station: 2, wind.sensor: 1}
+
+
+def test_list_filters_before_the_first_page_and_keeps_the_author_scope(serve, wind):
+    from amemo.catalyst import credits
+    client, conn = serve(), wind.conn
+    home = str(crystals.main_id(conn))
+    other = crystals.create(conn, "South", agent=PERSON)["id"]
+    row = records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": "Датчик давления"}})],
+                         agent="model:sender", crystal=uuid.UUID(other)).revisions[0]
+    credits.save(conn, row.revision_id, {"writer": None})
+
+    def listed(**params):
+        return contract.check(client.get(f"{V1}/records", params=params), "/records")
+
+    params = {"crystal": [home, other], "writer": [PERSON, "unknown"], "words": "ДАТЧИК"}
+    assert listed(**params, limit=1)["total"] == 2
+    assert listed(**params, author="mine")["total"] == 1
+    assert listed(writer="unknown")["items"][0]["ref"] == f"atm:{row.record_id}"
+    assert listed(writer="model:sender")["total"] == 0
+    counted = api.record_counts(conn, by="author", **params)
+    assert {r["id"]: r["n"] for r in counted["author"]["items"]} == {PERSON: 1, "unknown": 1}
+    assert listed(subject=[wind.station, "ent:sensor", "atm:missing"])["total"] == 2
+    at = listed(writer="unknown")["items"][0]["recorded_at"]
+    assert listed(since=at, writer="unknown")["total"] == 1
+    assert listed(until=at, writer="unknown")["total"] == 0
+    for bad in ({"writer": "robots"}, {"subject": "wrong"}, {"since": "2026-01-01"}, {"until": "bad"}):
+        problem(client.get(f"{V1}/records", params=bad), 400, "bad_request", "/records")
+
+
+def test_filter_counts_equal_the_lists_for_every_field_and_pair(serve, wind):
+    conn, client = wind.conn, serve()
+    other = crystals.create(conn, "South", agent=PERSON)["id"]
+    records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": "Река"}, "tags": ["вода"]})],
+                   agent="model:sender", crystal=uuid.UUID(other))
+    selected = {"author": PERSON, "tag": "ветер", "project": wind.area, "subject": wind.sensor, "kind": "fact",
+                "status": "verified", "crystal": str(crystals.main_id(conn))}
+    query = {"by": ",".join(selected), "limit": 1}
+    counts = contract.check(client.get(f"{V1}/records/counts", params=query), "/records/counts")
+    assert counts.keys() == selected.keys()
+    assert counts["project"]["items"] == [{"id": wind.area, "name": "Площадка", "n": 5}]
+    assert counts["subject"]["items"] == [{"id": wind.sensor, "name": "Датчик ветра", "n": 2}]
+    assert [r["n"] for r in counts["author"]["items"]] == [5, 1]
+    for chosen, value in selected.items():
+        key = "writer" if chosen == "author" else chosen
+        narrowed = api.record_counts(conn, **query, **{key: value})
+        if chosen != "tag":
+            assert narrowed[chosen] == counts[chosen]
+        for field, page in counts.items():
+            name = "writer" if field == "author" else field
+            expected = {}
+            for row in page["items"]:
+                filters = {key: value, name: row["id"]}
+                if chosen == field == "tag":
+                    filters["tag"] = [value, row["id"]]
+                total = api.record_list(conn, **filters, limit=1)["total"]
+                if total:
+                    expected[row["id"]] = total
+            assert {r["id"]: r["n"] for r in narrowed[field]["items"]} == expected, (chosen, field)
+            assert not narrowed[field]["more"]
+    for by in (None, "tag,other"):
+        problem(client.get(f"{V1}/records/counts", params={"by": by}), 400, "bad_request", "/records/counts")
+
+
+def test_counts_limit_values_and_only_include_requested_put_away_statuses(serve, wind):
+    conn = wind.conn
+    rows = [Item("atom", {"kind": "note", "label": {"ru": f"Пример {i}"}, "tags": [f"t{i}"]}) for i in range(200)]
+    records.commit(conn, rows, agent=PERSON)
+    page = api.record_counts(conn, by="tag")["tag"]
+    assert page["more"] and len(page["items"]) == 200
+    tags = {f"t{i}" for i in range(200)} | {"ветер"}
+    missing, = tags - {r["id"] for r in page["items"]}
+    assert {"id": missing, "n": 1} in api.record_counts(conn, by="tag", q=missing.upper())["tag"]["items"]
+    query = {"by": "tag,subject", "q": "ЕТ", "words": "давление"}
+    found = contract.check(serve().get(f"{V1}/records/counts", params=query), "/records/counts")
+    assert found["tag"] == {"items": [{"id": "ветер", "n": 1}], "more": False}
+    assert found["subject"] == {"items": [{"id": wind.sensor, "name": "Датчик ветра", "n": 1}], "more": False}
+    records.set_status(conn, "atom", records.resolve(conn, wind.w0)[1], "deprecated", agent=PERSON)
+    page = api.record_counts(conn, by="tag")["tag"]
+    assert not page["more"] and len(page["items"]) == 200
+    away = api.record_counts(conn, by="tag,status", status="deprecated")
+    assert away["tag"]["items"] == [{"id": "ветер", "n": 1}]
+    assert {"id": "deprecated", "n": 1} in away["status"]["items"]
 
 
 def test_deprecated_entity_target_lists_object_kinds(serve, wind):
@@ -355,7 +504,8 @@ def test_deprecated_entity_target_lists_object_kinds(serve, wind):
     tile = next(t for t in templates if t["code"] == "artifact")
     first = listed(target="atom", limit=200)
     second = listed(target="atom", limit=200, cursor=first["next_cursor"])
-    assert tile["records"] == first["total"] == second["total"] == 205
+    assert first["total"] == second["total"] == 205
+    assert tile["records"] == 204                           # the number leaves out a record that is out of use
     assert len(first["items"]) == 200 and len(second["items"]) == 5 and second["next_cursor"] is None
     assert {item["ref"] for item in first["items"] + second["items"]} == {*result.refs.values(), wind.station,
                                                                           wind.sensor}
@@ -469,7 +619,8 @@ def test_record_links(serve, wind):
     client = serve()
     [link] = contract.check(client.get(f"{V1}/records/{wind.w0}/links"), "/records/{ref}/links")
     assert (link["rel"], link["direction"], link["note"], link["confidence"]) == ("depends_on", "in", "по замерам", 0.8)
-    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson"}
+    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson",
+                             "status": "draft", "tags": []}
     [up] = contract.check(client.get(f"{V1}/records/{wind.sensor}/links"), "/records/{ref}/links")
     assert (up["rel"], up["direction"], up["other"]["ref"]) == ("part_of", "out", wind.station)
     assert up["note"] is None and up["confidence"] is None
@@ -742,6 +893,8 @@ def test_changes(serve, wind):
     assert body["ref"] is None and {"revision", "status", "folder", "link_created"} <= {e["type"] for e in
                                                                                         body["events"]}
     events = body["events"]
+    assert all(e["crystal"]["id"] for e in events if e.get("ref"))
+    assert any(e.get("whole_batch") for e in events)
     assert [e["at"] for e in events] == sorted(e["at"] for e in events)
     assert len(contract.check(client.get(f"{V1}/changes", params={"limit": 2}), "/changes")["events"]) == 2
     assert contract.check(client.get(f"{V1}/changes", params={"who": "model"}), "/changes")["events"] == []
@@ -951,7 +1104,21 @@ def test_base(serve, wind, pg):
     assert body["base_id"] == pg.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
     assert body["name"] is None and "core" in [p["name"] for p in body["packs"]]
     # entities слились с атомами (0029): счётчика сущностей больше нет
-    assert body["counts"] == {"atoms": 5, "objects": 5, "links": 3} and body["review_open"] == 1
+    assert body["counts"] == {"atoms": 5, "objects": 5, "links": 3}
+    assert (body["review_open"], body["to_compare"]) == (1, 0)          # человек сам отложил запись себе
+    record_id = records.resolve(pg, wind.w0)[1]
+    revision = pg.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    pg.execute("UPDATE source SET verdict = 'ok', checked_at = now() WHERE atom_revision_id = %s", (revision,))
+    now = datetime.now(timezone.utc)
+    for reason, numbers in (("semantic", (1, 1)), ("edit", (2, 1))):    # сравнит Каталист; решит человек
+        review.insert_item(pg, "atom", record_id, revision, reason, changeset_id=None, details={}, agent=PERSON,
+                           at=now)
+        body = contract.check(client.get(f"{V1}/base"), "/base")
+        assert (body["review_open"], body["to_compare"]) == numbers
+    # в кристалле, который Каталист только читает, сравнивать ему нечего, как и в числе обхода; вопросы — те же
+    rights.choose(pg, PERSON, "catalyst", seen=rights.version(pg, PERSON), crystal=crystals.main_id(pg), mode="read")
+    body = contract.check(client.get(f"{V1}/base"), "/base")
+    assert (body["review_open"], body["to_compare"]) == (2, 0)
     db.set_base_name(pg, "Метеоплощадка")
     assert contract.check(client.get(f"{V1}/base"), "/base")["name"] == "Метеоплощадка"
 

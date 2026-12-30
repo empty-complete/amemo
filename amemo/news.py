@@ -12,12 +12,13 @@
 - divergence — открытый пункт расхождения, первая строка журнала которого после отметки;
 - question_closed — действующая связь answers от решения к вопросу, первая строка журнала которой после отметки.
 Автор события — человек пакета (changeset.person) или, у статуса, человек агента status_log. Свои события (тот же
-uid — и модели человека пишут с его uid) не показываются; автор неизвестен (агент программы) — показывается.
+uid — и модели человека пишут с его uid) не показываются. Автор неизвестен: на сервере — показывается, в своём amemo —
+это программа самого человека или запись до 0031, то есть своё.
 Только записи, которые сейчас в этом кристалле; подпись — текущей ревизии. Тема — полнотекстовый отбор по
 search_document, без журнала поиска.
 
 Чтение «Нового» отметку не двигает. Двигает только read (человек нажал «прочитано» или долистал): до cursor ответа
-«Нового», только вперёд.
+«Нового», только вперёд. Первую отметку участника сервера ставит вход (first_mark): записанное до него — не новое.
 """
 from __future__ import annotations
 
@@ -73,7 +74,7 @@ def _topic(topic: str | None) -> str:
 
 def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
     """SQL событий: (событие, id записи, вид, uid автора, агент автора, время, порядок)."""
-    from . import visibility
+    from . import link_review, visibility
 
     # облачный вызов: события скрытых записей не попадают ни в список, ни в число (повтор ревью NEW-9)
     where_topic = _topic(topic) + f" AND {visibility.sql('a')}"
@@ -82,27 +83,28 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
         "SELECT 'created', a.id, a.kind, cs.person, cs.agent, r.recorded_at FROM atom_revision r "
         "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
         f"WHERE r.n = 1 AND a.crystal = %(crystal)s{kinds} AND {_since(mode, 'r.id', 'r.recorded_at')}{where_topic}"
-        f" AND {_others('cs.person')}",
+        f" AND {_others(mode, 'cs.person')}",
         "SELECT 'superseded', a.id, a.kind, p.uid, s.agent, s.changed_at FROM status_log s "
         "JOIN atom a ON a.id = s.record_id LEFT JOIN person p ON p.agent = s.agent "
         "WHERE s.status = 'superseded' AND a.crystal = %(crystal)s AND a.status = 'superseded' "
-        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic} AND {_others('p.uid')}",
+        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic} AND {_others(mode, 'p.uid')}",
         "SELECT 'divergence', a.id, a.kind, cs.person, cs.agent, i.created_at FROM review_item i "
         "JOIN atom a ON a.id = i.record_id LEFT JOIN changeset cs ON cs.id = i.changeset_id "
         "WHERE i.reason = 'divergence' AND i.state IN ('queued', 'claimed') AND a.crystal = %(crystal)s "
-        f"AND {_since(mode, 'i.id', 'i.created_at')}{where_topic} AND {_others('cs.person')}",
+        f"AND {_since(mode, 'i.id', 'i.created_at')}{where_topic} AND {_others(mode, 'cs.person')}",
         "SELECT 'question_closed', a.id, a.kind, cs.person, cs.agent, l.created_at FROM link l "
         "JOIN atom a ON a.id = l.dst_atom JOIN atom d ON d.id = l.src_atom JOIN changeset cs ON cs.id = l.changeset_id "
         "WHERE l.rel = 'answers' AND l.retired_at IS NULL AND a.kind = 'question' AND d.kind = 'decision' "
         f"AND a.crystal = %(crystal)s AND {_since(mode, 'l.id', 'l.created_at')}{where_topic} "
-        f"AND {visibility.sql('d')} AND {_others('cs.person')}",
+        f"AND {link_review.shown_sql()} AND {visibility.sql('d')} AND {_others(mode, 'cs.person')}",
     ]
 
 
-def _others(uid: str) -> str:
+def _others(mode: str, uid: str) -> str:
     """Не свои события: автор uid — не человек этого вызова (и не его модели: они пишут с его uid). Автор
-    неизвестен (агент программы) — событие видно; человека нет — видно всё."""
-    return f"(%(person)s::uuid IS NULL OR {uid} IS DISTINCT FROM %(person)s::uuid)"
+    неизвестен (агент программы) — на сервере событие видно, в своём amemo оно своё; человека нет — видно всё."""
+    unknown = f" AND {uid} IS NOT NULL" if mode == "time" else ""
+    return f"(%(person)s::uuid IS NULL OR ({uid} IS DISTINCT FROM %(person)s::uuid{unknown}))"
 
 
 def _union(queries: list[str]) -> str:
@@ -151,13 +153,14 @@ def _related(conn, crystal: uuid.UUID, shown: list[tuple]) -> dict[tuple, uuid.U
     }
     if not any(want.values()):
         return {}
-    from . import visibility
+    from . import link_review, visibility
 
     out: dict[tuple, uuid.UUID] = {}
     # облачный вызов: скрытая запись второй строкой не становится — строки нет, а не событие пропадает целиком
     pick = ("SELECT %s::text, l.{atom}, l.{other}, l.created_at FROM link l JOIN atom o ON o.id = l.{other} "
             "WHERE l.rel = %s AND l.retired_at IS NULL AND l.{atom} = ANY(%s) AND o.crystal = %s")
-    seen = f" AND {visibility.sql('o')}"          # после format: в условии есть фигурные скобки литерала массива
+    # после format: в условии видимости есть фигурные скобки литерала массива
+    seen = f" AND {link_review.shown_sql()} AND {visibility.sql('o')}"
     sql = " UNION ALL ".join([
         pick.format(atom="src_atom", other="dst_atom") + seen,
         pick.format(atom="dst_atom", other="src_atom") + seen + " AND o.kind = 'deviation'",
@@ -188,9 +191,10 @@ def _snapshot(conn, crystal: uuid.UUID, person: uuid.UUID | None):
 
 
 def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None, everything: bool = False,
-           topic=None, limit=None) -> dict:
+           topic=None, limit=None, notes: bool = True) -> dict:
     """News: события кристалла после отметки человека person (новые первыми), их число и cursor — докуда отметит
-    read. Одним снимком; ничего не пишет."""
+    read. Одним снимком; ничего не пишет. notes=False — новые записи прочих видов не читаются, unread_all = unread:
+    сводке хука это число не нужно, а правило видимости проверяло бы для него каждую заметку."""
     limit, topic = _limit(limit), _topic_text(topic)
     with _snapshot(conn, crystal, person) as (mode, seq, at, last, now, params):
         params |= {"topic": topic, "limit": limit}
@@ -198,7 +202,7 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
         # строк. «Важное» — те же события без новых записей других видов. Отметка одна на все события: «прочитано» до
         # cursor закрывает и то, чего этот ответ не показал (заметки при «важном», события за limit). unread_all —
         # сколько закрыла бы отметка; экран отмечает при долистывании, только показав всё
-        union = _union(_queries(mode, topic, True))
+        union = _union(_queries(mode, topic, everything or notes))
         picked = "" if everything else f" WHERE {IMPORTANT}"
         unread_all, unread = conn.execute(f"SELECT count(*), count(*) FILTER (WHERE {IMPORTANT}) FROM ({union}) e",
                                           params).fetchone()
@@ -257,6 +261,12 @@ def read(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID, up_
                      "DO UPDATE SET at = greatest(read_mark.at, EXCLUDED.at)", (crystal, person, target))
     seq, at = _mark(conn, crystal, person)
     return {"crystal": str(crystal), "mark": str(seq) if _server(conn) else at.isoformat()}
+
+
+def first_mark(conn: psycopg.Connection, person: uuid.UUID) -> None:
+    """Вход участника на сервер (team._join_new): что записано до него, ему не новое. Прежняя отметка остаётся."""
+    conn.execute("INSERT INTO read_mark (crystal, person, seq) SELECT c.id, %s, (SELECT coalesce(max(seq), 0) "
+                 "FROM sync_log) FROM crystal c ON CONFLICT (crystal, person) DO NOTHING", (person,))
 
 
 def count(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None) -> int:

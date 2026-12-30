@@ -5,82 +5,64 @@
   gap: 4px;
   font-size: var(--t-label);
 }
-.people__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-/* the chevron at the right edge, also when the row has no second words */
-.people__row > svg {
-  flex: none;
-  margin-inline-start: auto;
-}
-.people__row:hover {
-  background: var(--hover, color-mix(in srgb, currentColor 6%, transparent));
-}
-.people__row:focus-visible {
-  outline: 2px solid var(--focus, currentColor);
-  outline-offset: 1px;
-}
-.people__name {
-  flex: 0 1 auto;
+.people .setitem__note {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.people__where,
+@container settings (max-width: 29.99rem) {
+  .people .setitem__note {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+}
 .people__muted {
-  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
-}
-.people__where {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.92em;
-}
-.people__group {
-  margin: 10px 0 2px;
-  font-size: 0.85em;
-  font-weight: 600;
+  color: var(--muted);
 }
 .people__find {
   margin: 6px 0;
 }
-.people__empty {
-  margin: 8px 0;
-  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
-}
-.people__modal {
-  width: min(480px, calc(100vw - 24px));
-}
-/* the title stands on the same edge as the text under it */
-.people__modal .setwin__bar {
-  padding-inline: 0;
-}
 .people__page {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
+  gap: var(--s-xs);
 }
 .people__page p {
   margin: 0;
 }
+.people__page > .uifield {
+  margin-top: var(--s-2xs);
+}
+/* The menu beside this button keeps it out of the rule for a single window action. */
+.modal__foot > .people__merge {
+  min-width: 10.5rem;
+  max-width: 100%;
+}
+.people__id,
+.people__number {
+  display: flex;
+  align-items: center;
+  column-gap: var(--s-2xs);
+  min-width: 0;
+}
 .people__id {
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 0.9em;
+  flex-wrap: wrap;
   overflow-wrap: anywhere;
+}
+.people__number code {
+  font-family: var(--mono);
+}
+.people__number > .iconbtn {
+  flex: none;
+}
+/* In a comparison both numbers start under their labels, with their copy buttons in one column. */
+.people__numbers .people__number {
+  flex-basis: 100%;
+  white-space: nowrap;
 }
 .people__label {
   display: flex;
@@ -98,44 +80,6 @@
   text-decoration-style: dotted;
   cursor: pointer;
 }
-.people__cardrow {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-label);
-}
-.people__card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.people__cardname {
-  margin: 0;
-  font-weight: 600;
-}
-.people__count {
-  align-self: flex-end;
-  font-size: 0.85em;
-  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
-}
-.people__count--over {
-  color: var(--danger, #c0392b);
-}
-.people__where {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.people__check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .people__line {
   display: flex;
   align-items: center;
@@ -143,7 +87,7 @@
   margin: 0;
 }
 
-/* Визитка на странице человека: «О себе» — текст, который можно скопировать, не ссылки */
+/* the card a former id or another crystal names: its words as text one can copy, not links */
 .people__about {
   display: grid;
   gap: 4px;
@@ -154,7 +98,7 @@
   user-select: text;
 }
 
-/* «Не встречались: N» · «Очистить» · «Получать»; «Передавать визитки между кристаллами» · «Включить» (net-13) */
+/* «Не встречались: N» · «Очистить» · «Получать»; «Передавать Pass Card между кристаллами» · «Включить» (net-13) */
 .people__groupbar,
 .people__pass {
   display: flex;
@@ -170,15 +114,32 @@
   gap: 8px;
 }
 
-/* «Показать визитку» в окне подключения */
+/* «Показать Pass Card» in the connect window */
 .people__connect {
   display: grid;
   gap: 6px;
   font-size: var(--t-label);
 }
-.people__nothere {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+
+/* the own card in «Профиль», and the card on the page of a person */
+.people__own {
+  --pass-w: 100%;
+  --pass-h: 16.875rem;
+  display: grid;
+  grid-template-columns: minmax(0, 26.75rem);
+  justify-content: center;
+  padding: var(--s-sm) 0 var(--s-md);
+}
+/* who sees it: a line for each state */
+.people__place {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The card and the editor have the same face and the same place. */
+.people__own > :first-child {
+  max-width: 100%;
+}
+.people__own + .setgroup {
+  margin-top: 0;
 }

@@ -23,7 +23,7 @@ def ids(conn) -> list[str]:
 def test_p8_21_remove_undo_restore_keep_an_added_style_and_the_last_one_stays(kb):
     styles.add(kb, (HERE / "nature.csl").read_bytes())
     styles.remove(kb, "apa")
-    assert "apa" not in ids(kb)
+    assert "apa" in ids(kb)                       # removed by the old API, still a shipped style
     styles.undo(kb, "apa")
     assert "apa" in ids(kb)
     for style_id in ("apa", "ieee", "nature"):
@@ -42,22 +42,20 @@ def test_p8_21_remove_undo_restore_keep_an_added_style_and_the_last_one_stays(kb
         styles.add(kb, changed)
     assert replace.value.code == "style_replace"
     assert styles.add(kb, changed, replace=True)["name"] == "Nature, mine"
-    for style_id in ids(kb)[:-1]:
+    for style_id in ids(kb):
         styles.remove(kb, style_id)
-    with pytest.raises(styles.StyleRefused) as last:
-        styles.remove(kb, ids(kb)[0])
-    assert last.value.code == "style_last"
+    assert ids(kb) == SHIPPED
 
 
-def test_p8_22_the_last_choice_removed_opens_on_elsevier_and_without_it_on_the_first(kb):
-    styles.use(kb, "ieee")
-    assert styles.last(kb) == "ieee"
-    styles.remove(kb, "ieee")
-    assert styles.last(kb) == "elsevier-with-titles"
+def test_p8_22_the_last_added_style_removed_opens_on_the_shipped_default(kb):
+    styles.add(kb, (HERE / "nature.csl").read_bytes())
+    styles.use(kb, "nature")
+    assert styles.last(kb) == "nature"
+    styles.remove(kb, "nature")
     styles.remove(kb, "elsevier-with-titles")
-    assert styles.last(kb) == ids(kb)[0] == "elsevier-harvard"
+    assert styles.last(kb) == "elsevier-with-titles"
     with pytest.raises(styles.StyleUnknown):
-        styles.render([], "ieee", conn=kb)
+        styles.render([], "nature", conn=kb)
 
 
 def test_p8_25_a_dependent_style_prints_by_its_parent_needs_it_and_works_after_it_is_removed(kb):

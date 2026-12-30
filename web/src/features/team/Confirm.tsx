@@ -1,10 +1,12 @@
-// One confirmation for a destructive action of the team section: it says what happens, once.
+// One question before an action that takes something away or costs something: it says what happens, once.
 import { Button } from "@heroui/react";
 import { type ReactNode, useId, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { Window, WindowFoot } from "../../ui/Window";
+import { Guard, useLoss } from "../connections/Guard";
 import { teamError } from "./words";
+import "../settings/i18n/load";
 import "./i18n/load";
 import "./team-dialogs.css";
 
@@ -17,9 +19,11 @@ export function Confirm({
   run,
   children,
   ready = true,
+  dirty = false,
+  calm,
 }: {
   title: string;
-  text: string;
+  text?: string | string[];
   extra?: string;
   /** More of the dialog under the text: a box such as «Вошли за 7 дней». */
   children?: ReactNode;
@@ -29,11 +33,17 @@ export function Confirm({
   run: () => Promise<unknown>;
   /** false — the action waits (fresh data for the dialog is on its way). */
   ready?: boolean;
+  /** Something is typed in it: closing asks first. */
+  dirty?: boolean;
+  /** Nothing goes for good: the confirm button is not red. */
+  calm?: boolean;
 }) {
   const { t } = useTranslation();
   const ids = useId();
+  const lines = Array.isArray(text) ? text : text ? [text] : undefined;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const guard = useLoss(dirty, onClose);
   const go = async () => {
     setBusy(true);
     setFailure("");
@@ -46,41 +56,45 @@ export function Confirm({
     }
   };
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
-      isDismissable
-      className="modal-overlay"
+    <Window
+      title={title}
+      role="alertdialog"
+      describedBy={lines?.map((_, i) => `${ids}-text-${i}`).join(" ")}
+      busy={busy}
+      onOpenChange={(open) => !open && guard.close()}
     >
-      <Modal className="modal teamdlg">
-        <Dialog className="modal__in" role="alertdialog" aria-describedby={`${ids}-text`}>
-          <Heading slot="title">{title}</Heading>
-          <p id={`${ids}-text`} className="teamdlg__muted">
-            {text}
-          </p>
-          {extra && <p className="teamdlg__note">{extra}</p>}
-          {children}
-          {failure && (
-            <p className="crymerge__error" role="alert">
-              {failure}
-            </p>
-          )}
-          <div className="crymerge__actions">
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+      {lines?.map((line, i) => (
+        <p key={line} id={`${ids}-text-${i}`} className="teamdlg__muted">
+          {line}
+        </p>
+      ))}
+      {extra && <p className="teamdlg__note">{extra}</p>}
+      {children}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={t("storage.lose_text")} back={guard.back} onClose={onClose} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" onPress={guard.close} isDisabled={busy}>
               {t("team.cancel")}
             </Button>
             <Button
               size="sm"
-              variant="danger"
+              variant={calm ? "primary" : "danger"}
               isPending={busy || !ready}
               isDisabled={!ready}
               onPress={() => void go()}
             >
               {action}
             </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          </>
+        )}
+      </WindowFoot>
+    </Window>
   );
 }

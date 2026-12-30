@@ -1,7 +1,9 @@
-"""Local model downloads and transient dictation through the same HTTP interface as the browser."""
+"""Transient dictation through the same HTTP interface as the browser and the turns of its recognitions; the models are
+in test_speech_models."""
 import io
 import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -21,57 +23,122 @@ def audio(frames=1600, rate=speech.RATE):
     return out.getvalue()
 
 
-@pytest.mark.parametrize('bad', ['https://outside.test/foo', '../folder', 'org/../folder', 'C:\\folder', 'z/a.git', None])
-def test_model_ids_are_hub_ids(bad):
-    with pytest.raises(speech.SpeechError, match='speech_model_id'):
-        speech.repo_id(bad)
+def refused(code):
+    return pytest.raises(speech.SpeechError, match=f'^{code}$')
 
 
-def test_download_keeps_working_selection_on_failure_and_restart(tmp_path, monkeypatch):
-    service = speech.Speech(tmp_path)
-    started, release = threading.Event(), threading.Event()
-    threads = []
-    original = threading.Thread
+class Turn:
+    """The lock of the model that says when a last recognition stands in the line."""
 
-    def thread(**args):
-        t = original(**args)
-        threads.append(t)
-        return t
+    def __init__(self):
+        self.lock, self.waits = threading.Lock(), threading.Event()
+        self.release = self.lock.release
 
-    def download(model, directory):
-        directory.mkdir(parents=True, exist_ok=True)
-        started.set()
-        assert release.wait(5)
+    def acquire(self, blocking=True, timeout=-1):
+        if timeout == speech.WAIT:
+            self.waits.set()
+        return self.lock.acquire(blocking, timeout)
 
-    monkeypatch.setattr(speech.threading, 'Thread', thread)
-    monkeypatch.setattr(speech, 'find_spec', lambda _: True)
-    monkeypatch.setattr(speech, '_download', download)
-    monkeypatch.setattr(speech, '_load', lambda _: object())
-    a, b = 'test/voice-one', 'other/voice-two'
-    assert service.install(a)['downloading'] == a
-    assert started.wait(5)
-    assert service.install(a)['downloading'] == a
-    with pytest.raises(speech.SpeechError, match='speech_download_busy'):
-        service.install(b)
-    with pytest.raises(speech.SpeechError, match='speech_model_missing'):
-        service.configure({'model': a})
-    release.set()
-    threads[0].join(5)
-    assert service.status()['model'] == a
-    monkeypatch.setattr(speech, '_load', lambda _: (_ for _ in ()).throw(speech.SpeechError(422, 'speech_model_incompatible')))
-    service.install(b)
-    threads[-1].join(5)
-    assert service.status()['failure'] == {'model': b, 'code': 'speech_model_incompatible'}
-    assert service.status()['model'] == a
-    monkeypatch.setattr(speech, '_load', lambda _: object())
-    service.install(b)
-    threads[-1].join(5)
-    assert service.status()['model'] == a
-    assert service.status()['failure'] is None
-    service.configure({'model': b, 'language': 'en'})
-    restarted = speech.Speech(tmp_path).status()
-    assert restarted['model'] == b and restarted['language'] == 'en'
-    assert {m['id'] for m in restarted['models'] if m['installed']} == {a, b}
+
+class Engine:
+    """The second segment comes when the test lets it; an error in its place is raised."""
+
+    def __init__(self, second='слово'):
+        self.second, self.heard = second, []
+        self.began, self.go = threading.Event(), threading.Event()
+
+    def transcribe(self, samples, **options):
+        self.heard.append(len(samples))
+        return self.segments(), SimpleNamespace(language='ru')
+
+    def segments(self):
+        yield SimpleNamespace(text='Каждое')
+        self.began.set()
+        assert self.go.wait(5)
+        if isinstance(self.second, Exception):
+            raise self.second
+        yield SimpleNamespace(text=self.second)
+
+
+@pytest.fixture
+def service(tmp_path):
+    """Two models on the disk, the first is chosen."""
+    made = speech.Speech(tmp_path)
+    for model in ('test/one', 'test/two'):
+        made._folder(model).mkdir(parents=True)
+        (made._folder(model) / '.ready').write_text(model)
+    made.configure({'model': 'test/one'})
+    made.inference = Turn()
+    return made
+
+
+def test_the_last_recognition_is_not_refused_while_a_part_runs(service, monkeypatch):
+    engine = Engine()
+    monkeypatch.setattr(speech, '_load', lambda _: engine)
+    with ThreadPoolExecutor() as pool:
+        part = pool.submit(service.transcribe, audio(), part=True)
+        assert engine.began.wait(5)
+        last = pool.submit(service.transcribe, audio(frames=3200))
+        assert service.inference.waits.wait(5)
+        with refused('speech_busy'):
+            service.transcribe(audio(), part=True)
+        engine.go.set()
+        with refused('speech_busy'):                # it ended at its next segment
+            part.result(5)
+        assert last.result(5) == {'text': 'Каждое слово', 'language': 'ru'}
+    assert engine.heard == [1600, 3200]
+    assert service.transcribe(audio(), part=True)['text'] == 'Каждое слово'
+
+
+def test_the_wait_outlasts_a_failed_part_and_a_changed_model(service, monkeypatch):
+    engines = {'one': Engine(RuntimeError('broken')), 'two': Engine('другое')}
+    engines['two'].go.set()
+    monkeypatch.setattr(speech, '_load', lambda folder: engines[folder.name])
+    with ThreadPoolExecutor() as pool:
+        part = pool.submit(service.transcribe, audio(), part=True)
+        assert engines['one'].began.wait(5)
+        last = pool.submit(service.transcribe, audio())
+        assert service.inference.waits.wait(5)
+        assert service.configure({'model': 'test/two'})['model'] == 'test/two'
+        with refused('speech_busy'):
+            service.remove('test/one')
+        engines['one'].go.set()
+        with refused('speech_transcription_failed'):
+            part.result(5)
+        assert last.result(5)['text'] == 'Каждое другое'
+    assert service.remove('test/one')['model'] == 'test/two'
+
+
+def test_the_wait_has_an_end(service, monkeypatch):
+    monkeypatch.setattr(speech, 'WAIT', 0.01)
+    service.inference.acquire()
+    with refused('speech_busy'):
+        service.transcribe(audio())
+    assert service.last == 0
+
+
+def test_the_microphone_loads_the_model_once(service, monkeypatch):
+    loading, go, loaded = threading.Event(), threading.Event(), []
+
+    def load(folder):
+        loaded.append(folder.name)
+        loading.set()
+        assert go.wait(5)
+        return Engine()
+
+    monkeypatch.setattr(speech, '_load', load)
+    assert service.warm() == {'model': 'test/one'}
+    assert loading.wait(5)
+    service.warm()
+    go.set()
+    for thread in threading.enumerate():
+        if thread.name == 'amemo-speech-warm':
+            thread.join(5)
+    service.warm()
+    assert loaded == ['one'] and service.engine_id == 'test/one'
+    service._save({'model': None, 'language': 'auto'})
+    with refused('speech_model_missing'):
+        service.warm()
 
 
 def test_audio_size_and_format_checked_before_inference(tmp_path):
@@ -105,9 +172,19 @@ def test_owner_http_transcribes_without_creating_a_record(serve, monkeypatch):
     c.get('/api/v1/session', headers=SAME).raise_for_status()
     assert c.get(route, headers=SAME).json()['model'] is None
     assert c.post(route+'/models', json={'model': '../invalid'}, headers=SAME).json()['code'] == 'speech_model_id'
+    assert c.post(route+'/models/cancel', headers=SAME).json()['download'] is None
+
+    def no_tokenizer(link):
+        raise speech.SpeechError(422, 'speech_model_file', file='tokenizer.json')
+
+    monkeypatch.setattr(speech.speech_models, 'look', no_tokenizer)
+    refused = c.post(route+'/models/check', json={'link': 'huggingface.co/other/voice'}, headers=SAME)
+    assert refused.status_code == 422
+    assert (refused.json()['code'], refused.json()['file']) == ('speech_model_file', 'tokenizer.json')
     assert c.post(route+'/transcribe', content=audio(), headers={'Content-Type': 'audio/wav'}).status_code == 403
     assert c.post(route+'/transcribe', json={}, headers=SAME).status_code == 415
     assert c.post(route+'/transcribe', content=audio(), headers=WAV).json()['code'] == 'speech_model_missing'
+    assert c.post(route+'/warm', headers=SAME).json()['code'] == 'speech_model_missing'
     model = 'test/multilingual'
     service = c.app.state.speech
     path = service._folder(model)
@@ -122,6 +199,11 @@ def test_owner_http_transcribes_without_creating_a_record(serve, monkeypatch):
 
     monkeypatch.setattr(speech, '_load', lambda _: Model())
     assert c.put(route, json={'model': model, 'language': 'ru'}, headers=SAME).json()['model'] == model
+    assert c.post(route+'/models/remove', json={'model': model}, headers=SAME).json()['code'] == 'speech_model_chosen'
+    warm = c.post(route+'/warm', headers=SAME)
+    assert warm.status_code == 202 and warm.json() == {'model': model}
+    with service.inference:                         # a part is refused at once, the last one would wait
+        assert c.post(route+'/transcribe?part=1', content=audio(), headers=WAV).json()['code'] == 'speech_busy'
     with c.app.state.pool.connection() as conn:
         before = conn.execute('select count(*) from atom').fetchone()[0]
     result = c.post(route+'/transcribe', content=audio(), headers=WAV)

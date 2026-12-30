@@ -61,9 +61,12 @@ SCHEMA: dict[str, dict[str, tuple[bool, str]]] = {
     # name is absent in a revocation (gone) and in a pointer (now): amemo/people.py checks which fields go together
     "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (OPT, "str"), "about": (OPT, "str"),
              "was": (OPT, "strs"), "now": (OPT, "str"), "not": (OPT, "true"), "gone": (OPT, "true"),
-             "key": (OPT, "str")},
+             "key": (OPT, "str"), "site": (OPT, "str"), "link": (OPT, "str")},
     "crystal": {"crystal": (REQ, "str"), "url": (REQ, "str"), "was": (OPT, "str"), "n": (REQ, "int"),
                 "id": (REQ, "str")},
+    # владелец id назначил владельцем to; moved — отпечаток его последнего «Нового адреса» (amemo/owner_chain.py)
+    "owner": {"crystal": (REQ, "str"), "id": (REQ, "str"), "to": (REQ, "str"), "n": (REQ, "int"),
+              "moved": (OPT, "str")},
 }
 FIELDS: dict[str, frozenset[str]] = {what: frozenset(COMMON) | frozenset(fields) for what, fields in SCHEMA.items()}
 # закрытые списки значений: незнакомое значение — unchecked

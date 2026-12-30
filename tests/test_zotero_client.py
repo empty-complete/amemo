@@ -3,6 +3,7 @@
 import hashlib
 import http.client
 import http.server
+import itertools
 import threading
 import urllib.request
 from pathlib import Path
@@ -156,6 +157,18 @@ def test_p9_1_changed_and_removed_items(zotero):
     assert trash == ["T2T3T4T5"]
 
 
+def test_groups_by_number_and_name_in_both_shapes(zotero, monkeypatch):
+    assert client.groups(base=zotero.base) == []
+    zotero.add_group(42, "Лаборатория")
+    assert client.groups(base=zotero.base) == [{"id": 42, "name": "Лаборатория"}]
+    rows = [{"id": 7, "data": {"id": 7, "name": "Фасады"}}, {"data": {"id": 8, "name": "Стекло"}},
+            {"id": "9", "name": "Узлы"}, {"id": 10}, {"name": "без номера"}, {"id": "x"}, "мусор"]
+    # an answer that does not know start repeats itself: the list still ends
+    monkeypatch.setattr(client, "pages", lambda *a, **kw: itertools.repeat(client.Page(rows, 0, None, None, None)))
+    assert client.groups() == [{"id": 7, "name": "Фасады"}, {"id": 8, "name": "Стекло"}, {"id": 9, "name": "Узлы"},
+                               {"id": 10, "name": "10"}]
+
+
 def test_p9_1_deleted_answers_404(zotero):
     with pytest.raises(ZoteroError) as e:
         client.versions("deleted", since=0, base=zotero.base)
@@ -189,7 +202,17 @@ def test_only_the_local_http_api(zotero):
     for base in ("https://localhost:23119/api/", "file:///tmp/api/", "http://localhost:23119/"):
         with pytest.raises(ValueError):
             client.state(base=base)
-    assert client.ZOTERO_URL == "http://localhost:23119/api/"
+    # not localhost: on Windows it means ::1 first, where Zotero does not listen, and every request waits for a refusal
+    assert client.ZOTERO_URL == "http://127.0.0.1:23119/api/"
+
+
+def test_bytes_go_only_to_this_zotero_whatever_name_it_gives_itself():
+    for named in ("http://localhost:23119/upload/1?k=2", "http://127.0.0.1:23119/upload/1?k=2"):
+        assert client._local_upload(named, client.ZOTERO_URL) == "http://127.0.0.1:23119/upload/1?k=2"
+    for named in ("http://localhost:23120/u", "https://localhost:23119/u", "http://example.org:23119/u",
+                  "http://localhost:23119@example.org/u"):
+        with pytest.raises(ZoteroError):
+            client._local_upload(named, client.ZOTERO_URL)
 
 
 # --- П9.3, П9.13: заголовки

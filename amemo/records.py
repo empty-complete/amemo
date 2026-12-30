@@ -61,6 +61,7 @@ from .cite import citekeys
 from .ids import uuid7
 
 Target = Literal["atom"]
+TextRefs = dict[tuple[str, str], list[tuple[int, str, str]]]  # (поле, язык) → (начало, адрес, @имя или облачный id)
 PREFIX = {"atom": "atm", "entity": "atm"}          # entity — устаревшее имя той же записи (до 0.3.0)
 TARGET = {"atm": "atom", "ent": "atom"}            # ent: — постоянный псевдоним atm:
 SCHEMA_VERSION = {"atom": "amem.atom/1"}
@@ -72,7 +73,12 @@ _KEY = re.compile(r"[a-z0-9][a-z0-9_.]*")
 
 
 class RecordError(ValueError):
-    pass
+    """Запись не принята. code — у отказа, до которого человек доходит на экране: у кода есть свои слова
+    (error.code.*); без кода у службы — 400 bad_request."""
+
+    def __init__(self, message: str = "", *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class PersonalFile(RecordError):
@@ -102,6 +108,7 @@ class Item:
     proposal: bool = False
     parents: list[uuid.UUID] | None = None      # atom_revision.parents (0059): wire ids of the revisions it comes from
     together: dict | None = None                # atom_revision.together (0065): a revision of a shared text
+    text_refs: TextRefs = field(default_factory=dict)      # только новые ссылки, написанные программой
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -235,6 +242,29 @@ def new_changeset(conn, *, agent: str, reason: str | None, at: datetime | None =
                           at=at or _now())
 
 
+def present_sql(atom: str) -> str:
+    """SQL: действующая ревизия одной записи (то же, что atom_current) — для запроса о немногих записях:
+    JOIN {present_sql('a.id')} c ON true. Соединение с самим представлением читает и сортирует ревизии всей базы:
+    условие на другую таблицу внутрь него не попадает. atom — выражение SQL из кода, не из запроса."""
+    return (f"LATERAL (SELECT r.id, r.n, r.origin, r.payload FROM atom_revision r WHERE r.atom_id = {atom} "
+            "AND r.review_state <> 'declined' ORDER BY (r.review_state = 'pending'), r.n DESC LIMIT 1)")
+
+
+def in_use_sql(atom: str) -> str:
+    """SQL: запись в обороте — не убрана, не отклонена и не заменена другой. Только такие считают папки, кристаллы,
+    виды, теги и карта. atom — таблица atom или её псевдоним в запросе."""
+    return f"{atom}.status NOT IN ('rejected', 'deprecated', 'superseded')"
+
+
+def library_row_sql(atom: str) -> str:
+    """SQL: запись — строка библиотеки. Карточка документа ею не бывает (литература 5.7): она живёт в «Документах».
+    Одно условие у списка записей и у чисел папок, иначе число рядом с папкой не то, что в ней видно."""
+    from . import visibility
+
+    return (f"({atom}.kind <> 'document' OR NOT EXISTS (SELECT 1 FROM atom_revision kc "
+            f"WHERE kc.id = {visibility.current_sql(f'{atom}.id')} AND kc.payload ? 'bib'))")
+
+
 def _last_change_sql(target: Target) -> str:
     """Время последнего изменения записей вида target из массива %(ids)s: статус, ревизия, решение проверки,
     перенос в папку (folder_log, amemo/folders.py). Новое изменение — не раньше его."""
@@ -313,6 +343,25 @@ def follow(conn: psycopg.Connection, record_id: uuid.UUID) -> uuid.UUID:
     return record_id
 
 
+def follow_many(conn: psycopg.Connection, ids) -> dict[uuid.UUID, uuid.UUID]:
+    """follow для многих записей: запрос на шаг переадресации, а не на запись. {id: конец переадресации}."""
+    from . import visibility
+
+    ends = {i: i for i in ids}
+    asked = list(ends)
+    for _ in range(REDIRECT_HOPS):
+        if not asked:
+            break
+        moved = dict(conn.execute(
+            "SELECT DISTINCT ON (l.src_atom) l.src_atom, l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom "
+            f"AND a.status = 'superseded' WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
+            "AND l.rel = 'merged_into' AND l.src_atom = ANY(%s) AND l.retired_at IS NULL "
+            "ORDER BY l.src_atom, l.created_at DESC", (asked,)).fetchall())
+        ends = {i: moved.get(at, at) for i, at in ends.items()}
+        asked = list(set(moved.values()))
+    return ends
+
+
 def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None, *,
             follow_merge: bool = False, preserving: bool = False) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
@@ -341,6 +390,25 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     return "atom", (follow(conn, row[0]) if follow_merge else row[0])
 
 
+def resolve_many(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, uuid.UUID]:
+    """resolve(follow_merge=True) для многих ссылок: запрос на UUID, запрос на ключи и follow_many. {ссылка: запись};
+    ссылки, записи которой нет, в ответе нет, не та ссылка — RecordError."""
+    from . import visibility
+
+    asked = {ref: parse_ref(ref)[1:] for ref in refs}
+    ids = list({i for i, _ in asked.values() if i is not None})
+    keys = list({k for _, k in asked.values() if k is not None})
+    seen = visibility.sql("atom")
+    there = {r[0] for r in conn.execute(f"SELECT id FROM atom WHERE id = ANY(%s) AND {seen}", (ids,))} if ids else set()
+    # the order of resolve: the main crystal, the own ones, the copies of cloud crystals, the least id
+    named = dict(conn.execute(
+        f"SELECT DISTINCT ON (key) key, id FROM atom WHERE key = ANY(%s) AND {seen} ORDER BY key, "
+        f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id", (keys,)).fetchall()) if keys else {}
+    ends = follow_many(conn, there | set(named.values()))
+    found = {ref: i if i is not None else named.get(k) for ref, (i, k) in asked.items()}
+    return {ref: ends[i] for ref, i in found.items() if i in ends}
+
+
 def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crystal: uuid.UUID | None = None) -> str:
     """@имя, ключ или UUID → каноническая ссылка atm:<UUID> (и для ent:); цель должна существовать.
 
@@ -360,10 +428,20 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crysta
     return f"{PREFIX[target]}:{record_id}"
 
 
-def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], crystal=None) -> dict:
+def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], crystal=None, *,
+                     text_refs: TextRefs | None = None) -> dict:
     body = {**payload}
     for path in canon.ref_fields(target):
         _replace(conn, body, path.split("."), refs, "", crystal)
+    for (key, slot), links in (text_refs or {}).items():
+        text = payload[key][slot]
+        parts, last = [], 0
+        for at, ref, address in links:
+            if at < last or not text.startswith(ref, at):
+                raise RecordError(f"{key}.{slot}: the text changed after checking {ref}")
+            parts.extend((text[last:at], resolve_ref(conn, address, refs, crystal)))
+            last = at + len(ref)
+        body[key] = {**body[key], slot: "".join(parts) + text[last:]}
     return body
 
 
@@ -437,7 +515,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     """Ссылки тела → UUID, каноническая форма, хэш; ошибка — с меткой записи."""
     target = plan.item.target
     try:
-        resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal)
+        resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal, text_refs=plan.item.text_refs)
         resolved = _to_versions_there(conn, resolved, plan.crystal)
         resolved = attachments.pin(conn, resolved)
         body = canon.canonical(resolved, target)
@@ -568,8 +646,8 @@ def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> No
         if prefix in ("atm", "ent"):
             row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (rest,)).fetchone()
             if row is None or row[0] != home:
-                raise RecordError(f"{label}: cross_crystal: {ref} is not a record of this team crystal — publish it "
-                                  "into the team crystal first")
+                raise RecordError(f"{label}: cross_crystal: {ref} is not a record of this cloud crystal — publish it "
+                                  "into the cloud crystal first")
         elif prefix == "obj":
             if scope[0] == "client":
                 owned = conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
@@ -743,8 +821,9 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
 
 def _hide_outdated_links(conn, target: Target, record_id: uuid.UUID) -> None:
     """In the writer's own transaction, after an atom's current revision or status may have changed: a published
-    machine link pinned to an older revision (or to an inactive atom) is retired at once and its decision becomes
-    stale (link_review.reconcile), so no read path shows it until a new review. Manual links are never touched."""
+    machine link pinned to an older revision (or to a replaced atom) is retired at once and its decision becomes
+    stale (link_review.reconcile), so no read path shows it until a new review. Those of an atom put away or refuted
+    only rest (link_review.shown_sql). Manual links are never touched."""
     from . import link_review
     link_review.reconcile(conn, atoms=[record_id])
 
@@ -787,10 +866,11 @@ def _refresh_many(conn, target: Target, record_ids) -> None:
                 conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
                              (record_id, edition_of, valid))
         except psycopg.errors.UniqueViolation as e:
-            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") \
-                from e
+            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal",
+                              code="key_taken") from e
         except psycopg.errors.ExclusionViolation as e:
-            raise RecordError("the validity period overlaps another edition of the same document") from e
+            raise RecordError("the validity period overlaps another edition of the same document",
+                              code="edition_overlap") from e
 
 
 def _log_status(conn, target, record_id, status, agent, reason, at) -> None:
@@ -828,8 +908,10 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
             source_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (src,)).fetchone()
             dest_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (dst,)).fetchone()
             concept = registry.concept(conn, source_home, "rel", rel)
-            if source_home != dest_home and concept != registry.concept(conn, dest_home, "rel", rel):
-                raise RecordError(f"link {rel}: endpoint ontologies disagree")
+            if source_home != dest_home:
+                other = registry.concept(conn, dest_home, "rel", rel)
+                if not registry.same_relation(rel, concept and concept[0], other and other[0]):
+                    raise RecordError(f"link {rel}: endpoint ontologies disagree")
         else:
             concept = conn.execute("SELECT data FROM concept WHERE scheme='rel' AND code=%s", (rel,)).fetchone()
         if concept is None:
@@ -844,10 +926,10 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
         homes = conn.execute("SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id = %s::uuid DESC",
                              ([src, dst], src)).fetchall()
         if len(homes) == 2 and homes[0][0] != homes[1][0] and _closed(conn, homes[0][0]) is not None:
-            # the record of the team crystal is src (first); the other end is named, so the editor offers to publish
+            # the record of the cloud crystal is src (first); the other end is named, so the editor offers to publish
             # it instead of only failing
-            raise RecordError(f"link {rel}: cross_crystal: atm:{dst} — a record of a team crystal cannot link to a "
-                              "record of another crystal; publish it into the team crystal first")
+            raise RecordError(f"link {rel}: cross_crystal: atm:{dst} — a record of a cloud crystal cannot link to a "
+                              "record of another crystal; publish it into the cloud crystal first")
     except RecordError as e:
         raise RecordError(f"{label}: {e}") from e
     ends = [(src, dst)] + ([(dst, src)] if concept[0].get("symmetric") else [])
@@ -1029,7 +1111,7 @@ def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *
         require_completion_links(conn, record_id)
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
-    _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
+    _hide_outdated_links(conn, target, record_id)  # a replaced atom keeps no machine link on the map
     if current[0] == "superseded":
         _end_redirect(conn, record_id, agent=agent, at=at)
 
@@ -1080,16 +1162,29 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
         # как у писателей: проекция считается после чужой записи; решение не раньше записи, даже если часы ушли назад
         last = _lock(conn, target, record_id)
         at = max(_now(), last)
+        # принятое новое оформление (tags.lay_out) — те же слова, что и у текста, с которого его сняли (details.tidied):
+        # пока этот текст действует, всё, что на нём держалось, переходит к новому
+        laid = conn.execute(
+            "SELECT o.id, o.n, o.payload FROM atom_revision w "
+            "JOIN review_item i ON i.record_id = w.atom_id AND i.atom_revision_id = w.id "
+            f"JOIN {present_sql('w.atom_id')} c ON c.n < w.n "
+            "JOIN atom_revision o ON o.id = c.id AND o.content_hash = i.details->>'tidied' "
+            "WHERE w.id = %s LIMIT 1", (revision_id,)).fetchone() if accept and target == "atom" else None
         try:
             conn.execute(f"UPDATE {target}_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
                          "WHERE id = %s", ("accepted" if accept else "declined", agent, at, revision_id))
         except psycopg.errors.RaiseException as e:
+            if str(e).startswith("amemo_right:"):
+                raise                                 # an agent that only reads this crystal (0096)
             raise RecordError(f"the revision {revision_id} is not waiting for review — it is already decided") from e
         try:
             _refresh(conn, target, record_id)
             search.refresh_record(conn, target, record_id)
         except RecordError as e:
             raise RecordError(f"{PREFIX[target]}:{record_id}: {e}") from e
+        if laid is not None:
+            from . import carried
+            carried.follow(conn, record_id, laid, revision_id, at)
         _hide_outdated_links(conn, target, record_id)
         legacy_entities.upgrade_one(conn, record_id)
 
@@ -1108,8 +1203,9 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
       пакета;
     - ревизия пакета ждёт проверки — отклоняется (текущей она и не была);
     - запись после пакета правили ещё (его ревизия уже не текущая) — не трогается, попадает в skipped:
-      отмена не затирает чужую позднейшую правку.
-    Связи, созданные пакетом и ещё действующие, выводятся из оборота. Ответ: changeset_id отмены, reverted,
+      при такой записи остаются и связи, поставленные от неё.
+    Остальные действующие связи пакета выводятся из оборота. Что вернула отмена прежней отмены этого же пакета
+    (way_back.undo) — тоже его: пакет отменяется ещё раз. Ответ: changeset_id отмены, reverted,
     retired, restored, declined, skipped [{ref, why}], links — число выведенных связей."""
     from . import legacy_entities, review
 
@@ -1117,7 +1213,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
     cs = as_uuid(changeset_id, "changeset_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
-        row = conn.execute("SELECT state, created_at, check_report->>'format' FROM changeset WHERE id = %s",
+        row = conn.execute("SELECT state, created_at, report_format FROM changeset WHERE id = %s",
                            (cs,)).fetchone()
         if row is None:
             raise RecordNotFound(f"no changeset {cs}")
@@ -1125,10 +1221,21 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             raise RecordError(f"the changeset {cs} was rejected by the check: it wrote nothing to revert")
         if row[2] == authorship.TAG_REPORT:
             # a general revert would reset the status of each record and close its review items
-            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead")
+            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead",
+                              code="tag_rename")
+        if row[2] == authorship.FORM_REPORT:
+            raise RecordError(f"the changeset {cs} only tidied the layout: restore the version before it on the page "
+                              "of the record instead", code="layout_tidied")
         made_at = row[1]
+        back = put_back(conn, cs)
         revisions = [("atom", *r) for r in conn.execute(
-            "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]
+            "SELECT r.atom_id, r.id, r.n, r.review_state FROM atom_revision r WHERE r.changeset_id = %(cs)s "
+            # its edit that was asked about again (needs._record_back): the item keeps the batch
+            "OR (r.changeset_id = ANY(%(back)s::uuid[]) AND r.review_state IN ('pending', 'accepted') AND EXISTS "
+            "(SELECT 1 FROM review_item i WHERE i.atom_revision_id = r.id AND i.changeset_id = %(cs)s))",
+            {"cs": cs, "back": back}).fetchall()]
+        asked = {r[1] for r in revisions if r[4] in ("pending", "accepted")}
+        newest = {r[1]: r[2] for r in sorted(revisions, key=lambda r: r[3]) if r[4] in ("none", "accepted")}
         pairs = sorted({(t, record_id) for t, record_id, *_ in revisions}, key=lambda pair: pair[1])
         last = _lock_many(conn, pairs)                 # порядок блокировок — как у commit: по id записи
         at = max(_now(), last) if last is not None else _now()
@@ -1138,10 +1245,12 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
         out = {"changeset_id": str(new_cs), "reverted": str(cs), "retired": [], "restored": [], "declined": [],
                "skipped": [], "links": 0}
         touched = []
+        whole: list[uuid.UUID] = []                    # записи, которые остаются целиком, со связями пакета
         for t, record_id, revision_id, n, state in sorted(revisions, key=lambda r: (str(r[1]), r[3])):
             ref = f"{PREFIX[t]}:{record_id}"
             if state == "declined":
-                out["skipped"].append({"ref": ref, "why": "declined"})
+                if record_id not in asked:             # иначе о ней спросили снова: та ревизия — ниже
+                    out["skipped"].append({"ref": ref, "why": "declined"})
                 continue
             if state == "pending":
                 conn.execute(f"UPDATE {t}_revision SET review_state = 'declined', reviewed_by = %s, reviewed_at = %s "
@@ -1149,10 +1258,12 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 out["declined"].append(ref)
                 touched.append((t, record_id))
                 continue
-            # a later tag rename changed a label, not the text: the revision of the batch still holds it
+            # a later tag rename or a tidied layout is not a new text: the revision of the batch still holds it
             current = authorship.text_head(conn, record_id)
-            if current is None or current[0] != revision_id:
+            if current is None or (current[0] != revision_id and not (newest[record_id] == revision_id
+                                                                       and _written_by(conn, current[0], back))):
                 out["skipped"].append({"ref": ref, "why": "changed_later"})
+                whole.append(record_id)
                 continue
             status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
             # a merge (accepting a proposed version) has two parents, the main version before it and the proposal:
@@ -1196,13 +1307,27 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             search.refresh_record(conn, t, record_id)
             review.close_stale(conn, t, record_id, at=at)
             _hide_outdated_links(conn, t, record_id)
-        _lock_published(conn, "SELECT id FROM link WHERE changeset_id = %s AND retired_at IS NULL", (cs,))
+        batches = [cs, *back]
+        _lock_published(conn, "SELECT id FROM link WHERE changeset_id = ANY(%s::uuid[]) AND retired_at IS NULL",
+                        (batches,))
         retired = [r[0] for r in conn.execute(
-            "UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s WHERE changeset_id = %s "
-            "AND retired_at IS NULL RETURNING id", (at, new_cs, cs)).fetchall()]
+            "UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s "
+            "WHERE changeset_id = ANY(%s::uuid[]) AND retired_at IS NULL AND src_atom <> ALL(%s::uuid[]) RETURNING id",
+            (at, new_cs, batches, whole)).fetchall()]
         _unpublish(conn, retired, "reverted", at)
         out["links"] = len(retired)
     return out
+
+
+def put_back(conn, cs: uuid.UUID) -> list[uuid.UUID]:
+    """The changesets in which the reverting of the batch cs was undone (authorship.back_report)."""
+    return [r[0] for r in conn.execute("SELECT id FROM changeset WHERE report_format = %s "
+                                       "AND check_report->>'of' = %s", (authorship.BACK_REPORT, str(cs))).fetchall()]
+
+
+def _written_by(conn, revision_id: uuid.UUID, batches: list[uuid.UUID]) -> bool:
+    return conn.execute("SELECT changeset_id = ANY(%s::uuid[]) FROM atom_revision WHERE id = %s",
+                        (batches, revision_id)).fetchone()[0]
 
 
 def _lock_published(conn, links_sql: str, params) -> None:

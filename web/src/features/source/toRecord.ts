@@ -3,7 +3,7 @@
 // /new?draft=<id> opens it. The card is the one whose range of pages (part) holds the page, else the only card of the
 // whole file; with two candidates none is set and the draft asks which one it is (write/SourcesEditor).
 import type { components } from "../../api/schema";
-import { draftKey, saveDraft } from "../write/drafts";
+import { newDraftId, ownDraftKey, saveDraft } from "../write/drafts";
 import { emptyDraft } from "../write/proposal";
 import type { Picked } from "./Selection";
 
@@ -34,13 +34,9 @@ export function cardFor(cards: FileCard[] | undefined, page: number): FileCard |
   return found.length === 1 ? found[0] : undefined;
 }
 
-export const quoteDraftKey = (id: string) => draftKey("new", `quote:${id}`);
-
 /** Writes the draft and gives its id for /new?draft=<id>. */
 export function quoteDraft(o: Obj, version: { n: number; digest?: string | null }, p: Picked): string {
-  const id = Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) =>
-    n.toString(16).padStart(8, "0"),
-  ).join("");
+  const id = newDraftId();
   const card = cardFor(o.cards, p.page);
   const draft = emptyDraft("note");
   draft.sources = [
@@ -55,6 +51,6 @@ export function quoteDraft(o: Obj, version: { n: number; digest?: string | null 
       ...(card ? { edition: card.id, edition_label: card.short || card.label } : {}),
     },
   ];
-  saveDraft(quoteDraftKey(id), draft);
+  saveDraft(ownDraftKey(id), draft);
   return id;
 }

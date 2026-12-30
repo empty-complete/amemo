@@ -1,0 +1,1634 @@
+/* The talk with Catalyst. One column for the list, the field and the empty talk: 16 | the words | 32, where the map of
+   the themes and the scrollbar lie. On touch 16 on each side, and 32 in the list beside a map. Elements between a card
+   and the list keep position: static, for the list counts from its own upper edge (scroll.ts). */
+.talk {
+  /* the text of a record, in the measure of a bubble */
+  --t-text: 0.9375rem;
+  --t-text-line: 1.375rem;
+  /* room for the time in the last line of a bubble */
+  --time: 2.75rem;
+  position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  color: var(--foreground);
+  background: var(--background);
+}
+.talk__top {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  height: 3rem;
+  padding: 0 var(--s-xs) 0 var(--s-md);
+}
+/* his name and after it, on the same line of letters, the name of the talk, quieter */
+.talk__who {
+  --field-height: 2rem;
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--s-sm);
+  min-width: 0;
+}
+/* Keep the same baseline even before there is a talk to name. */
+.talk__who::before {
+  content: "\200b";
+  width: 0;
+  margin-right: calc(-1 * var(--s-sm));
+  font-size: var(--t-label);
+  line-height: var(--field-height);
+}
+.talk__who > .brand {
+  flex: none;
+}
+.talk__who > h2 {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+.talk__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: var(--field-height);
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+.talk__name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.talk__name > svg {
+  flex: none;
+  color: var(--muted);
+}
+.talk__name[aria-expanded="true"] {
+  background: var(--select);
+  color: var(--foreground);
+}
+@media (hover: hover) {
+  .talk__name:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
+}
+.talk__rename {
+  flex: 1;
+  margin-right: 6px;
+  padding-inline: 7px;
+}
+.talk__mid {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-height: 0;
+}
+.talk__log {
+  --up: 0px;
+  --low: 0px;
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  mask: linear-gradient(to bottom, transparent, #000 var(--up), #000 calc(100% - var(--low)), transparent);
+}
+.talk__list {
+  padding: 0 1.5rem 1rem 1rem;
+}
+.talk__list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.talk__day {
+  padding: 1.25rem 0 0.75rem;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+  text-align: center;
+}
+.talk__day:first-child {
+  padding-top: var(--s-xs);
+}
+.talk__turn {
+  display: flow-root;
+}
+.talk__turn + .talk__turn {
+  margin-top: var(--s-md);
+}
+.talk__turn > * + * {
+  margin-top: var(--s-xs);
+}
+.talk__list > .tdeed {
+  margin-top: var(--s-md);
+}
+.talk__wait {
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: var(--s-md);
+  color: var(--muted);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+
+/* ---- bubbles ---- */
+.tmsg {
+  display: flex;
+}
+.tmsg[data-mine] {
+  justify-content: flex-end;
+}
+.tbub {
+  position: relative;
+  min-width: 0;
+  max-width: min(35rem, 100% - 1.5rem);
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 1rem 1rem 1rem 0;
+  background: var(--surface);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+  overflow-wrap: break-word;
+  /* the cloud becomes the bubble: its upper left corner stays */
+  transform-origin: 0 0;
+}
+.tbub > .cat-ui {
+  font-size: inherit;
+  line-height: inherit;
+}
+.tmsg[data-wide] .tbub {
+  width: min(35rem, 100% - 1.5rem);
+}
+.tmsg[data-mine] .tbub {
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 1rem 1rem 0;
+  background: var(--select);
+}
+/* its words are drawn a moment after it */
+.tbub:has(> .tbub__text > .prose:empty) {
+  visibility: hidden;
+}
+.tbub:focus {
+  outline: none;
+}
+.tbub:focus-visible {
+  border-radius: 1rem;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.tbub:focus-visible .tbub__tail {
+  visibility: hidden;
+}
+.tbub p:not(:where(.prose *)) {
+  margin: 0;
+}
+.tbub[data-muted] {
+  color: var(--muted);
+}
+.tbub__tail {
+  position: absolute;
+  bottom: -1px;
+  left: -9px;
+  width: 9px;
+  height: 12px;
+  pointer-events: none;
+}
+.tbub__tail > path:first-child {
+  fill: var(--surface);
+}
+.tbub__tail > path + path {
+  fill: none;
+  stroke: var(--border);
+}
+.tmsg[data-mine] .tbub__tail {
+  right: -8px;
+  bottom: 0;
+  left: auto;
+}
+.tmsg[data-mine] .tbub__tail > path {
+  fill: var(--select);
+}
+
+/* the words of an answer are the words of a record */
+.talk .prose,
+.talk .cm--edit {
+  --text-gap: 0.5rem;
+  --text-section: 0.75rem;
+  --text-after-head: 0.25rem;
+  --text-part: 0.75rem;
+  --text-after-sub: 0.125rem;
+}
+.talk .prose {
+  max-width: none;
+}
+.talk .prose a.wiki {
+  text-decoration-color: color-mix(in srgb, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+}
+.talk .prose :is(ul, ol) {
+  padding-left: 1.125rem;
+}
+.talk .prose table {
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.talk .prose :is(th, td) {
+  padding: 8px 12px 8px 0;
+}
+.talk .prose :is(th, td):last-child {
+  padding-right: 0;
+}
+.tbub__mine {
+  white-space: pre-wrap;
+}
+/* the time stands in the last line, or on one of its own when there is no room */
+.talk:lang(en) {
+  --time: 4rem;
+}
+.tbub__mine:not(:lang(en)) {
+  --time: 3rem;
+}
+.tbub__mine:not(:lang(en)):has(+ .tbub__time[data-long]) {
+  --time: 3.625rem;
+}
+.tbub__text[data-stopped] {
+  --time: 5.75rem;
+}
+.tbub__mine:not([data-own-line])::after,
+.tbub__text[data-alone] .prose > p:last-child::after,
+.tbub__text[data-alone] .prose > :is(ul, ol):last-child > li:last-child:not(:has(p, ul, ol))::after {
+  content: "";
+  display: inline-block;
+  width: var(--time);
+  height: 1px;
+}
+.tbub__text[data-alone]:has(.prose > :not(p, ul, ol):last-child),
+.tbub__text[data-alone]:has(.prose > :last-child > li:last-child > :is(p, ul, ol)) {
+  padding-bottom: 1.375rem;
+}
+.tbub__text[data-cut] {
+  overflow: clip;
+  mask: linear-gradient(to top, transparent, #000 2.25rem);
+}
+.tbub__time {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+/* the fonts of the systems that have all four signs of the clock */
+.tbub__hand {
+  margin-right: 0.25em;
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", var(--font);
+}
+.tmsg[data-mine] .tbub__time {
+  right: 13px;
+  bottom: 9px;
+  color: var(--ink-2);
+}
+.tbub__stats {
+  margin-top: var(--text-gap);
+}
+.tbub__stats table {
+  width: 100%;
+}
+.tbub__stats th {
+  font-weight: 400;
+}
+.tbub__stats td {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tbub__stats button {
+  padding: 0;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.tbub__stats + .tbub__time {
+  position: static;
+  display: block;
+  margin-top: var(--s-2xs);
+  text-align: right;
+}
+.tbub__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 1.5rem;
+  margin-top: var(--s-2xs);
+}
+.tbub__foot > .tbub__time {
+  position: static;
+  margin-left: auto;
+}
+.tbub__pages {
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+}
+.tbub__text + .tbub__pages,
+.tbub__stats + .tbub__pages {
+  margin-top: var(--s-2xs);
+}
+.tbub__on,
+.tbub__read {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  min-height: 1.5rem;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tbub__read {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+}
+.tbub__read > svg {
+  transition: rotate 300ms var(--sp-pop);
+}
+.tbub__read[aria-expanded="true"] > svg {
+  rotate: 180deg;
+}
+@media (hover: hover) {
+  .tbub__on:hover {
+    background: var(--quiet);
+  }
+  .tbub__read:hover {
+    background: var(--quiet);
+    color: var(--foreground);
+  }
+}
+.tbub__rows {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 200ms var(--mv-out),
+    visibility 0s 200ms;
+}
+.tbub__rows[data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 300ms var(--sp-size);
+}
+.tbub__rows > ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+.tbub__row {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 2.5rem;
+  color: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.tbub__row > svg {
+  color: var(--muted);
+}
+.tbub__row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbub__row:hover > span {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.tbub__no {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+.tbub__pic {
+  display: block;
+  width: 15rem;
+  max-width: 100%;
+  height: auto;
+  margin: 2px 0 4px;
+  border-radius: 10px;
+}
+.tbub__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.tbub__lost {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+/* beside the bubble, never on its words: left of mine, right of his */
+.tbub__dots {
+  position: absolute;
+  top: 4px;
+  right: -2.0625rem;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--overlay);
+  color: var(--ink-2);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-micro);
+}
+.tmsg[data-mine] .tbub__dots {
+  right: auto;
+  left: -2rem;
+}
+.tbub__dots::before {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
+}
+.tbub:is(:hover, :focus-within) > .tbub__dots,
+.tbub__dots[aria-expanded="true"] {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .tbub__dots:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
+}
+
+/* ---- words that tell something, and the deed beside them ---- */
+.tsays {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.tsays[data-bad] > span {
+  color: var(--bad);
+}
+.iconbtn.tic {
+  position: relative;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.tbub .iconbtn.tic {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: -3px -6px -3px 0;
+}
+/* the small button with a word is only for what no icon says */
+.tbtn {
+  position: relative;
+  flex: none;
+  height: 1.5rem;
+  padding: 0 var(--s-xs);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-meta);
+  font-weight: 600;
+  line-height: 1.125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .tbtn:hover {
+    background: var(--select);
+  }
+}
+.tbtn[data-main] {
+  height: 2rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--press);
+  color: var(--press-ink);
+  font-size: var(--t-label);
+}
+@media (hover: hover) {
+  .tbtn[data-main]:hover {
+    background: color-mix(in oklab, var(--press) 88%, var(--press-ink));
+  }
+}
+.tbtn:focus-visible,
+:is(.tbub__on, .tbub__read, .tbub__row, .tbub__dots, .talk__name, .talk__to):focus-visible,
+:is(.asks__one, .tmap__strip, .tmap__name, .tnote__place):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+/* ---- he: one figure in the panel, under his last bubble. What stands beside him begins at one line ---- */
+.him {
+  position: relative;
+  min-height: 2.5rem;
+  margin-top: 4px;
+  padding-left: 3rem;
+}
+.him__cat {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  /* he flies from place to place by his upper left corner (Flight.tsx) */
+  transform-origin: 0 0;
+}
+.him__say {
+  --gap: var(--s-2xs);
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  min-height: 2.5rem;
+  color: var(--ink-2);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.him__bad {
+  color: var(--bad);
+}
+.him:is([data-is="cloud"], [data-is="said"]) {
+  margin-top: var(--s-xs);
+}
+.him > .tbtn {
+  margin-top: var(--s-xs);
+}
+/* three signs in a row, the first one at the line of the words */
+.him[data-is="rest"] .him__say {
+  --gap: var(--s-3xs);
+}
+/* nothing is said: no gap after it either */
+.him__say > span:empty {
+  margin-right: calc(-1 * var(--gap));
+}
+.iconbtn.him__act,
+.him__done {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+/* written down: a sign in the place of its button */
+.him__done {
+  display: grid;
+  place-items: center;
+  color: var(--ok);
+}
+.him[data-is="rest"] .him__say > .iconbtn:nth-of-type(1) {
+  margin-left: -6px;
+}
+.him[data-is="cloud"] {
+  min-height: 3.5rem;
+}
+.him[data-is="cloud"] > .him__cat {
+  top: 1rem;
+}
+.tcloud {
+  position: relative;
+  display: block;
+  width: fit-content;
+  padding: 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  font-size: var(--t-text);
+  line-height: 1.25rem;
+}
+.tcloud > i {
+  position: absolute;
+  top: 1.625rem;
+  left: -4px;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.tcloud > i + i {
+  top: 2.125rem;
+  left: -11px;
+  width: 5px;
+  height: 5px;
+}
+.tcloud__line {
+  display: block;
+}
+
+/* ---- questions one can press ---- */
+.asks {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.asks > li {
+  max-width: 100%;
+}
+.asks__one {
+  max-width: 100%;
+  min-height: 2rem;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-micro);
+}
+@media (hover: hover) {
+  .asks__one:hover:not(:disabled) {
+    background: var(--select);
+    color: var(--foreground);
+  }
+}
+.asks__one:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* ---- the empty talk: figure, words and field have one axis ---- */
+.talk__mid[data-empty] .talk__list {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding-top: 1rem;
+}
+/* without a field it stands in the middle of the panel */
+.talk__mid[data-empty][data-off] .talk__list {
+  padding-right: 1rem;
+  padding-left: 1.5rem;
+}
+.talk__mid[data-empty] .talk__him {
+  margin: auto 0;
+}
+.him[data-is="empty"] {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  margin: 0;
+  padding: 0 0 2rem;
+  text-align: center;
+}
+.him[data-is="empty"] > .him__cat {
+  position: static;
+  margin-bottom: var(--s-xs);
+}
+.him[data-is="empty"] > .him__say {
+  display: none;
+}
+.him[data-is="empty"] .asks {
+  justify-items: center;
+  margin: 0;
+}
+.him[data-is="empty"] .asks__one {
+  text-align: center;
+}
+.talk__hello {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  text-wrap: balance;
+}
+.talk__off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs) var(--s-sm);
+  padding: 0.75rem 0 4px;
+  border-top: 1px solid var(--separator);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.talk__off > p {
+  min-width: 0;
+  margin: 0;
+}
+.him .talk__off {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1rem;
+  padding: 0;
+  border: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+/* ---- what becomes a record: the sister of the field under it, open to writing, nothing written yet ---- */
+.tnote,
+.tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card) {
+  padding: 11px var(--s-md) var(--s-sm);
+}
+.tnote {
+  position: relative;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+  transition: border-color var(--dur-micro);
+}
+.tnote:has(:is(textarea, .cm-content):focus) {
+  border-color: color-mix(in srgb, var(--border) 84%, var(--foreground));
+}
+.tnote__t,
+.tnote__words {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.tnote__t {
+  font-weight: 600;
+}
+/* the pencil and × in the corner, on the line of the title */
+.tnote__top {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  display: flex;
+}
+.tnote__top > .iconbtn {
+  width: 2rem;
+  height: 2rem;
+}
+:is(.tnote__t, h4):has(+ .tnote__top) {
+  padding-right: 1.75rem;
+}
+.tnote__t:has(+ .tnote__top > .iconbtn + .iconbtn) {
+  padding-right: 3.75rem;
+}
+.tnote__t::placeholder {
+  color: var(--muted);
+}
+.tnote__t > a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.tnote__t > a:hover {
+  text-decoration-color: currentColor;
+}
+.tnote__words {
+  margin-top: 4px;
+}
+.tnote__x {
+  min-height: var(--t-text-line);
+  margin-top: 4px;
+  outline: none;
+}
+.tnote__x[role="textbox"] {
+  cursor: text;
+}
+.tnote .cm.cm--edit,
+.tnote .cm.cm--edit .cm-editor {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.tnote .cm.cm--edit .cm-content {
+  min-height: var(--t-text-line);
+  padding: 0;
+}
+.tnote .cm.cm--edit .cm-editor.cm-focused {
+  outline: none;
+}
+.tnote__links {
+  margin: 0;
+  padding: var(--s-xs) 0 0;
+  list-style: none;
+}
+.tnote__link {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  min-height: 1.75rem;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.tnote__link:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.tnote__link > svg {
+  flex: none;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.tnote__link > span {
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+.tnote__bad {
+  margin: var(--s-xs) 0 0;
+  color: var(--bad);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.tnote__foot,
+.cat-choice {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2xs);
+  min-height: 2rem;
+  margin: var(--s-xs) 0 0;
+}
+/* Only the round arrow lines up with ×. Fields and paid buttons keep the full inset. */
+:is(.tnote__foot, .cat-choice):has(> .tnote__yes):not(.tbub *) {
+  margin-right: -4px;
+  margin-bottom: -2px;
+}
+:is(.tnote__foot, .cat-choice) > .iconbtn {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+.tnote__to,
+.tnote__ok {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+.tnote__place {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: 2rem;
+  /* as wide as the space between two words */
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+}
+button.tnote__place:not(:disabled) {
+  cursor: pointer;
+}
+button.tnote__place:not(:disabled)[aria-expanded="true"] {
+  background: var(--select);
+}
+@media (hover: hover) {
+  button.tnote__place:not(:disabled):hover {
+    background: var(--select);
+  }
+}
+:is(.tnote__place, .tnote__ok) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tnote__place > svg {
+  flex: none;
+  color: var(--muted);
+}
+.tnote__ok {
+  gap: var(--s-2xs);
+}
+.tnote__ok > svg {
+  flex: none;
+  color: var(--ok);
+}
+.tnote__ok > a {
+  color: inherit;
+}
+.iconbtn.tnote__yes {
+  position: relative;
+  border-radius: 50%;
+  background: var(--press);
+  color: var(--press-ink);
+}
+.iconbtn.tnote__yes[data-disabled] {
+  background: var(--surface-tertiary);
+  color: color-mix(in srgb, var(--foreground) 40%, transparent);
+  opacity: 1;
+}
+[data-theme="dark"] .iconbtn.tnote__yes[data-disabled] {
+  color: var(--muted);
+}
+.tnote__yes[data-pending] > svg {
+  visibility: hidden;
+}
+.tnote__yes[data-pending]::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: field-turn 0.8s linear infinite;
+}
+.tnote[data-state="gone"] :is(.tnote__t, .prose, .tnote__link, .tnote__ok) {
+  color: var(--muted);
+}
+.tnote__old {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-height: 1.75rem;
+  margin: 0;
+  /* where the words of the card began */
+  padding-left: 17px;
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+/* what is no note asks and answers in the same frame (chat/Card.tsx) */
+.tdeed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
+}
+.tdeed:empty,
+.tdeed .cat-result:empty {
+  display: none;
+}
+.tdeed .cat-ui.cat-card {
+  position: relative;
+}
+/* a nested card has no frame, and so no way from it to its × */
+:is(.cat-card, .tbub) .cat-card > .tnote__top {
+  top: -5px;
+  right: 0;
+}
+.tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card) {
+  gap: var(--s-2xs) var(--s-xs);
+  border-color: var(--border);
+  border-radius: 18px;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+/* The card's 4 px row gap plus 4 px before the buttons, even after an open fold. */
+.tdeed .cat-card > * + :is(.cat-acts, .modal__foot) {
+  margin-top: var(--s-2xs);
+}
+.tdeed .tnote__foot > .tnote__ok {
+  flex: 1 1 0;
+}
+.chat-group li > a {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 1.75rem;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.chat-group li > a:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.chat-group li > a > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+/* ---- to the newest, the map of the themes ---- */
+.iconbtn.talk__down {
+  position: relative;
+  justify-self: end;
+  margin: var(--s-xs) var(--s-md) var(--s-xs) 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--overlay);
+  color: var(--ink-2);
+}
+@media (hover: hover) {
+  .iconbtn.talk__down:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
+}
+.talk__down > i {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--focus);
+}
+.tmap {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 8px;
+  bottom: 0;
+  display: grid;
+  align-items: center;
+  width: 1.5rem;
+  pointer-events: none;
+}
+.tmap > * {
+  pointer-events: auto;
+}
+.tmap__strip {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: var(--s-xs) 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.tmap__dash {
+  display: grid;
+  place-items: center;
+  width: 100%;
+}
+.tmap__dash::before {
+  content: "";
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--muted);
+  transition:
+    width var(--dur-short) var(--ease),
+    background-color var(--dur-micro);
+}
+.tmap__dash[data-now]::before {
+  width: 16px;
+  background: var(--foreground);
+}
+.tmap__names {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  display: grid;
+  width: max-content;
+  min-width: 10rem;
+  max-width: 18rem;
+  max-height: min(24rem, 100%);
+  padding: 4px;
+  overflow: auto;
+  border-radius: var(--r-panel);
+  background: var(--overlay);
+  box-shadow: var(--overlay-shadow);
+  transform-origin: 100% 50%;
+  translate: 0 -50%;
+  transition:
+    opacity 300ms var(--sp-size),
+    scale 300ms var(--sp-size);
+}
+.tmap__names[hidden] {
+  display: none;
+  opacity: 0;
+  transition:
+    opacity 100ms var(--mv-out),
+    display 100ms allow-discrete;
+}
+@starting-style {
+  .tmap__names:not([hidden]) {
+    opacity: 0;
+    scale: var(--mv-pop);
+  }
+}
+.tmap__name {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+}
+.tmap__name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .tmap__name:hover {
+    background: var(--quiet);
+  }
+}
+.tmap__name[aria-current] {
+  background: var(--select);
+}
+
+/* ---- the field ---- */
+.talk__foot {
+  padding: var(--s-xs) 2rem 1rem 1rem;
+}
+.talk__foot:empty {
+  padding: 0;
+}
+.talk .field-card {
+  gap: 0;
+  padding: 12px 12px 10px 16px;
+}
+.talk .field-card.chat-compose textarea {
+  min-height: 1.5rem;
+  padding: 0;
+  font-size: var(--t-text);
+  line-height: 1.5rem;
+}
+.talk .field-row {
+  margin: var(--s-xs) 0 0 -8px;
+}
+/* the names hang over the field: under it there is no room */
+.talk .suggest {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + 4px);
+  min-width: 0;
+  max-width: none;
+}
+.talk__why {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.talk__why[data-bad] {
+  color: var(--bad);
+}
+.talk__why > span {
+  min-width: 0;
+  text-wrap: balance;
+}
+/* The square has its own row and touch target above the arrow. */
+.iconbtn.talk__stop {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--select);
+}
+@media (hover: hover) {
+  .iconbtn.talk__stop:hover {
+    background: color-mix(in oklab, var(--foreground) 16%, var(--select));
+  }
+}
+.talk__to {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+.talk__to:hover {
+  text-decoration-color: currentColor;
+}
+/* one under another as wide as the field: every × stands over the round arrow */
+.tfiles {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px -4px;
+  padding: 0;
+  list-style: none;
+}
+.tfile {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.125rem;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.tfile[data-bad] {
+  border-color: var(--bad);
+}
+.tfile[aria-busy="true"] {
+  color: var(--muted);
+}
+.tfile > a {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.tfile > a:hover > bdi {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.tfile bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tfile__kind {
+  flex: none;
+  width: 2.5rem;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+.tbub .tfile__kind {
+  width: auto;
+  color: var(--ink-2);
+}
+.tfile__pic {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: 1rem;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.tfile__words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.tfile__words > small {
+  color: var(--bad);
+  font-size: var(--t-meta);
+}
+.tfile > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tfile > button:hover {
+  color: var(--foreground);
+}
+.tfile > button:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.talk__drop {
+  position: absolute;
+  z-index: 4;
+  inset: var(--s-xs);
+  display: none;
+  place-items: center;
+  border: 1px dashed var(--muted);
+  border-radius: 18px;
+  background: var(--background);
+  font-weight: 600;
+  pointer-events: none;
+}
+.talk__drop[data-on] {
+  display: grid;
+}
+
+/* The menus open outside the panel. Lift the lists above a dark card, and the active row above the list. */
+[data-theme="dark"] :is(.fmenu--talks, .fmenu--bubble, .fmenu--place, .tmap__names, .talk .suggest) {
+  --overlay: var(--surface-secondary);
+  --quiet: var(--surface-tertiary);
+  --hover: var(--quiet);
+  --select: var(--border);
+}
+[data-theme="dark"] .talk .suggest .palette__opt[data-focused] {
+  background: var(--select);
+}
+
+/* ---- the list of the talks: only the names scroll, renaming and deleting stand still under them ---- */
+.crymenu.fmenu--talks {
+  --row: 2.25rem;
+  width: 18rem;
+}
+.fmenu--talks .fmenu__row > small {
+  margin-left: 0;
+}
+/* Leave whole names above the actions, also when a key brings a name into view. */
+.fmenu--talks > .fmenu__list {
+  --actions: 0px;
+  --names: round(down, 60vh - var(--actions) - 1rem, var(--row));
+  max-height: calc(min(var(--names), 12 * var(--row)) + var(--actions));
+  scroll-padding-bottom: var(--actions);
+}
+.fmenu--talks > .fmenu__list:has(.fmenu__line) {
+  --actions: calc(2 * var(--row) + var(--s-xs));
+}
+.crymenu.fmenu--bubble {
+  width: 11rem;
+}
+.fmenu--talks .fmenu__line,
+.fmenu--talks .fmenu__line ~ .fmenu__row {
+  position: sticky;
+  z-index: 1;
+}
+.fmenu--talks .fmenu__line ~ .fmenu__row {
+  bottom: 0;
+}
+.fmenu--talks .fmenu__line + .fmenu__row {
+  bottom: var(--row);
+}
+/* No other rule may say its bottom: the ground of both rows hangs on it. */
+.fmenu--talks .fmenu__line {
+  bottom: calc(2 * var(--row));
+  height: var(--s-xs);
+  margin: 0;
+  overflow: visible;
+  background: var(--overlay);
+}
+/* An opaque ground under both rows, even through their rounded corners and focus colour. */
+.fmenu--talks .fmenu__line::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: calc(2 * var(--row));
+  background: var(--overlay);
+  pointer-events: none;
+}
+/* More names fade out above the actions. */
+.fmenu--talks .fmenu__line::before {
+  content: "";
+  position: absolute;
+  inset: -1rem 0 auto;
+  height: 1rem;
+  background: linear-gradient(to top, var(--overlay), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+@supports (animation-timeline: scroll()) {
+  .fmenu--talks .fmenu__line::before {
+    animation: talks-more linear both;
+    animation-timeline: scroll(nearest);
+  }
+}
+@keyframes talks-more {
+  0%,
+  95% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+[data-w="slim"] .fmenu--talks {
+  --row: 2.75rem;
+}
+@media (pointer: coarse) {
+  .crymenu.fmenu--talks {
+    --row: 2.75rem;
+  }
+}
+
+/* ---- a phone: the whole screen ---- */
+[data-w="slim"] .talk__top {
+  height: 3.25rem;
+  padding: 0 var(--s-2xs);
+}
+[data-w="slim"] .talk__who {
+  --field-height: 2.75rem;
+}
+[data-w="slim"] .talk__top .iconbtn,
+[data-w="slim"] .iconbtn.talk__stop {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+[data-w="slim"] .talk__who::before,
+[data-w="slim"] :is(.talk__name, .talk__rename) {
+  font-size: var(--t-text);
+}
+[data-w="slim"] .talk .field-card {
+  padding: 12px 6px 6px 16px;
+}
+[data-w="slim"] .talk .field-card.chat-compose textarea {
+  padding-right: 6px;
+  font-size: 1rem;
+}
+[data-w="slim"] .talk .field-row {
+  margin: 4px 0 0 -12px;
+}
+[data-w="slim"] .talk__why + .field-row {
+  margin-top: var(--s-xs);
+}
+[data-w="slim"] .tfiles {
+  margin-right: 6px;
+}
+[data-w="slim"] :is(.tnote__foot, .cat-choice):has(> .tnote__yes):not(.tbub *) {
+  margin-right: -10px;
+  margin-bottom: -6px;
+}
+[data-w="slim"] .tdeed .cat-acts > .button,
+[data-w="slim"] .tdeed .cat-choice > .button {
+  min-height: 2.75rem;
+}
+[data-w="slim"] .tdeed .cat-acts > .iconbtn {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+[data-w="slim"] .talk__foot {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+@media (pointer: coarse) {
+  .talk__log {
+    scrollbar-gutter: auto;
+  }
+  .talk__list,
+  .talk__mid[data-empty][data-off] .talk__list,
+  .talk__foot {
+    padding-right: 1rem;
+    padding-left: 1rem;
+  }
+  .tbub {
+    -webkit-touch-callout: none;
+  }
+  .tbub__dots {
+    display: none;
+  }
+  /* the finger has the whole edge, the dashes stand between the words and the scrollbar and touch neither */
+  .talk__log:has(~ .tmap) .talk__list {
+    padding-right: 2rem;
+  }
+  .tmap {
+    right: 0;
+    width: 2rem;
+  }
+  .tmap__strip {
+    justify-items: end;
+    padding-right: 8px;
+  }
+  .tmap__dash {
+    width: auto;
+  }
+  .tmap__dash::before {
+    width: 8px;
+  }
+  .tmap__dash[data-now]::before {
+    width: 12px;
+  }
+  .tbub__row,
+  .tmap__name,
+  .tnote__link {
+    min-height: 2.75rem;
+  }
+  .tbub__on,
+  .tbub__read {
+    min-height: 2.75rem;
+    margin-block: -10px;
+  }
+  .iconbtn.him__act,
+  .him__done,
+  .iconbtn.talk__stop,
+  .talk__top .iconbtn,
+  .tnote__top > .iconbtn,
+  :is(.tnote__foot, .cat-choice) > .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .tnote__top {
+    top: 0;
+    right: 6px;
+  }
+  :is(.cat-card, .tbub) .cat-card > .tnote__top {
+    top: -11px;
+  }
+  :is(.tnote__t, h4):has(+ .tnote__top) {
+    padding-right: 2.75rem;
+  }
+  .tnote__t:has(+ .tnote__top > .iconbtn + .iconbtn) {
+    padding-right: 5.5rem;
+  }
+  .him[data-is="rest"] .him__say > .iconbtn:nth-of-type(1) {
+    margin-left: -14px;
+  }
+  /* The larger arrow stays under × and over the arrow of the field. */
+  :root:not([data-w="slim"]) :is(.tnote__foot, .cat-choice):has(> .tnote__yes):not(.tbub *) {
+    margin-right: -10px;
+  }
+  :root:not([data-w="slim"]) .talk .field-row {
+    margin-right: -6px;
+  }
+  .tnote__link > svg {
+    margin-top: 14px;
+  }
+  .tnote__link > span {
+    padding-block: 12px;
+  }
+  .tnote__place {
+    height: 2.75rem;
+  }
+  .asks__one {
+    min-height: 2.75rem;
+    padding: 11px 16px;
+    border-radius: 1.375rem;
+  }
+  .tbtn {
+    height: 2rem;
+    padding: 0 12px;
+  }
+  /* what looks small takes the finger around it */
+  .tbtn::after,
+  .iconbtn.tic::after,
+  .talk__down::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+  .tbub .iconbtn.tic::after {
+    inset: -10px;
+  }
+  .tfile > button {
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: -8px -8px -8px -4px;
+  }
+}

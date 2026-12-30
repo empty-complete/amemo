@@ -1,13 +1,15 @@
-// The one way an author is shown: the name; an agent's work gets a small raised «AI» bubble at the right of the name
-// (the same letters in Russian and English); its tooltip is only the model with its effort («Opus 5.6 XHigh»), and an
-// unknown model gives no tooltip — never the program's name; screen readers hear «Анна, AI» (and the model when it is
+// The one way an author is shown: the name; an agent's work gets a small raised «агент» bubble at the right of the name
+// (“agent” in English); its tooltip is only the model with its effort («Opus 5.6 XHigh»), and an
+// unknown model gives no tooltip — never the program's name; screen readers hear «Анна, агент» (and the model when it is
 // known). A model with no known person is named by its model, else by its client, with the same bubble. The Catalyst
 // keeps its outline mark and its name, without the bubble. Plain text (tooltips, aria, search) uses agentName in
 // format.ts. PersonName is the part with the name (net-4): the number among equal names, «Имя у меня», and a press
 // that opens the page of the person — only for the person of their own app.
 
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../api/queries";
 import type { components } from "../api/schema";
 import { personPage, usePeopleOn } from "../features/people/store";
 import {
@@ -15,8 +17,11 @@ import {
   agentTitle,
   creditName,
   formatDate,
+  isAmemo,
   isCatalyst,
-  KEEPER_AGENT,
+  isKeeper,
+  programOf,
+  writerLine,
   writerTitle,
 } from "./format";
 import { AuthorMark } from "./ProviderMark";
@@ -87,7 +92,9 @@ export function Author({
         {agentName(agent, lang)}
       </span>
     );
-  const client = agent?.startsWith("model:") ? agent.slice("model:".length) : null;
+  // the program itself is no agent of somebody: its name without the bubble
+  if (isAmemo(agent)) return <span className={cls}>{agentName(agent, lang)}</span>;
+  const client = agent?.startsWith("model:") ? programOf(agent).slice("model:".length) : null;
   const shown = name?.trim() || person?.name?.trim() || "";
   if (!client) {
     if (shown)
@@ -101,17 +108,30 @@ export function Author({
   }
   // only the model and its effort; an unknown model gives no tooltip (never the program's name)
   const what = model ? writerTitle(agent, model, effort) : "";
-  // screen readers hear «Анна, AI» and the model when it is known; the bubble itself is only for the eye
+  const word = lang.startsWith("ru") ? "агент" : "agent";
+  // screen readers hear «Анна, агент» and the model when it is known; the bubble itself is only for the eye
   return (
     <span className={cls}>
       {mark && <AuthorMark agent={agent} lang={lang} />}
       {shown ? <PersonName person={person} name={shown} /> : what || agentTitle(client)}
-      <span className="author__ai" title={what || undefined} aria-hidden="true">
-        AI
+      <span className="author__ai" data-tip={what || undefined} aria-hidden="true">
+        {word}
       </span>
-      <span className="sr-only">, AI{shown && what ? `, ${what}` : ""}</span>
+      <span className="sr-only">
+        , {word}
+        {shown && what ? `, ${what}` : ""}
+      </span>
     </span>
   );
+}
+
+/** Who wrote, as grey words of a line (a record, a version): «Анна Белова», «Claude Code (Михаил)», «Каталист». */
+export function Writer({ agent, person }: { agent?: string | null; person?: Person }) {
+  const { i18n } = useTranslation();
+  const me = useQuery(q.session()).data?.person?.uid;
+  const name = personText(person);
+  const { text, hint } = writerLine(agent, name ? { uid: person?.uid ?? "", name } : null, me, i18n.language);
+  return <span data-tip={hint}>{text}</span>;
 }
 
 /** A placeholder for the author inside a translated sentence: t(key, { who: AUTHOR_SLOT }) and then WithAuthor. */
@@ -130,7 +150,7 @@ export function WithAuthor({ text, author }: { text: string; author: ReactNode }
   );
 }
 
-/** The writer of a revision (RevisionCredit): a person by name; a model with the «AI» bubble, named by the person it
+/** The writer of a revision (RevisionCredit): a person by name; a model with the «агент» bubble, named by the person it
  * wrote for or, alone, by its client; the Catalyst by its specialist and model, without the bubble. */
 export function CreditAuthor({
   credit,
@@ -145,7 +165,7 @@ export function CreditAuthor({
   if (writer?.startsWith("person:") && credit?.person)
     return <Author agent={writer} person={credit.person} lang={i18n.language} />;
   // an unknown writer and the Catalyst (its specialist and model, no bubble) are plain words
-  if (!writer?.startsWith("model:") || writer === KEEPER_AGENT) return <>{creditName(credit, t)}</>;
+  if (!writer?.startsWith("model:") || isKeeper(writer)) return <>{creditName(credit, t)}</>;
   return (
     <Author
       agent={writer}
@@ -159,7 +179,7 @@ export function CreditAuthor({
   );
 }
 
-/** net-11: the one mark at the name — «Автор не подтверждён» or «Новый id · 24 декабря»; a right signature shows
+/** net-11: the one mark at the name — «Автор не подтверждён» or «Новый номер · 24 декабря»; a right signature shows
  * nothing. The reason is in «Версии». */
 export function AuthorCheck({ check }: { check: components["schemas"]["AuthorCheck"] | undefined | null }) {
   const { t, i18n } = useTranslation();

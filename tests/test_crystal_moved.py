@@ -9,9 +9,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from amemo import about, keys
+from amemo import about, keys, team
 
-pytest_plugins = ["test_service_write"]       # фикстура kb
+pytest_plugins = ["test_team_service", "sync_support"]       # the fixtures kb and two
 
 CRYSTAL = uuid.UUID("0190a000-0000-7000-8000-000000000001")
 
@@ -59,8 +59,8 @@ def test_without_a_remembered_owner_nothing_counts():
 @pytest.mark.parametrize("change, code", [
     ({"n": 3}, "moved_old"),
     ({"crystal": uuid.UUID("0190a000-0000-7000-8000-000000000002")}, "other_crystal"),
-    ({"url": "http://new.example.org"}, "bad_request"),
-    ({"url": "https://new.example.org/path"}, "bad_request"),
+    ({"url": "http://new.example.org"}, "bad_address"),
+    ({"url": "https://new.example.org/path"}, "bad_address"),
     ({"at": _at(timedelta(days=3))}, "clock"),
 ])
 def test_an_old_a_foreign_a_plain_or_a_future_statement_is_refused(change, code):
@@ -70,8 +70,8 @@ def test_an_old_a_foreign_a_plain_or_a_future_statement_is_refused(change, code)
     assert e.value.code == code
 
 
-@pytest.mark.parametrize("n", [0, 2**31, 3_000_000_000])
-def test_read6_a_move_number_outside_an_integer_is_refused(n):
+@pytest.mark.parametrize("n", [0, 2**31 - 1, 2**31, 3_000_000_000])
+def test_read6_a_move_number_outside_an_integer_or_ahead_of_its_time_is_refused(n):
     owner = _pair()
     with pytest.raises(about.AboutError) as e:
         about.judge_moved(statement(owner, n=n), owner_id=owner.id(), crystal=CRYSTAL, moved_n=None)
@@ -86,7 +86,54 @@ def test_a_pasted_address_must_be_the_one_of_the_statement():
     assert e.value.code == "other_address"
 
 
+def test_the_hash_of_the_page_follows_the_statement_the_owner_and_the_neighbours():
+    """a20: a member reads the page again only when this hash changed. A crystal without them keeps the hash of a19."""
+    row = {"about": "Фасады", "topics": ["узлы"], "owner": None, "moved_n": None}
+    plain = about.page_hash(CRYSTAL, "lab", row)
+    assert plain == about.page_hash(CRYSTAL, "lab", row, None, []) == "0903c1a07a2c546c"
+    owned = {**row, "owner": uuid.UUID(int=7)}
+    seen = [plain, *(about.page_hash(CRYSTAL, "lab", {**row, "moved_n": n}) for n in (1, 2)),
+            *(about.page_hash(CRYSTAL, "lab", owned, {"name": name, "id": id_})
+              for name, id_ in (("Anna", None), ("Anna", "K" * 43), ("Vera", "K" * 43))),
+            *(about.page_hash(CRYSTAL, "lab", row, None, [{"id": id_}]) for id_ in ("1", "2"))]
+    assert len(set(seen)) == len(seen)
+
+
 # --- a database ---
+
+def _bound(server, uid, crystal, pair) -> None:
+    server.execute("INSERT INTO key_public (id, set, public) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                   (pair.id(), keys.SET, pair.public()))
+    server.execute("INSERT INTO person_key (person, crystal, id, state, by, since) VALUES (%s, %s, %s, 'bound', "
+                   "'here', now())", (uid, crystal, pair.id()))
+
+
+def test_the_owners_key_the_address_and_a_neighbour_come_with_an_ordinary_exchange(two):
+    """a20: the page of a member stayed without them until «Обновить» — and after the server is gone nobody could learn
+    the id of the owner, so even a pasted statement was refused."""
+    server, a, owner = two["server"], two["a"], _pair()
+    uid, crystal = uuid.UUID(two["world"]["admin"]["uid"]), a.crystal
+
+    def page():
+        return a.conn.execute("SELECT owner_id, about FROM remote WHERE crystal = %s", (crystal,)).fetchone()
+    about.set_owner(server, uid, actor=uid)
+    a.exchange()
+    assert page()[0] is None and page()[1]["owner"]["uid"] == str(uid)
+    _bound(server, uid, crystal, owner)
+    a.exchange()
+    assert page()[0] == owner.id()
+    about.moved_look(a.conn, crystal, statement=json.dumps(statement(owner, crystal=crystal)))       # it fits
+    about.moved_put(server, statement(owner, crystal=crystal, n=2), actor=uid)
+    about.neighbour_add(server, {"url": "https://kitchen.example.org", "link": "https://kitchen.example.org/about#code",
+                                 "crystal": str(uuid.uuid4()), "name": "Кухня"}, actor=uid)
+    a.exchange()
+    assert about.moved(a.conn, crystal) == {"url": "https://new.example.org", "host": "new.example.org", "n": 2,
+                                            "from": "server"}
+    assert [n["name"] for n in page()[1]["neighbours"]] == ["Кухня"]
+    read = a.transport.calls.count(("GET", "/api/v1/about"))
+    a.exchange()
+    assert a.transport.calls.count(("GET", "/api/v1/about")) == read                # nothing changed: nothing is read
+
 
 def _connected(kb, owner_id=None):
     from versions_support import cloud_crystal
@@ -153,8 +200,8 @@ def test_a_pasted_statement_itself_is_checked_and_asks_nobody(kb, monkeypatch):
     assert about.moved(kb, lab) is None
     assert about.moved_look(kb, lab, statement=f"  {text}\n") == {
         "url": "https://new.example.org", "host": "new.example.org", "n": 1, "from": "pasted"}
-    for wrong, code in ((json.dumps(statement(other, crystal=lab)), "not_owner"), ("not a statement", "bad_request"),
-                        ("[1]", "bad_request"), (7, "bad_request"), ("x" * 40_000, "bad_request")):
+    for wrong, code in ((json.dumps(statement(other, crystal=lab)), "not_owner"), ("not a statement", "bad_statement"),
+                        ("[1]", "bad_statement"), (7, "bad_statement"), ("x" * 40_000, "bad_statement")):
         with pytest.raises(about.AboutError) as e:
             about.moved_look(kb, lab, statement=wrong)
         assert e.value.code == code
@@ -172,8 +219,8 @@ def test_an_earlier_pasted_statement_does_not_replace_a_later_one(kb):
 
 
 def test_the_kept_page_names_the_remembered_owner_not_the_one_of_the_server(kb):
-    """people-network-5: after «Назначить владельцем» the members' amemo still knows the first id, so the new owner
-    gets no «Новый адрес»: a statement of theirs would count nowhere."""
+    """people-network-5: after «Назначить владельцем» without a signature the members' amemo still knows the first id,
+    so the new owner gets no «Новый адрес»: a statement of theirs would count nowhere."""
     first, later = _pair(), _pair()
     lab, _ = _connected(kb, first.id())
     about.store(kb, lab, {"hash": "h2", "owner": {"uid": str(uuid.uuid4()), "name": "Boris", "id": later.id()},
@@ -204,17 +251,14 @@ def test_moving_keeps_the_row_and_the_unsent_edits(kb):
 
 
 def test_the_server_keeps_the_owners_statement_and_refuses_another(kb):
-    from amemo import person_keys, team
+    from amemo import person_keys
     made = team.init(kb)
     anna = team.join(kb, made["invitation"]["code"], name="Anna", device="laptop")
     uid = uuid.UUID(anna["member"]["uid"])
     about.set_owner(kb, uid, actor=uid)
     crystal, _ = about._crystal(kb)
     owner, other = _pair(), _pair()
-    kb.execute("INSERT INTO key_public (id, set, public) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-               (owner.id(), keys.SET, owner.public()))
-    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, since) VALUES (%s, %s, %s, 'bound', "
-               "'here', now())", (uid, crystal, owner.id()))
+    _bound(kb, uid, crystal, owner)
     assert person_keys.public(kb, owner.id()) is not None
     assert about.page(kb)["owner"]["id"] == owner.id()
     with pytest.raises(about.AboutError):

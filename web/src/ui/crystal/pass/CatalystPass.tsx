@@ -3,7 +3,6 @@
 // плашка выходит с другой стороны со значком того, что с записью произошло. Под кристаллом — строка хода, по
 // окончании — итог со ссылкой на проверку. «Спокойные» эффекты — без плашек; «выключены» — только строка.
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,7 +28,7 @@ const ICON: Record<Outcome, IconName> = {
   classified: "tag",
   split: "merge",
   accepted: "check",
-  rejected: "cross",
+  rejected: "fault",
   deferred: "clock",
   countered: "refresh",
 };
@@ -96,7 +95,7 @@ function progressLine(p: MaintenanceProgress, t: TFunction) {
 function resultLine(p: MaintenanceProgress, t: TFunction) {
   const links = p.last?.proposed?.links ?? 0;
   const groups = p.last?.proposed?.groups ?? 0;
-  if (p.last?.result && p.last.result !== "done") return t("crystal.pass.result_failed");
+  if (p.last?.result && !["done", "partial"].includes(p.last.result)) return t("crystal.pass.result_failed");
   if (!links && !groups) return t("crystal.pass.result_none");
   const parts = [
     links ? t("crystal.pass.links", { count: links }) : null,
@@ -178,14 +177,16 @@ export function CatalystPass({
               key={c.id}
               className="crpass__chip"
               data-outcome={c.outcome}
-              title={c.label}
+              data-tip={truncate(c.label) === c.label ? "" : c.label}
               style={
                 "delay" in c && c.delay != null
                   ? ({ "--crpass-delay": `${c.delay}ms` } as React.CSSProperties)
                   : undefined
               }
             >
-              <span className="crpass__text">{truncate(c.label)}</span>
+              <span className="crpass__text" data-name>
+                {truncate(c.label)}
+              </span>
               <span className="crpass__mark" aria-hidden="true">
                 <Icon name={ICON[c.outcome]} size={12} />
               </span>
@@ -197,12 +198,7 @@ export function CatalystPass({
         <p className="crpass__line">{progressLine(p, t)}</p>
       ) : (
         <p className="crpass__line" role="status">
-          {resultLine(p, t)}{" "}
-          {(p.last?.proposed?.links ?? 0) + (p.last?.proposed?.groups ?? 0) > 0 && (
-            <Link to="/review" className="crpass__link">
-              {t("crystal.pass.open_review")}
-            </Link>
-          )}
+          {resultLine(p, t)}
         </p>
       )}
     </section>

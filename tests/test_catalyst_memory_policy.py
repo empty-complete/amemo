@@ -80,6 +80,55 @@ def test_profile_requires_consent_and_every_source():
     assert not policy.recallable({**row, "sources": None}, "a", {"x", "y"}, True)
 
 
+def test_only_a_profile_note_outlives_the_text_it_was_made_from(pg, store):
+    db.prepare(pg, owner=OWNER)
+    roles = destinations.assignments(pg, OWNER)
+    source = records.commit(pg, [records.Item("atom", note("Pump pressure"))], agent=OWNER,
+                            crystal=roles["inbox"]).revisions[0]
+
+    def write(text, purpose):
+        return memory.write(pg, store, None, text, owner=OWNER, purpose=purpose, sources=[source.revision_id])["ref"]
+
+    def save(**more):
+        payload = {**note("Pump pressure, measured twice"), **more}
+        records.commit(pg, [records.Item("atom", payload, record_id=source.record_id)], agent=OWNER)
+    with scope.operation(pg, OWNER, granted=roles.values()):
+        policy.set_consent(pg, OWNER, True, 0)
+        told = write("Keep the answers short", "profile")
+        seen = write("The pressure is checked weekly", "observation")
+        assert {n["ref"] for n in memory.recall(pg, owner=OWNER)} == {told, seen}
+    save()
+    with scope.operation(pg, OWNER, granted=roles.values()):
+        assert [n["ref"] for n in memory.recall(pg, owner=OWNER)] == [told]
+        # so is the writing: the model has read the text before this one
+        late = write("Name the units", "profile")
+        with pytest.raises(api.Forbidden, match="basis unavailable"):
+            write("The pressure is steady", "observation")
+        assert {n["ref"] for n in memory.recall(pg, owner=OWNER)} == {told, late}
+    # all three were drawn from the record: whatever text of it they name, they are forgotten with it
+    assert {f"atm:{atom}" for atom in policy.impacted(pg, OWNER, [source.record_id])} == {told, seen, late}
+    save(scope={"visibility": "private"})
+    with scope.operation(pg, OWNER, granted=roles.values()):
+        assert memory.recall(pg, owner=OWNER) == []
+
+
+def test_the_records_of_a_note_told_before_0104_only_stood_beside_it(pg, migrations_before):
+    with migrations_before("0104_memory_beside.sql"):
+        db.prepare(pg, owner=OWNER)
+        source, *notes = records.commit(pg, [records.Item("atom", note(x)) for x in ("Rope", "Be short", "Weekly")],
+                                        agent=OWNER).revisions
+        for made, purpose in zip(notes, ("profile", "agreement"), strict=True):
+            pg.execute("INSERT INTO catalyst_memory_item(atom,owner,partition,purpose,known_basis) "
+                       "VALUES (%s,%s,'linker',%s,true)", (made.record_id, OWNER, purpose))
+            pg.execute("INSERT INTO catalyst_dependency(result_id,source_revision) VALUES (%s,%s)",
+                       (made.record_id, source.revision_id))
+    db.prepare(pg, owner=OWNER)
+    told, agreed = notes
+    assert dict(pg.execute("SELECT result_id, beside FROM catalyst_dependency").fetchall()) == {
+        told.record_id: True, agreed.record_id: False}
+    assert policy.impacted(pg, OWNER, [source.record_id]) == [agreed.record_id]
+
+
 def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store):
     db.prepare(pg, owner=OWNER)
     other = "person:other"
@@ -103,7 +152,7 @@ def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store)
 
 
 def test_a_tag_rename_of_a_source_keeps_the_memory_note(pg, store):
-    """A rename changes a label: the note built on the record stays recalled (tags._carry_pins), and back again."""
+    """A rename changes a label: the note built on the record stays recalled (carried.pins), and back again."""
     from amemo import tags
     db.prepare(pg, owner=OWNER)
     roles = destinations.assignments(pg, OWNER)
@@ -111,7 +160,9 @@ def test_a_tag_rename_of_a_source_keeps_the_memory_note(pg, store):
                             crystal=roles["inbox"]).revisions[0]
     with scope.operation(pg, OWNER, granted=roles.values()):
         policy.set_consent(pg, OWNER, True, 0)
-        obs = memory.write(pg, store, None, "Check the gauge regularly", owner=OWNER, sources=[source.revision_id])
+        # of a purpose that stands on the very text; a profile note would stay without the pins
+        obs = memory.write(pg, store, None, "Check the gauge regularly", owner=OWNER, purpose="observation",
+                           sources=[source.revision_id])
         assert [n["ref"] for n in memory.recall(pg, owner=OWNER)] == [obs["ref"]]
     for old, new in (("pumps", "насосы"), ("насосы", "pumps")):
         assert tags.rename(pg, old, new, agent=OWNER)["changed"] == 1

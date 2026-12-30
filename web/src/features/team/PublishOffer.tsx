@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { type LangString, pickText } from "../../ui/lang";
 import { PublishDialog } from "./lazy";
 
@@ -38,11 +39,13 @@ export function PublishOffer({ recordRef }: { recordRef: string }) {
           {t("team.publish.link_do")}
         </Button>
       )}
-      {open && (
-        <Suspense fallback={null}>
-          <PublishDialog refs={[recordRef]} label={label} onClose={() => setOpen(false)} onDone={setDone} />
-        </Suspense>
-      )}
+      <Leaving>
+        {open && (
+          <Suspense fallback={null}>
+            <PublishDialog refs={[recordRef]} label={label} onClose={() => setOpen(false)} onDone={setDone} />
+          </Suspense>
+        )}
+      </Leaving>
     </div>
   );
 }

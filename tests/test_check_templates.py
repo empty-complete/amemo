@@ -14,7 +14,7 @@ from amemo.check import templates
 from ontology_support import activate_library
 
 CHECK = Path(__file__).with_name("packs") / "check"
-INTERFACES = ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0")
+INTERFACES = ("has_label@1.0.1", "has_source@1.1.0", "has_value@1.0.0")
 # шаблоны видов-объектов ядра 2.0.0 (расширяют абстрактный object)
 PRESET = ("project", "document", "edition", "organization", "person", "place", "software", "topic", "artifact")
 
@@ -161,7 +161,7 @@ def test_active_reads_bodies_of_active_versions(pg, monkeypatch):
 
 def test_rules_of_kind_with_own_template(pg, monkeypatch):
     rules = templates.rules_for(_prepare(pg, monkeypatch), "atom", "rule")
-    assert rules.templates == ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0", "rule@1.0.0")
+    assert rules.templates == ("has_label@1.0.1", "has_source@1.1.0", "has_value@1.0.0", "rule@1.0.0")
     assert rules.high_risk == frozenset({"numeric"})
     assert rules.allowed == frozenset({"refines", "see_also", "about"})
     assert rules.fields["content.values"]["severity"] == "violation"
@@ -171,10 +171,10 @@ def test_rules_of_kind_with_own_template(pg, monkeypatch):
     assert rules.required_links == ({"rel": "about", "to_kinds": ["document"], "severity": "warning"},)
 
 
-def test_decision_is_always_high_risk(pg, monkeypatch):
+def test_decision_has_no_risk_of_its_own(pg, monkeypatch):
     rules = templates.rules_for(_prepare(pg, monkeypatch), "atom", "decision")
-    assert rules.templates == (*INTERFACES, "decision@1.1.0")
-    assert rules.high_risk == frozenset({"always"})
+    assert rules.templates == (*INTERFACES, "decision@1.2.0")
+    assert rules.high_risk == frozenset()
 
 
 def test_kind_without_template_gets_only_interfaces(pg, monkeypatch):
@@ -187,7 +187,7 @@ def test_kind_without_template_gets_only_interfaces(pg, monkeypatch):
                                  "content.table.columns[].unit", "content.formula.symbols[].unit", "qualifiers[].unit"}
     # объект — атом вида семьи object: его шаблон расширяет object, тот снимает обязательность пояснения и источника
     document = templates.rules_for(active, "atom", "document", families=vocab.families(pg))
-    assert document.templates == (*INTERFACES, "object@1.0.0", "document@1.0.0")
+    assert document.templates == (*INTERFACES, "object@1.0.1", "document@1.0.0")
     assert document.fields["summary_plain"]["required"] is False and document.fields["sources"]["required"] is False
 
 
@@ -239,6 +239,7 @@ def test_merge_follows_application_order(pg, monkeypatch, chain):
     assert rules.allowed == frozenset({"refines"})                          # последний задавший — note_a
     assert rules.required_links == ({"rel": "about", "to_kinds": ["project"]}, {"rel": "see_also"})
     assert rules.high_risk == frozenset({"always", "numeric"})
+    assert rules.risk_origins == {"numeric": ("note_c",), "always": ("memo",)}       # чьё это «всегда»
     # шаблон действующего правила — для замечаний: body и about заменил note_b, see_also остался от note_c
-    assert rules.field_origins["body"] == "note_b@1.0.0" and rules.field_origins["label"] == "has_label@1.0.0"
+    assert rules.field_origins["body"] == "note_b@1.0.0" and rules.field_origins["label"] == "has_label@1.0.1"
     assert rules.link_origins == {"about": "note_b@1.0.0", "see_also": "note_c@1.0.0"}

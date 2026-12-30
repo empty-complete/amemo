@@ -1,12 +1,12 @@
 """Программа просит файл (литература, lit-16; спецификация 2026-12-24-amemo-literature-design, раздел 6.12).
 
 Программа цитирует файл путём от корня папки документов или ссылкой obj:. Абсолютный путь разрешается только в место,
-которое добавил человек, и только у документа с галочкой «Для AI» (place_for_agent). Иной абсолютный путь документного
-типа оставляет строку file_request (ask) и отказ add_in_amemo: до «Добавить» файл не читается и не открывается —
+которое добавил человек, и только у документа с галочкой «Для агентов» (place_for_agent). Иной абсолютный путь
+документного типа оставляет строку file_request (ask) и отказ add_in_amemo. До «Дать» файл не открывается:
 ни stat, ни первые байты. Повторы складываются (одна открытая строка на путь), открытых не больше 20 (триггер 0070).
 
-Наверху «Документов» строка «Claude Code просит: paper.pdf» (open_): «Добавить» (accept) добавляет файл, как
-«Добавить» человека (http_add.add), и ставит документу галочку «Для AI»; «Нет» (decline) закрывает строку."""
+В «Новом» — вопрос «Claude Code просит файл „paper.pdf“». «Дать» (give) добавляет файл (http_add.add) и ставит
+документу галочку «Для агентов». «Отказать» (decline) закрывает просьбу. Обратно — reopen («Отменить»)."""
 from __future__ import annotations
 
 import uuid
@@ -38,7 +38,7 @@ def document_name(path: str) -> bool:
 
 
 def place_for_agent(conn, path: str) -> objects.Version | None:
-    """Версия файла, чьё живое место добавил человек и у чьего документа стоит галочка «Для AI»; иначе None."""
+    """Версия файла, чьё живое место добавил человек и у чьего документа стоит галочка «Для агентов»; иначе None."""
     where = _form(path)
     if where is None or conn.execute("SELECT to_regclass('object_agents')").fetchone()[0] is None:
         return None
@@ -93,20 +93,21 @@ CLIENTS = {"claude-code": "Claude Code", "claude-ai": "Claude", "codex": "Codex"
 
 
 def client_of(state, agent: str | None) -> str | None:
-    """Имя программы, которой последней пользовался агент (журнал «Подключений»: ключ «агент@клиент»); нет — None."""
+    """Имя программы, которой последней пользовался агент (журнал «Приложений», ключ — seen.parts); нет — None."""
     from .agents import seen
 
     if not agent or state is None:
         return None
     best = None
     for key, info in seen.read(state).items():
-        if key.startswith(agent + "@") and (best is None or str(info.get("at")) > best[1]):
-            best = (key.split("@", 1)[1], str(info.get("at")))
+        name, client, _ = seen.parts(key)
+        if name == agent and client and (best is None or str(info.get("at")) > best[1]):
+            best = (client, str(info.get("at")))
     return CLIENTS.get(best[0].lower(), best[0]) if best else None
 
 
 def open_(conn, state=None) -> dict:
-    """Открытые запросы для верхней строки «Документов»: имя файла, полный путь, кто просит (имя клиента MCP)."""
+    """Открытые запросы для /documents/requests: имя файла, полный путь, кто просит (имя клиента MCP)."""
     rows = conn.execute("SELECT id, path, agent, asked_at FROM file_request WHERE state = 'open' "
                         "ORDER BY asked_at, id").fetchall()
     items = []
@@ -130,18 +131,26 @@ def _row(conn, rid: str) -> tuple[uuid.UUID, str]:
 
 
 def accept(conn, settings, store, rid: str, *, agent: str) -> dict:
-    """«Добавить»: файл добавляется, как «Добавить» человека, и документ получает галочку «Для AI»."""
+    """«Добавить»: файл добавляется, как «Добавить» человека, и документ получает галочку «Для агентов»."""
+    return give(conn, settings, store, rid, agent=agent)[0]
+
+
+def give(conn, settings, store, rid: str, *, agent: str) -> tuple[dict, list[str]]:
+    """accept, и ещё — документы, которые получили галочку только этим ответом: их вернёт reopen."""
     from .service import http_add
 
     with conn.transaction():
         _, path = _row(conn, rid)
     # the request stays open when the file cannot be added (gone, not a document): the refusal says why
     result = http_add.add(conn, settings, store, agent, "files", [path])
+    allowed = []
     for added in result.get("added", []):
+        if not objects.agents_allowed(conn, uuid.UUID(added["id"])):
+            allowed.append(added["id"])
         objects.set_agents(conn, added["id"], True, by=agent)
     conn.execute("UPDATE file_request SET state = 'accepted', decided_at = now() WHERE id = %s AND state = 'open'",
                  (uuid.UUID(str(rid)),))
-    return {"added": result.get("added", []), "refused": result.get("refused", [])}
+    return {"added": result.get("added", []), "refused": result.get("refused", [])}, allowed
 
 
 def decline(conn, rid: str) -> dict:
@@ -149,3 +158,20 @@ def decline(conn, rid: str) -> dict:
         key, _ = _row(conn, rid)
         conn.execute("UPDATE file_request SET state = 'declined', decided_at = now() WHERE id = %s", (key,))
     return {"declined": 1}
+
+
+def reopen(conn, rid: str, allowed, *, agent: str) -> bool:
+    """«Вернуть» ответ: запрос снова открыт. Документы allowed (give) теряют галочку «Для агентов», которую дал этот
+    ответ; сами документы остаются. False — тот же файл уже просят снова или открытых запросов слишком много."""
+    with conn.transaction():
+        row = conn.execute("SELECT host, path FROM file_request WHERE id = %s AND state <> 'open' FOR UPDATE",
+                           (uuid.UUID(str(rid)),)).fetchone()
+        busy = conn.execute("SELECT count(*), count(*) FILTER (WHERE host = %s AND path = %s) FROM file_request "
+                            "WHERE state = 'open'", row).fetchone() if row is not None else None
+        if busy is None or busy[0] >= OPEN_LIMIT or busy[1]:
+            return False
+        for oid in allowed:
+            if objects.agents_allowed(conn, uuid.UUID(oid)):
+                objects.set_agents(conn, oid, False, by=agent)
+        conn.execute("UPDATE file_request SET state = 'open', decided_at = NULL WHERE id = %s", (uuid.UUID(str(rid)),))
+    return True

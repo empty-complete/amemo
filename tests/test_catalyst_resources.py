@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from amemo import db
 from amemo.catalyst import dispatch, jobs, resources
@@ -55,3 +56,36 @@ def test_no_per_step_question_for_a_later_connection_without_payment(pg):
     ticket = jobs.claim(pg, reg, "base/person:ann", job, lambda: True)
     assert ticket["connection"].id == "second"
     assert jobs.inspect(pg, reg, "base/person:ann", job)["proposal"] is None
+
+
+@pytest.mark.parametrize(("bounds", "state"), [
+    ({}, "waiting_user"), ({"cost": 2}, "running"), ({"cost": 2, "tokens": 799}, "waiting_user")])
+def test_the_money_alone_holds_a_key_until_another_number_is_set(pg, bounds, state):
+    """The page of the keys asks only for the money of a day."""
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection("account", "codex-api", "gpt-5.4", cost=2, tokens=800, calls=1))
+    resources.configure(pg, owner, reg, bounds)
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "measure"})["id"]
+    jobs.claim(pg, reg, owner, job, lambda: True)
+    assert jobs.inspect(pg, reg, owner, job)["state"] == state
+
+
+def test_the_update_drops_the_numbers_no_page_asks_for_and_turns_the_second_look_on(pg, migrations_before):
+    owner = "base/person:ann"
+    key = {"id": "account", "client": "claude-api", "model": "claude-sonnet-5-5", "effort": "low"}
+    with migrations_before("0106_catalyst_numbers.sql"):
+        db.prepare(pg)
+        pg.execute("INSERT INTO catalyst_settings (owner, policy) VALUES (%s, %s)", (owner, Jsonb(
+            {"cost": 500, "runs": 3, "parallel": 1, "tokens": 9, "calls": 2, "chat_reserve": 5, "mode": "economy",
+             "roles": dict.fromkeys(("catalyst", "linker", "reviewer", "verifier", "analyst"), key)})))
+        pg.execute("INSERT INTO catalyst_team (owner) VALUES (%s)", (owner,))
+        for role in ("reviewer", "verifier", "analyst"):
+            pg.execute("INSERT INTO catalyst_role_state (owner, role_id, archived) VALUES (%s, %s, true)",
+                       (owner, role))
+    db.prepare(pg)
+    # the money and the mode were chosen by hand and stay, and so does a model that its helper still shows
+    assert resources.settings(pg, owner) == resources.DEFAULTS | {
+        "cost": 500, "mode": "economy", "roles": {"analyst": key}}
+    # so does a helper switched off by hand; the two without a switch of their own work
+    assert pg.execute("SELECT role_id FROM catalyst_role_state WHERE archived").fetchall() == [("analyst",)]

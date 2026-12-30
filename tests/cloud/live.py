@@ -853,6 +853,17 @@ class Wire:
                       re.finditer(rb"(?m)^(GET|POST|PUT|PATCH|DELETE|HEAD) (\S+) HTTP/1\.[01]\r$", data)]
         return found
 
+    def responses(self) -> list[tuple[str, str, int]]:
+        """Method, path without the query and HTTP status, paired on each connection. Leave tokens out."""
+        with self._lock:
+            pairs = [(sent, got) for s in self.streams
+                     for sent, got in zip(s["messages"]["sent"], s["messages"]["received"]) if got]
+        out = []
+        for sent, got in pairs:
+            method, path, _ = sent.split(b" ", 2)
+            out.append((method.decode(), path.decode().split("?", 1)[0], int(got.split(b" ", 2)[1])))
+        return out
+
     def contains(self, text: str, *, since: int = 0, direction: str = "sent") -> bool:
         """Did this text cross the wire (sent: from the member to the server; received; both)? Looked up as UTF-8 and
         as a JSON string with \\u escapes, the two forms the exchange writes, in each message with its body unpacked:

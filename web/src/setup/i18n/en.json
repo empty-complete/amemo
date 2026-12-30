@@ -1,5 +1,6 @@
 {
   "title": "Install amemo",
+  "hint": "Hint",
   "window": {
     "minimize": "Minimize",
     "maximize": "Maximize",
@@ -10,12 +11,10 @@
     "lang": "Language",
     "data": "Data folder",
     "docs": "Documents",
-    "features": "Features",
     "agents": "Connect",
     "install": "Install",
     "orca": "Orca IDE",
-    "done": "Done",
-    "plugin": "Plugin"
+    "done": "Done"
   },
   "nav": {
     "back": "Back",
@@ -25,7 +24,7 @@
   },
   "lang": {
     "title": "amemo language",
-    "lead": "Language of amemo and of hints for AI. Change it later in Settings.",
+    "lead": "You can change it in Settings.",
     "ru": "Русский",
     "en": "English"
   },
@@ -34,55 +33,52 @@
     "lead": "Your records and file copies live here.",
     "choose": "Choose…",
     "space": "{{free}} free, about {{need}} needed",
-    "low": "Low space: {{free}} free, ~{{need}} needed. Choose another drive.",
-    "notEmpty": "The folder has files. An empty one is better.",
-    "ansi": "PostgreSQL cannot open this path. Choose a short one with Latin letters.",
-    "useFallback": "Use {{path}}"
+    "low": "Low space: {{free}} free, about {{need}} needed.",
+    "notEmpty": "The folder has files: an empty one is better.",
+    "ansi": "This path will not work: choose a folder with Latin letters.",
+    "installed": "amemo is already set up in another folder.",
+    "useFallback": "Use {{path}}",
+    "restore": "Restore from a backup",
+    "noRestore": "Do not restore",
+    "backup": "Backup of {{at}}",
+    "refusal": {
+      "none": "No backup in this folder",
+      "several": "Choose the folder of one computer",
+      "check": "The backup did not pass the check",
+      "newer": "The backup is from a newer amemo",
+      "away": "Folder not available",
+      "full_here": "This computer is out of space",
+      "taken": "There is a crystal here already"
+    }
   },
   "docs": {
     "title": "Documents folder",
-    "lead": "amemo quotes files from here: standards, calculations, letters.",
+    "lead": "The files your records refer to are here.",
     "none": "Not chosen — you can set it later in Settings",
     "choose": "Choose…",
     "clear": "Not now"
   },
-  "features": {
-    "title": "Features",
-    "lead": "What amemo can do right after installation.",
-    "search": "Semantic search",
-    "searchNote": "Always installed, a ~250 MB model.",
-    "ocr": "Recognise scans",
-    "ocrNote": "Quotes from PDFs without a text layer. Tick the languages.",
-    "ocrLangs": "Scan languages",
-    "langs": {
-      "rus": "Russian",
-      "eng": "English"
-    }
-  },
   "agents": {
-    "title": "Connect programs",
-    "lead": "amemo becomes the memory of your AI.",
-    "claude": "Claude app",
-    "claudeNote": "The amemo server, skills and hooks for Cowork and Claude Code.",
-    "opencode": "OpenCode",
-    "opencodeNote": "The amemo MCP server and skills for OpenCode 2.",
-    "codex": "Codex",
-    "codexNote": "The amemo server and instructions in AGENTS.md.",
-    "orca": "Orca IDE",
-    "orcaNote": "A sidebar: search, sources, review.",
-    "found": "found on this computer",
-    "notFound": "not found"
+    "title": "Connect apps",
+    "lead": "amemo becomes the memory of your agents.",
+    "none": "No apps found. Connect them later in Settings.",
+    "connected": "connected",
+    "info": "amemo adds itself to the settings of the apps you tick.",
+    "name": {
+      "claude-desktop": "Claude on the computer",
+      "codex": "ChatGPT and Codex"
+    }
   },
   "install": {
     "title": "Installing amemo",
     "lead": "This takes a few minutes. You can minimize the window.",
     "stages": {
-      "download": "Downloading the program and model",
+      "download": "Program and model",
       "database": "Database",
-      "store": "File store",
-      "search": "Semantic search",
-      "ocr": "Scan recognition",
-      "agents": "Connecting programs"
+      "restore": "Restoring from the backup",
+      "store": "File copies",
+      "search": "Search by meaning",
+      "agents": "Connecting apps"
     },
     "state": {
       "waiting": "waiting",
@@ -91,10 +87,10 @@
       "skipped": "not chosen",
       "failed": "error"
     },
-    "bytes": "{{received}} of {{total}} · {{rate}}/s · {{left}} left",
+    "bytes": "{{received}} of {{total}} · {{left}} left",
+    "rate": "{{rate}}/s",
     "failed": "Installation stopped",
-    "retry": "Retry",
-    "done": "Done"
+    "retry": "Try again"
   },
   "carousel": {
     "label": "What amemo does",
@@ -103,20 +99,18 @@
     "pause": "Pause",
     "play": "Play",
     "go": "Example {{n}}",
-    "map": "Records, objects and their links.",
+    "map": "Records and their links.",
     "write": "One line: claim, source, page.",
     "source": "The quote highlighted on the PDF page.",
-    "review": "A person confirms or fixes AI proposals.",
+    "review": "Agents check each other; only questions come to you.",
     "card": "Everything about a building, joint or material."
   },
   "done": {
     "title": "amemo is ready",
-    "lead": "Where to start:",
-    "find": "Find — ask your AI or search in amemo.",
-    "write": "Write — ask your AI to remember a finding with its source.",
-    "check": "Check — confirm proposals in Review.",
-    "shortcut": "Desktop shortcut",
+    "restart": "Restart the apps that are open now.",
+    "left": "Not connected: {{names}}. Connect in Settings.",
     "autostart": "Start when I sign in to Windows",
+    "autostartInfo": "Otherwise apps see amemo only while it is open.",
     "open": "Open amemo"
   },
   "size": {
@@ -137,37 +131,37 @@
   "start": {
     "starting": {
       "title": "amemo is starting",
-      "lead": "Starting the base and the service. The window opens by itself."
+      "lead": "The window opens by itself."
     },
     "failed": {
       "title": "amemo did not start",
-      "lead": "The base or the service did not start. Your records are safe."
+      "lead": "Your records are safe.",
+      "details": "Details"
     },
     "paused": {
       "title": "amemo is paused",
-      "lead": "Programs cannot see it for now."
+      "lead": "Apps cannot see it for now."
     },
     "retry": "Try again",
     "resume": "Resume",
     "updating": {
       "title": "Updating amemo to {{version}}",
       "backup": "Saving a backup of the crystal — your records are safe.",
-      "download": "Downloading the new amemo runtime.",
+      "download": "Downloading the new version.",
       "migrate": "Updating the crystal. On failure, the old version returns."
     },
-    "retry_short": "Retry",
+    "retry_short": "Try again",
     "drafts": {
       "title": "Write while amemo is stopped",
-      "lead": "Drafts are kept here and go to memory after start-up.",
       "text": "Thought",
-      "save": "Save on device",
+      "save": "Save",
       "new": "New draft",
       "saving": "Saving…",
-      "saved": "Saved on device",
+      "saved": "Saved",
       "failed": "Not saved: {{message}}. The text stays here.",
       "list": "Drafts on this device",
       "state": {
-        "pending": "Goes to memory when amemo starts",
+        "typing": "Unfinished, stays a draft",
         "private": "Private, stays on this device",
         "unbound": "Not linked to a crystal: open it to keep it",
         "other_vault": "Belongs to another crystal",
@@ -181,32 +175,11 @@
   },
   "orca": {
     "title": "Connect Orca IDE",
-    "lead": "Install the amemo plugin in Orca IDE. You can do it later.",
-    "prepare": "Check plugin access",
-    "permission": "Permission requested by Orca",
-    "access": "The panel reads the amemo service on port 8767.",
-    "approve": "Approve and install",
+    "lead": "amemo appears in the right sidebar of Orca.",
+    "prepare": "Connect",
+    "permission": "Orca asks for permission",
+    "access": "The panel reads amemo on this computer.",
+    "approve": "Allow",
     "installed": "amemo is in Orca IDE: open it in the right sidebar."
-  },
-  "plugin": {
-    "title": "Connect the Claude app",
-    "lead": "Upload the plugin in Claude yourself, once. It appears on all your computers.",
-    "open": "Open the Claude app",
-    "openButton": "Open Claude",
-    "menu": "Customize → Plugins → Add → Upload plugin",
-    "path": "in the left menu",
-    "file": "Choose the file {{file}}",
-    "show": "Show the file",
-    "waiting": "Claude Code already works with amemo. You can upload the plugin later.",
-    "synced": "Plugin uploaded: amemo works in Cowork and Claude Code.",
-    "howto": {
-      "label": "Where to click in the Claude app",
-      "0": "On the left — Customize.",
-      "1": "The Plugins tab.",
-      "2": "The + Add button.",
-      "3": "Upload plugin — add a plugin from a file.",
-      "4": "Choose {{file}} in Downloads and click Open.",
-      "go": "Step {{n}}"
-    }
   }
 }

@@ -105,7 +105,7 @@ def _timed(channel, function, durations):
 def _response(conn: psycopg.Connection, recipe: str, channels: dict, *, query: str, agent: str,
               activity, limit: int, include_record: bool, semantic: str, reasons: dict, model,
               durations_ms: dict, useful: bool, log: bool, now, lang: str | None = None,
-              weights: dict | None = None) -> dict:
+              weights: dict | None = None, coverage: bool = False) -> dict:
     from .versions import view as versions_view
     channels = versions_view.fold_channels(conn, channels)    # one record per pair of versions, before the limit
     # a channel read deeper when versions fold (search._channel_limit) holds _CHANNEL_LIMIT records again
@@ -133,7 +133,7 @@ def _response(conn: psycopg.Connection, recipe: str, channels: dict, *, query: s
         },
         "semantic": semantic,
         "candidate_count": ranked["candidate_count"],
-        "embedding_coverage": embed.embedding_coverage(conn, model[0]) if model is not None else None,
+        "embedding_coverage": embed.embedding_coverage(conn, model[0]) if coverage and model is not None else None,
         "items": items,
         "retrieval_id": retrieval_id,
     }
@@ -317,12 +317,17 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         changed_at = _history_interval("changed_at", since, until)
         scope = "AND record_id = %(record_id)s" if target is not None else ""
         rows = cur.execute(
-            f"SELECT id, target, record_id, status, agent, reason, changed_at FROM status_log "
+            "SELECT id, target, record_id, status, agent, reason, changed_at, "
+            "(SELECT p.status FROM status_log p WHERE p.record_id = status_log.record_id "
+            "AND (p.changed_at, p.id) < (status_log.changed_at, status_log.id) "
+            "ORDER BY p.changed_at DESC, p.id DESC LIMIT 1) AS previous FROM status_log "
             f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} {in_crystal('status_log.record_id')}"
             "ORDER BY changed_at DESC, id DESC LIMIT %(limit)s", params).fetchall()
         for row in rows:
             add("status", row["id"], row["changed_at"],
                 ref=f"atm:{row['record_id']}", status=row["status"],
+                **({"returned": True} if row["previous"] in ("deprecated", "rejected", "superseded")
+                   and row["status"] not in ("deprecated", "rejected", "superseded") else {}),
                 changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=_status_reason(row["reason"]))
 
         # переносы по папкам (amemo/folders.py): from / to — путь или None («без папки»)
@@ -373,12 +378,13 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                limit: int = 10, target=None, kind=None, entity_class=None, statuses=None,
                include_record: bool = False, provider: embed.EmbeddingProvider | None = None,
                usefulness: bool = True, log: bool = True, now=None, on_semantic_error: str = "raise",
-               lang: str | None = None, about=None, author=None, owner=None, crystal=None) -> dict:
+               lang: str | None = None, about=None, author=None, owner=None, crystal=None, tags=None,
+               since=None, coverage: bool = False) -> dict:
     """Найти марку или формулировку всеми четырьмя каналами, не выбирая один «лучший» ответ.
 
-    author — scope all / mine / agents / keeper / ai relative to owner (amemo.authorship): a condition inside every channel, so it
-    applies before ranking and the limit. crystal — id кристалла (amemo.crystals): так же внутри каждого канала;
-    None — все кристаллы.
+    author — one or several authors relative to owner (amemo.authorship): a condition inside every channel, so it
+    applies before ranking and the limit. crystal — id кристалла или нескольких (amemo.crystals): так же внутри каждого
+    канала; None — все кристаллы. tags — на записи стоят все эти теги; since — изменена не раньше этого времени.
 
     about — id записи: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
     Марка не нашлась ни целиком, ни по началу — запасной канал code_fuzzy (марки на одну-две правки).
@@ -389,7 +395,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     запроса (не та модель, нет fastembed, сбой модели, неизвестный AMEMO_BACKEND): raise — EmbeddingError, skip —
     смысловой канал пропускается с причиной в channels.reasons.vector, остальные каналы отвечают как обычно.
     lang — язык фрагмента находки (amemo.lang; None — ru, затем en); на поиск он не влияет: запрос идёт по всем
-    слотам.
+    слотам. coverage — посчитать embedding_coverage (доля записей с вектором, запрос по всей базе); иначе None.
 
     Запасной ход: полнотекстовый канал требует все слова запроса сразу, и длинный вопрос часто не находит ничего.
     Когда fts пуст, а слов в запросе больше одного, канал fts_any ищет записи хотя бы с одним из слов
@@ -397,7 +403,8 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     filters = {"target": target, "kind": search._codes(kind, "kind"),
                "entity_class": search._codes(entity_class, "entity_class"), "statuses": statuses,
                "scope": search.object_scope(conn, about) if about is not None else None,
-               "author": authorship.check_scope(author), "owner": owner, "crystal": crystal}
+               "author": authorship.check_scope(author), "owner": owner, "crystal": crystal, "tags": tags,
+               "since": since}
     durations = {}
     channels = {
         "code_exact": _timed("code_exact", lambda: search._code_exact(conn, query, **filters), durations),
@@ -429,7 +436,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                      limit=limit, include_record=include_record,
                      semantic="used" if channels["vector"] is not None else "unavailable",
                      reasons=reasons, model=model, durations_ms=durations, useful=usefulness, log=log, now=now,
-                     lang=lang, weights=weights)
+                     lang=lang, weights=weights, coverage=coverage)
 
 
 def _source_document(conn: psycopg.Connection, ref: str):
@@ -569,7 +576,8 @@ def _graph_edges(conn: psycopg.Connection, frontier, rels: frozenset[str] | None
             rows = cur.execute(
                 "SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, "
                 "l.qualifiers, l.confidence, l.changeset_id, l.agent, l.created_at FROM link l "
-                f"WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND l.retired_at IS NULL AND (l.src_atom = ANY(%(ids)s::uuid[]) "
+                f"WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND l.retired_at IS NULL "
+                f"AND {link_review.shown_sql()} AND (l.src_atom = ANY(%(ids)s::uuid[]) "
                 f"{join} l.dst_atom = ANY(%(ids)s::uuid[])) {condition} ORDER BY l.id",
                 params).fetchall()
             for row in rows:
@@ -722,7 +730,7 @@ def _graph_adjacent_sql(rels: frozenset[str] | None, *, ids: str = "%(ids)s::uui
         condition = " AND l.rel = ANY(%(rels)s)" if link_rels is not None else ""
         for near, far in (("src", "dst"), ("dst", "src")):
             parts.append(f"SELECT l.{near}_atom AS near, l.{far}_atom AS far FROM link l WHERE l.retired_at IS NULL "
-                         f"AND l.{near}_atom = ANY({ids}){condition}")
+                         f"AND {link_review.shown_sql()} AND l.{near}_atom = ANY({ids}){condition}")
     for field in sorted(_GRAPH_STRUCTURAL if rels is None else _GRAPH_STRUCTURAL & rels):
         table, other = _GRAPH_FIELD_TABLES[field]
         joined = f"FROM atom_current r JOIN {table} f ON f.revision_id = r.id"
@@ -960,8 +968,8 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
 _OVERVIEW_DEGREE = (
     "cur AS MATERIALIZED (SELECT id, atom_id FROM atom_current), "
     "degree AS (SELECT id, count(*) AS n FROM ("
-    "SELECT src_atom AS id FROM link WHERE retired_at IS NULL "
-    "UNION ALL SELECT dst_atom FROM link WHERE retired_at IS NULL "
+    f"SELECT l.src_atom AS id FROM link l WHERE l.retired_at IS NULL AND {link_review.shown_sql()} "
+    f"UNION ALL SELECT l.dst_atom FROM link l WHERE l.retired_at IS NULL AND {link_review.shown_sql()} "
     "UNION ALL SELECT c.atom_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
     "UNION ALL SELECT f.about_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
     "UNION ALL SELECT c.atom_id FROM cur c JOIN atom_derived f ON f.revision_id = c.id "
@@ -1154,9 +1162,6 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
 
 # --- roles of atoms (rules graph-roles/1, docs/superpowers/plans/2026-12-04-amemo-graph-roles.md) ---
 
-ROLE_SCOPES = authorship.SCOPES
-
-
 def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuses):
     """Nodes, counted pairs and unreviewed pairs of the scope, read in the caller's snapshot.
 
@@ -1183,8 +1188,9 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     into = versions_view.versions_of(conn, ids)
     ends = [*ids, *into]
     rows = conn.execute(
-        "SELECT id, src_atom, dst_atom, rel FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
-        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) ORDER BY id",
+        "SELECT l.id, l.src_atom, l.dst_atom, l.rel FROM link l WHERE l.retired_at IS NULL AND l.rel = ANY(%(rels)s) "
+        f"AND {link_review.shown_sql()} "
+        "AND l.src_atom = ANY(%(ids)s::uuid[]) AND l.dst_atom = ANY(%(ids)s::uuid[]) ORDER BY l.id",
         {"rels": list(roles_.SEMANTIC_RELS), "ids": ends}).fetchall() if ids else []
     classes = {str(key): value for key, value in
                link_review.review_classes(conn, [row[0] for row in rows]).items()} if rows else {}
@@ -1200,7 +1206,7 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
 
 
 def graph_roles(conn: psycopg.Connection, *, scope="all", owner: str | None, statuses=None) -> dict:
-    """Compact summary of atom roles in the scope (all | mine | agents | keeper | ai relative to owner) on the connection's snapshot:
+    """Compact summary of atom roles in the scope (amemo.authorship, relative to owner) on the connection's snapshot:
     graph_roles.compute plus recipe and scope. No ref or count outside the scope reaches the answer."""
     scope, nodes, accepted, unreviewed = _role_projection(conn, scope, owner, statuses)
     return {"recipe": "graph_roles", "scope": scope, **roles_.compute(nodes, accepted, unreviewed)}

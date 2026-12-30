@@ -7,7 +7,7 @@ import uuid
 
 import pycrdt
 
-from amemo import live_room
+from amemo import cards, live_room
 from amemo.versions import view
 
 pytest_plugins = ["test_team_service"]          # фикстуры kb, start, world, server_, auth
@@ -40,8 +40,8 @@ class Editor:
         return self.doc.get_update(state)
 
 
-def _setup(client, world, kb, text="Мачта стоит."):
-    made = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": _payload(text)}]},
+def _setup(client, world, kb, text="Мачта стоит.", first=None):
+    made = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": first or _payload(text)}]},
                        headers=_auth(world, "admin"))
     assert made.status_code == 200, made.text
     record = str(made.json()["records"][0]["record_id"])
@@ -90,6 +90,23 @@ def test_a_shared_text_is_written_with_the_names_of_who_typed(server_, world, kb
     assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (record,)).fetchone()[0] == 2
 
 
+def test_a_shared_text_of_a_card_keeps_the_fields_a_card_never_sends(server_, world, kb):
+    """The amemo of the writer sends the card without its abstract: the frozen text has it, and the revision too."""
+    client = server_()
+    first = {"kind": "document", "label": {"ru": "Мачты"}, "body": {"ru": "Мачта стоит."},
+             "bib": {"type": "book", "title": "Мачты", "language": "ru", "abstract": "Написано на странице сервера"}}
+    record, room, anna, boris = _setup(client, world, kb, first=first)
+    room.change(anna.id, Editor(1, room.doc.get_update()).type(0, "Северная. "))
+    snap = room.freeze(anna.id, client.app.state.live.clock())
+    sent = cards.wire(snap.payload)
+    assert "abstract" not in sent["bib"]
+    for replayed in (None, True):
+        written = _write(client, world, record, room, snap.version, payload=sent, key="shared-card-1")
+        assert written.status_code == 200 and written.json().get("replayed") is replayed, written.text
+    now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
+    assert (now["body"]["ru"], now["bib"]["abstract"]) == ("Северная. Мачта стоит.", first["bib"]["abstract"])
+
+
 def test_one_who_comes_back_learns_of_a_later_shared_revision(server_, world, kb):
     """read-16: what a room made again from an older document asks (Hub._again): whether a revision after share.base was
     written from a shared text."""
@@ -106,7 +123,7 @@ def test_one_who_comes_back_learns_of_a_later_shared_revision(server_, world, kb
     assert (rows["since"], rows["shared"], rows["current"]["n"]) == (1, True, 2)
     assert rows["ancestor"]["body"]["ru"] == "Мачта стоит."
     # the last one from the very room of the document: the text they had in common
-    assert rows["last"] == {"payload": rows["current"]["payload"], "together": rows["current"]["together"]}
+    assert rows["last"] == {"payload": rows["current"]["payload"], "together": rows["current"]["together"], "n": 2}
     assert live.base_rows(kb, record, first, str(uuid.uuid4()))["last"] is None
     assert live.base_rows(kb, record, rows["current"]["id"])["shared"] is False
     assert live.base_rows(kb, record, str(uuid.uuid4()))["ancestor"] is None
@@ -125,6 +142,11 @@ def test_moved_text_and_same(server_, world, kb):
     assert other.status_code == 409 and other.json()["code"] == "room_text"
     by_boris = _write(client, world, record, room, snap.version, role="member")
     assert by_boris.status_code == 409 and by_boris.json()["code"] == "room_moved"
+    # the words an older record has in description stand in the text of its room: that alone is no change
+    stored = room.base["payload"]
+    old = {k: v for k, v in stored.items() if k != "body"} | {"description": stored["body"]}
+    room.base = room.base | {"payload": old}
+    assert _write(client, world, record, room, snap.version).json()["same"] == "main"
 
 
 def test_a_revision_that_came_first_stops_the_save_and_enters_the_room(server_, world, kb):

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, docRow, filesFolder, openDocument } from "./documents";
+import { addByPath, docRow, filesFolder, openDocument, openFile } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -26,9 +26,7 @@ function ticket(paths: string[]): string {
   return id;
 }
 
-test("a browser adds a file by its path; its page shows the block «Файл» and the box «Для AI»", async ({
-  page,
-}) => {
+test("a person adds a file by its path and allows agents to read it from «⋯»", async ({ page }) => {
   const folder = filesFolder("elsewhere");
   const file = join(folder, "field-journal.pdf");
   writeFileSync(file, pdf("Field journal of station MS-1"));
@@ -38,13 +36,23 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   // the row shows the card (lit-15); without PDF properties its title is the largest text of the first page (lit-20)
   await expect(docRow(page, "Field journal of station MS-1")).toBeVisible();
   await openDocument(page, "Field journal of station MS-1");
+  await openFile(page, "field-journal.pdf");
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await expect(block).toBeVisible();
-  await block.getByRole("button", { name: "Ещё", exact: true }).click();
-  await expect(block.getByText("Отпечаток")).toBeVisible();
-  // the box is the app's Check: the person presses its word, the input lies under the drawn box
-  await block.getByText("Для AI", { exact: true }).click();
-  await expect(block.getByRole("checkbox", { name: "Для AI" })).toBeChecked();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  const agents = page.getByRole("menuitem", { name: "Для агентов" });
+  await expect(agents.locator("svg")).toHaveCount(0);
+  const updated = page.waitForResponse(
+    (r) => r.url().endsWith("/agents") && r.request().method() === "PUT" && r.ok(),
+  );
+  await page.getByRole("menuitem", { name: "Для агентов" }).click();
+  await updated;
+  await expect(async () => {
+    if (await agents.isVisible()) await page.keyboard.press("Escape");
+    await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+    await expect(agents.locator("svg")).toHaveCount(1, { timeout: 500 });
+  }).toPass();
+  await page.keyboard.press("Escape");
   const popup = page.waitForEvent("popup");
   await block.getByRole("link", { name: "Открыть" }).click();
   await (await popup).close();
@@ -73,14 +81,11 @@ test("the desktop app adds by a ticket of its dialog and shows the file in its f
   });
   await page.goto("./documents");
   await expect(page.getByLabel("Путь")).toHaveCount(0);
-  // a DOI typed into the field of the app is a card without a file (5.6); the empty field opens the dialog again
-  await page.getByLabel("DOI, ISBN").fill("10.1234/sensor.t1");
   await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(docRow(page, "10.1234/sensor.t1")).toBeVisible();
-  await expect(page.getByLabel("DOI, ISBN")).toHaveValue("");
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await page.getByRole("menuitem", { name: "Файлы…" }).click();
+  await expect(page.getByText("Добавлен 1 документ")).toBeVisible();
   await openDocument(page, "Calibration of sensor T-1");
+  await openFile(page, "calibration.pdf");
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await block.getByRole("button", { name: "В папке" }).click();
   await expect

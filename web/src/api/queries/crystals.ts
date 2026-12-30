@@ -39,6 +39,9 @@ export function refreshCrystals(qc: QueryClient) {
     "far-names",
     "records",
     "record",
+    // a published record leaves its own folder, one brought home lies in it again: the tree and a line of the history
+    "folders",
+    "history",
     "search",
     "graph",
     "thought-suggestions",

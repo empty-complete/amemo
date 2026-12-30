@@ -38,14 +38,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('amemo.status', async (_, { signal }) => {
-    const [session, stats] = await Promise.all([
-      get<{ base: string; base_name?: string; semantic: string }>('session', signal),
-      get<{ queue: Record<string, { queued: number }> }>('review/stats', signal)
-    ])
-    return {
-      base: session.base_name || session.base,
-      semantic: session.semantic,
-      queued: Object.values(stats.queue).reduce((count, item) => count + item.queued, 0)
-    }
+    const session = await get<{ base: string; base_name?: string; semantic: string }>('session', signal)
+    return { base: session.base_name || session.base, semantic: session.semantic }
   })
 }

@@ -478,3 +478,29 @@ def test_cards_zotero_4_the_window_of_one_card_acts_only_on_its_own_waiting_file
     send.files(kb, store, mode="none", records=[one], base=zotero.base)
     assert dict(kb.execute("SELECT atom_id::text, file FROM zotero_sent").fetchall()) == {
         str(one): "none", str(two): "asked"}
+
+
+def test_files_that_went_are_counted_in_every_mode(kb, store, docs, zotero, monkeypatch):
+    """The window said nothing when every waiting file went, and a card that lost its file was counted nowhere. The
+    link needs a place of Windows: its host is written «win», and no link was ever made."""
+    ready(kb, store, docs, zotero)
+    one, two, three = (
+        card(kb, store, docs, {"type": "report", "title": f"Waiting report of the {n} tower"},
+             file=pdf(docs, f"{n}.pdf", f"Waiting report of the {n} tower.")) for n in ("north", "south", "east"))
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 3
+    zotero.window = "always"
+    kb.execute("UPDATE object_place SET host = 'win', value = 'C:/Docs/south.pdf', key = 'c:/docs/south.pdf' "
+               "WHERE value LIKE %s", ("%south.pdf",))
+    with zotero.sending():
+        got = send.files(kb, store, mode="stored", records=[one], base=zotero.base)
+        assert (got["files"], got["not_sent"]) == (1, 0)
+        got = send.files(kb, store, mode="linked", records=[two], base=zotero.base)
+        assert (got["files"], got["not_linked"]) == (1, 0)
+        monkeypatch.setattr(send, "_own_file", lambda conn, atom: None)
+        got = send.files(kb, store, mode="stored", records=[three], base=zotero.base)
+        assert (got["files"], got["not_sent"]) == (0, 1)
+    [link] = [i["data"] for i in zotero.library["items"] if i["data"].get("linkMode") == "linked_file"]
+    assert link["path"] == "C:\\Docs\\south.pdf"
+    assert send.files(kb, store, mode="none", base=zotero.base)["files"] == 1

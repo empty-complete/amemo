@@ -1,25 +1,27 @@
 # Third-party notices: motion effects
 
-The web app draws three effects with packages from libraries.dev (repository
-https://github.com/Jakubantalik/Libraries.dev, author Jakub Antalik). Each is pinned to an exact version in
-`package.json` and loaded only when its moment first comes (`web/src/ui/motion`, chunks `DictationSceneLive`, `WaveLive`, `ThinkingOrbLive`).
+The web app draws one effect with a package from libraries.dev (repository
+https://github.com/Jakubantalik/Libraries.dev, author Jakub Antalik). It is pinned to an exact version in
+`package.json` and loaded only when its moment first comes (`web/src/ui/motion`, chunk `DictationSceneLive`).
 
 Checked on 14 December 2026:
 
-| Package            | Version | Licence in the repository                 | Licence on npm | Run-time dependencies         | Paid tier or key at run time | Gzipped size added (lazy chunk) | Used for                          |
-| ------------------ | ------- | ----------------------------------------- | -------------- | ----------------------------- | ---------------------------- | ------------------------------- | --------------------------------- |
-| `voice-ring`       | 0.2.0   | MIT (`packages/voice-ring/LICENSE`)       | MIT            | none (peer: react, react-dom) | no                           | about 18 kB                     | dictation scene, ring type `mono` |
-| `distortion-waves` | 0.1.0   | MIT (`packages/distortion-waves/LICENSE`) | MIT            | none (peer: react, react-dom) | no                           | about 27 kB                     | the wave when a thought is saved  |
-| `thinking-orbs`    | 0.3.2   | MIT (`packages/thinking-orbs/LICENSE`)    | MIT            | none (peer: react)            | no                           | about 10 kB                     | Catalyst's waiting mark           |
+| Package      | Version | Licence in the repository           | Licence on npm | Run-time dependencies         | Paid tier or key at run time | Gzipped size added (lazy chunk) | Used for                          |
+| ------------ | ------- | ----------------------------------- | -------------- | ----------------------------- | ---------------------------- | ------------------------------- | --------------------------------- |
+| `voice-ring` | 0.2.0   | MIT (`packages/voice-ring/LICENSE`) | MIT            | none (peer: react, react-dom) | no                           | about 18 kB                     | dictation scene, ring type `mono` |
 
 - The repository's root `LICENSE` is MIT as well. `LICENSE-MODEL.md` in that repository covers only the
   machine-learning models (Magnetic UI, Voice position, Mood recognition) and their kits; it says the libraries
   are MIT and not covered by it. amemo uses no model and no paid feature (Studio, emotion models).
-- The published tarballs contain each package's `LICENSE` (MIT, Copyright (c) 2026 Jakub Antalik). Their code
+- The published tarball contains the package's `LICENSE` (MIT, Copyright (c) 2026 Jakub Antalik). Its code
   makes no network requests.
 
 Checked and not used:
 
+- `thinking-orbs` 0.3.2 (same repository, MIT). It drew the waiting mark of the chat until the talk of 0.1.0a20,
+  where Catalyst himself stands under the last question and thinks.
+- `distortion-waves` 0.1.0 (same repository, MIT). It drew the wave when a thought is saved; its ring starts at a
+  point and cannot follow the outline of the text field, so the wave is amemo's own now (`fieldWave.ts`).
 - `bot-avatars` 0.2.2 (same repository, MIT on npm and in `packages/bot-avatars/LICENSE`, no run-time
   dependencies). It was built in and then removed at the owner's decision: Catalyst gets its own crystal figure
   instead of a library avatar. Until then its place shows the app's crystal glyph.
@@ -28,7 +30,7 @@ Checked and not used:
   form's secondary text could not be read; in the dark theme the text behind the popup showed through. The owner
   then decided against glass surfaces; none of its files or dependencies are in the app.
 
-## MIT License (the three packages above)
+## MIT License (the package above)
 
 ```
 MIT License

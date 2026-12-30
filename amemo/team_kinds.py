@@ -15,9 +15,10 @@ DEFAULT_PERSONAL из списка не убирается.
 
 Отклонение (вид deviation, пакет team) выводит из оборота исходную запись — supersede — только когда отклонение
 стало проверенным (verified), и от имени того, кто его таким сделал: человек записал его сам (check._write) или
-подтвердил пункт проверки (review._apply). Модель отклонение не принимает: шаблон high_risk: [always] ставит его в
-needs_review, пункт решает только человек. Копия командного кристалла не выводит ничего — это делает сервер, копия
-получает статус обменом.
+подтвердил пункт проверки (review._apply). Модель отклонение не принимает: пункт решает только человек. Вопросом
+(needs_review) отклонение модели становится, когда исходную запись написал или подтвердил человек (departs_sql);
+отклонение программы от решения программы никого не спрашивает: обе записи остаются. Копия командного кристалла не
+выводит ничего — это делает сервер, копия получает статус обменом.
 """
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import psycopg
+
+from . import authorship
 
 DEFAULT_ALLOWED = ("decision", "deviation", "question", "note")
 DEFAULT_PERSONAL = ("person",)
@@ -99,6 +102,7 @@ def effective(conn: psycopg.Connection, crystal: uuid.UUID | None) -> Rules | No
 def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) -> dict:
     """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений).
     counts — число записей по видам (окно «Виды записей»): count по всему кристаллу, только когда его просят."""
+    from . import records
     rules = effective(conn, crystal)
     row = conn.execute("SELECT changed_at, upgraded_at, server_version FROM crystal_kinds WHERE crystal = %s",
                        (crystal,)).fetchone()
@@ -114,7 +118,7 @@ def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) 
             "upgraded_at": row[1].isoformat() if row and row[1] else None,
             "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)},
             **({"counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s "
-                                            "AND status <> 'rejected' GROUP BY kind", (crystal,)).fetchall())}
+                                            f"AND {records.in_use_sql('atom')} GROUP BY kind", (crystal,)).fetchall())}
                if counts else {})}
 
 
@@ -266,7 +270,7 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         elif rules.team and not agent.startswith("person:") and kind in rules.personal:
             out.append(("personal_kind", label,
                         f"Records of kind {kind} stay in the personal crystal: a model does not write them into a "
-                        "team crystal", {"kind": kind, "personal": list(rules.personal)}))
+                        "cloud crystal", {"kind": kind, "personal": list(rules.personal)}))
     return out
 
 
@@ -328,6 +332,60 @@ def supersede_refusals(conn: psycopg.Connection, batch, *, crystal: uuid.UUID | 
 
 # --- отклонение ---
 
+def thing_sql(alias: str) -> str:
+    """SQL: запись alias (строка atom) — вид семьи object: человек, проект, документ, «Объект»; отклонение её не
+    выводит. Семью знает словарь или схема кристалла записи: «Объект» и «Формула» есть только во второй."""
+    return (f"(EXISTS (SELECT 1 FROM concept tk WHERE tk.scheme = 'kind' AND tk.code = {alias}.kind "
+            f"AND tk.data->>'family' = 'object') OR EXISTS (SELECT 1 FROM crystal_ontology ts JOIN ontology_code tc "
+            f"ON tc.snapshot = ts.snapshot WHERE ts.crystal = {alias}.crystal AND tc.scheme = 'kind' "
+            f"AND tc.code = {alias}.kind AND tc.body->>'family' = 'object'))")
+
+
+def _persons_sql(alias: str) -> str:
+    """SQL: запись alias (строка atom) написал или подтвердил человек, и отклонение её выведет (supersede): она ещё в
+    обороте и не вид-объект. Иначе решать нечего."""
+    writer = f"coalesce({authorship.text_agent_sql('pc.atom_id', 'pc.n')}, pcs.agent)"
+    return (f"({alias}.status NOT IN {RETIRED!r} AND NOT {thing_sql(alias)} "
+            f"AND ({alias}.status = 'verified' OR EXISTS (SELECT 1 FROM atom_current pc JOIN changeset pcs "
+            f"ON pcs.id = pc.changeset_id WHERE pc.atom_id = {alias}.id AND starts_with({writer}, 'person:'))))")
+
+
+def departs_sql(atom: str) -> str:
+    """SQL: отклонение atom выводит (действующая связь supersedes) запись своего кристалла, которую написал или
+    подтвердил человек."""
+    return ("EXISTS (SELECT 1 FROM link dl JOIN atom ds ON ds.id = dl.src_atom JOIN atom da ON da.id = dl.dst_atom "
+            f"AND da.crystal = ds.crystal WHERE dl.src_atom = {atom} AND dl.rel = 'supersedes' "
+            f"AND dl.retired_at IS NULL AND {_persons_sql('da')})")
+
+
+def departures(conn: psycopg.Connection, batch) -> set[str]:
+    """Метки отклонений пачки программы, чьё «было» написал или подтвердил человек: departs_sql до записи связей.
+    Новая запись той же пачки — текст самой программы."""
+    from . import records
+
+    def atom(ref) -> uuid.UUID | None:
+        for item in batch.items:
+            if item.label == ref and item.target == "atom":
+                return item.record_id
+        try:
+            return records.resolve(conn, ref)[1] if isinstance(ref, str) else None
+        except records.RecordError:
+            return None
+
+    out = set()
+    for item in batch.items:
+        if item.target != "atom" or item.code != DEVIATION:
+            continue
+        here = (item.label, f"atm:{item.record_id}")
+        was = [one for link in batch.links if isinstance(link, dict) and link.get("rel") == "supersedes"
+               and link.get("src") in here and (one := atom(link.get("dst"))) is not None]
+        if conn.execute(f"SELECT {departs_sql('%(id)s::uuid')} OR EXISTS (SELECT 1 FROM atom a "
+                        f"WHERE a.id = ANY(%(was)s::uuid[]) AND {_persons_sql('a')})",
+                        {"id": item.record_id, "was": was}).fetchone()[0]:
+            out.add(item.label)
+    return out
+
+
 def supersede(conn: psycopg.Connection, deviation: uuid.UUID, *, agent: str, at: datetime) -> list[uuid.UUID]:
     """Принятое отклонение выводит из оборота записи, на которые указывает его «было» (действующие связи supersedes
     в момент принятия — их и видел принимающий): того же кристалла, не виды-объекты (документ остаётся документом),
@@ -345,9 +403,8 @@ def supersede(conn: psycopg.Connection, deviation: uuid.UUID, *, agent: str, at:
         return []
     targets = [r[0] for r in conn.execute(
         "SELECT a.id FROM link l JOIN atom a ON a.id = l.dst_atom "
-        "LEFT JOIN concept c ON c.scheme = 'kind' AND c.code = a.kind "
         "WHERE l.src_atom = %s AND l.rel = 'supersedes' AND l.retired_at IS NULL AND a.id <> %s "
-        "AND a.crystal = %s AND a.status <> ALL(%s) AND coalesce(c.data->>'family', 'work') <> 'object' "
+        f"AND a.crystal = %s AND a.status <> ALL(%s) AND NOT {thing_sql('a')} "
         "ORDER BY a.id", (deviation, deviation, crystal, list(RETIRED))).fetchall()]
     done = []
     reason = f"{REASON}{deviation}"

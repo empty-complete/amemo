@@ -51,6 +51,15 @@ def common_headers(response) -> None:
     assert "script-src 'self'" in csp and "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
 
 
+def test_the_page_frames_only_the_page_with_scripts_at_its_two_own_addresses(serve, web):
+    csp = serve().get("/ui/").headers["content-security-policy"]
+    assert csp.endswith("; frame-src http://127.0.0.1:8767/run/ http://localhost:8767/run/")
+    assert "; script-src 'self';" in csp
+    network = serve({"AMEMO_HOST": "127.0.0.2"}).get("/ui/")                     # no such page there (http_run)
+    common_headers(network)
+    assert "frame-src" not in network.headers["content-security-policy"]
+
+
 def test_index_no_cache_and_cookie_only_for_own_page(serve, web):
     client = serve()
     typed = client.get("/ui/", headers={"Sec-Fetch-Site": "none"})       # адрес введён в строке браузера

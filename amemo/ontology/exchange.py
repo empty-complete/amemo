@@ -1,11 +1,19 @@
 """Offline, closed schema packages for the authoritative team state and portable copies."""
 
-from functools import lru_cache
-
 from psycopg.types.json import Jsonb
 from .. import packs
 from . import artifact, registry
 from .lock import ARTIFACT_LIMIT, decode, encode, make_lock
+
+
+# The schema 0.1.0a19 gave a crystal together with its team pack 1.0.0, which has other words in one message: as it was,
+# and with the two kinds out of the box that a later amemo adds. A team server keeps the first one after an update.
+A19_PINS = frozenset(
+    {
+        "1dd719c7a39b02c26f59131a4dfa7ed971085230a498f5c462120d49895a2ebb",
+        "ccb1a8f67f8586a926dea7dcf3bddff763acb158b1fdf69d23e1be4b19db285c",
+    }
+)
 
 
 def transfer(local_digest, server_digest, legacy_compatible):
@@ -14,27 +22,31 @@ def transfer(local_digest, server_digest, legacy_compatible):
     return "ready" if server_digest == local_digest else "verify_snapshot"
 
 
-@lru_cache(maxsize=1)
 def _legacy_pins():
+    """Digests of the schemas a side that names none is taken to have: the core, and the core with the team pack, each
+    without and with the two kinds out of the box. An a19 client names no schema when it sends a lost version again."""
     core, _ = artifact.builtin("core")
     team = packs.load_pack(packs.TEAM_PACK)
-    doc = {
-        "format": "amemo.ontology/1",
-        "id": "installed",
-        "core": artifact.core().version,
-        "version": artifact.core().version,
-        "concepts": [
-            c.model_dump(mode="json", exclude_none=True)
-            for c in sorted(team.concepts, key=lambda c: (c.scheme, c.code))
-        ],
-        "templates": [
-            t.model_dump(mode="json", exclude_none=True) for t in sorted(team.templates, key=lambda t: t.code)
-        ],
-    }
-    return {
-        core["ontology"]["sha256"],
-        make_lock(doc, encode(doc), {"kind": "local", "path": "ontology.json"})["ontology"]["sha256"],
-    }
+    concepts = [
+        c.model_dump(mode="json", exclude_none=True) for c in sorted(team.concepts, key=lambda c: (c.scheme, c.code))
+    ]
+    templates = [t.model_dump(mode="json", exclude_none=True) for t in sorted(team.templates, key=lambda t: t.code)]
+    box = list(artifact.BOX_KINDS)
+    pins = {core["ontology"]["sha256"], *A19_PINS}
+    for own, forms in (([], []), (concepts, templates)):
+        for kinds in (own, own + box):
+            if kinds:
+                # as registry.library writes it
+                doc = {
+                    "format": "amemo.ontology/1",
+                    "id": "installed",
+                    "core": artifact.schema_core(),
+                    "version": artifact.schema_core(),
+                    "concepts": kinds,
+                    "templates": forms,
+                }
+                pins.add(make_lock(doc, encode(doc), {"kind": "local", "path": "ontology.json"})["ontology"]["sha256"])
+    return pins
 
 
 def package(conn, crystal, *, history=True):

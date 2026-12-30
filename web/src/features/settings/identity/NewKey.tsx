@@ -1,4 +1,4 @@
-// «Новый ключ»: new records get the new id, old records do not change. «Прежний украден» (net-6): the old key does not
+// «Новый ключ»: only new records get the new number. «Прежний ключ украден» (net-6): the old key does not
 // sign the replace, the server shows the administrator «прежний украден».
 import { Button } from "@heroui/react";
 import { useState } from "react";
@@ -13,10 +13,12 @@ export function NewKey({
   onClose,
   onDone,
   stolen: stolenAtFirst = false,
+  unsaved = false,
 }: {
   onClose: () => void;
-  /** opened from the result of «Отозвать» of a key that was never saved: «Прежний украден» is ticked */
+  /** «Отозвать» of an unsaved key opens this with «Прежний ключ украден» ticked. */
   stolen?: boolean;
+  unsaved?: boolean;
   /** null — the Profile was out of date: read it again */
   onDone: (next: Identity | null) => void;
 }) {
@@ -49,7 +51,12 @@ export function NewKey({
           <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
             {t("identity.cancel")}
           </Button>
-          <Button size="sm" isPending={busy} onPress={() => void renew()}>
+          <Button
+            size="sm"
+            variant={unsaved ? "danger" : "primary"}
+            isPending={busy}
+            onPress={() => void renew()}
+          >
             {t("identity.new_key")}
           </Button>
         </>
@@ -62,6 +69,7 @@ export function NewKey({
       <Check checked={stolen} onChange={setStolen} disabled={busy}>
         {t("identity.stolen")}
       </Check>
+      {unsaved && <p>{t("identity.unsaved")}</p>}
       {failure && (
         <p className="fielderr" role="alert">
           {failure}

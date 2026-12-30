@@ -23,6 +23,12 @@ export type VersionPerson = S["VersionPerson"];
 export type VersionExposure = S["VersionExposure"];
 export type CrystalVersions = S["CrystalVersions"];
 export type CrystalVersionsRun = S["CrystalVersionsRun"];
+/** What takes a deed back: the changeset or the answer of one about my versions, the changeset of an accepted
+ * suggestion, or the suggestion that was not accepted. */
+export type VersionUndo =
+  | { changeset?: string; answer?: string; pairing?: string }
+  | { accepted: string }
+  | { declined: { ref: string; item: string } };
 export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
 
 const rec = (ref: string) => ({ params: { path: { ref } } });
@@ -38,17 +44,6 @@ export const versionsQ = {
             params: { path: { ref }, query: { limit: 200, ...(revision ? { revision } : {}) } },
           }),
         ),
-    }),
-  compare: (ref: string, from: string, to: string) =>
-    queryOptions({
-      queryKey: ["versions", ref, "compare", from, to],
-      queryFn: async () =>
-        data(
-          await api.GET("/records/{ref}/versions/compare", {
-            params: { path: { ref }, query: { from, to } },
-          }),
-        ),
-      staleTime: 30_000,
     }),
   /** Not cached between openings: a merge must start from the heads of now. */
   /** base "taken": the merge opened from the send window compares from the taken text, as the send does */
@@ -143,18 +138,9 @@ export const versionsApi = {
     ),
   take: async (ref: string, revision: string, head: string) =>
     data(await api.POST("/records/{ref}/versions/take", { ...rec(ref), body: { revision, head } })),
+  /** «Оставить мою»: other — the text of the crystal one has seen; mine is not touched. */
   keep: async (ref: string, other: string) =>
     data(await api.POST("/records/{ref}/versions/keep", { ...rec(ref), body: { with: other } })),
-  /** «Отклонить и мою»: my record is put to the review and refuted there, the road that gives a record this status. */
-  reject: async (ref: string) => {
-    const { item_id: id } = data(await api.POST("/review/enqueue", { body: { ref, reason: "audit" } }));
-    return data(
-      await api.POST("/review/items/{id}/resolve", {
-        params: { path: { id } },
-        body: { outcome: "refuted" },
-      }),
-    );
-  },
   own: async (ref: string, from?: string) =>
     data(await api.POST("/records/{ref}/versions/own", { ...rec(ref), body: from ? { from } : {} })),
   /** digest: result.digest of the preview asked with these same choices (versionsQ.mergeResult); the place digest
@@ -194,7 +180,7 @@ export const versionsApi = {
   answer: async (
     ref: string,
     item: string,
-    answer: "accept" | "take" | "branch" | "withdraw",
+    answer: "accept" | "take" | "branch" | "withdraw" | "reopen",
     heads?: S["VersionHeads"],
     choices?: VersionChoice[],
     digest?: string,
@@ -224,8 +210,19 @@ export const versionsApi = {
         body: { base_revision: base, payload, choices, digest },
       }),
     ),
-  undo: async (by: { changeset?: string; answer?: string; pairing?: string }) =>
-    data(await api.POST("/versions/undo", { body: by })),
+  undo: async (by: VersionUndo): Promise<{ undone: number; skipped: number }> => {
+    if ("accepted" in by) {
+      const r = data(
+        await api.POST("/changesets/{id}/revert", { params: { path: { id: by.accepted } }, body: {} }),
+      );
+      return { undone: r.restored.length, skipped: r.skipped.length };
+    }
+    if ("declined" in by) {
+      await versionsApi.answer(by.declined.ref, by.declined.item, "reopen");
+      return { undone: 1, skipped: 0 };
+    }
+    return data(await api.POST("/versions/undo", { body: by }));
+  },
   apply: async (crystal: string, action: CrystalVersionsRun["action"], stamp?: string) =>
     data(
       await api.POST("/crystals/{id}/versions", {

@@ -7,14 +7,16 @@ asker keeps. POST /asks/look {code_hash} says how it stands; POST /asks/withdraw
 a hash that is not one and an unknown hash answer alike (404 not_found).
 
 A request may carry a proof (key_join.by_code): signed by the computer of the asker for this server, crystal, code and
-link, within five minutes. When its id is accepted here for that uid, the row names the person as proven; any other
-signature leaves the request as one without it. The administrator answers in both cases.
+link, within five minutes. When its id is accepted here for that uid, the row names the person as proven. Another id
+proves nothing: for an author the row keeps the uid as a claim («Называет себя автором 128 записей»), for anybody else
+it is a request without a signature. The administrator answers in every case.
 
 Own amemo: the row `asked` holds the code (like remote.token; not in a copy). The answer is asked by
 POST /asks/look at most once in five minutes for the first day, then once an hour, and only for asks that wait.
 """
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import uuid
@@ -22,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-from . import about, limits, names, team
+from . import about, keys, limits, names, team
 from .ids import uuid7
 
 HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -44,8 +46,10 @@ def _gone() -> AskError:
 def _text(value, field: str, most: int, *, required: bool) -> str | None:
     if value in (None, "") and not required:
         return None
-    if not isinstance(value, str) or not value.strip() or len(value) > most:
+    if not isinstance(value, str) or not value.strip():
         raise AskError(f"{field}: 1 to {most} characters", code="bad_request")
+    if len(value) > most:
+        raise AskError(f"{field}: at most {most} characters", code="too_long")
     try:
         return names.plain(value.strip())
     except names.NotPlain:
@@ -87,10 +91,15 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None, server: s
         signed = key_join.by_code(conn, body.get("proof"), server=server, code_hash=code_hash,
                                   link_hash=team.digest(body["link"]))
         uid = person_id = kept = None
-        if signed is not None and signed["accepted"]:         # another id proves nothing: the request stays unsigned
+        if signed is not None and signed["accepted"]:
             uid, person_id, kept = signed["uid"], signed["id"], signed["join"]
             if team.uid_state(conn, uid) == "member":
                 raise AskError("you are a member of this crystal already", code="member", status=409)
+        elif signed is not None and team.uid_state(conn, signed["uid"]) in ("author", "service"):
+            # another id proves nothing (a server made again from a bundle has only ids of the bundle), but the author
+            # it names is the question for the administrator: «Это автор» at once, not after a refused join. A member
+            # and a removed one stay unnamed, and the asker hears the same as anybody
+            uid, kept = signed["uid"], _shown(signed)
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
                                "AND expires_at > now() ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
@@ -102,6 +111,12 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None, server: s
                      (aid, code_hash, lid, name, note, key, uid, person_id, kept, timedelta(days=DAYS)))
         # no row in access_log: rows of a request without a sign-in could never be pruned (the trigger of 0034)
     return {"state": "waiting"}
+
+
+def _shown(signed: dict | None) -> str | None:
+    """The join kept with a request: its id is shown beside the accepted one. An id the asker did not prove to hold is
+    only a name anybody can give, so nothing of it is kept."""
+    return signed["join"] if signed is not None and signed["proved"] else None
 
 
 def _public(address: str) -> bool:
@@ -143,8 +158,9 @@ def listing(conn: psycopg.Connection) -> dict:
     invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
     known author (with the number of records) or removed (with the date), and its name here (known_name: the signature
     proves the uid, never the name the asker typed); proven — the request is signed by an id that is accepted here now,
-    else nothing of it is proved. An accepted request by a link holds an invitation too: its role is named, its date is
-    not (read-13 people-0)."""
+    else nothing of it is proved. The administrator compares two whole ids: person_id — the one that signed the
+    request, accepted_id — the one accepted here for that uid; null — there is none. An accepted request by a link
+    holds an invitation too: its role is named, its date is not (read-13 people-0)."""
     from . import key_join
     rows = conn.execute(
         "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, "
@@ -157,7 +173,8 @@ def listing(conn: psycopg.Connection) -> dict:
         item = {"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
                 "no_address": hidden, "invited_at": invited.isoformat() if invited else None}
         if uid is not None:
-            item.update(_known(conn, uid), proven=key_join.still_accepted(conn, uid, person_id, proof))
+            item.update(_known(conn, uid), proven=key_join.still_accepted(conn, uid, person_id, proof),
+                        person_id=(keys.parse_signed(json.loads(proof or "{}").get("signed")) or {}).get("id"))
             if has_invitation:
                 # the role «Это автор» and «Вернуть» give: the window names it before the click. A signed request by
                 # a link holds no invitation yet: the administrator chooses the role
@@ -173,32 +190,36 @@ def _held_role(conn, role, maker, device) -> str | None:
 
 
 def _known(conn, uid) -> dict:
-    """What the server knows of the uid of a request: its name here, removed (the date) or an author (the number of
-    records)."""
-    name = conn.execute("SELECT name FROM person WHERE uid = %s", (uid,)).fetchone()
+    """What the server knows of the uid of a request: its name and its accepted id here, removed (the date) or an
+    author (the number of records)."""
+    name, accepted = conn.execute(
+        "SELECT (SELECT name FROM person WHERE uid = %(uid)s), (SELECT id FROM person_key WHERE person = %(uid)s "
+        "AND crystal = amemo_main_crystal() AND state = 'bound' AND by <> 'import')", {"uid": uid}).fetchone()
     removed = conn.execute("SELECT removed_at FROM member WHERE person = %s AND removed_at IS NOT NULL", (uid,)
                            ).fetchone()
     return {"uid": str(uid), "known": "removed" if removed else "author", "records": team._authored(conn, uid),
-            "removed_at": removed[0].isoformat() if removed else None, "known_name": name[0] if name else None}
+            "removed_at": removed[0].isoformat() if removed else None, "known_name": name, "accepted_id": accepted}
 
 
 def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name, signed: dict | None = None) -> bool:
     """A join refused for a uid the server knows (an author, a removed member) waits as a request: the link is empty,
     the hash is the one of the invitation, whose code the asker keeps (spec «Доступ», «Заявки», the second road). An
     accepted request without a uid comes back to waiting with it. A declined or closed one stays so: False, and the
-    refusal keeps its old line. signed — the join was signed by the id accepted here for this uid (team._signed): the
-    row says so, and a later try without a signature does not take it back."""
-    person_id, proof = (signed["id"], signed["join"]) if signed is not None else (None, None)
+    refusal keeps its old line. signed — who signed the join (team._signed). By the id accepted here for this uid: the
+    row says so, and a later try without such a signature does not take it back."""
+    person_id = signed["id"] if signed is not None and signed["accepted"] else None
+    proof = _shown(signed)
     try:
         name = _text(name, "name", NAME_MAX, required=True)
     except AskError:
         name = str(uid)[:8]
     with conn.transaction():
         team._lock(conn)
-        row = conn.execute("SELECT state, uid FROM access_ask WHERE code_hash = %s FOR UPDATE", (code_hash,)).fetchone()
+        row = conn.execute("SELECT state, uid, person_id FROM access_ask WHERE code_hash = %s FOR UPDATE",
+                           (code_hash,)).fetchone()
         if row is not None:
             if row[0] == "waiting":
-                if row[1] == uid and person_id is not None:
+                if row[1] == uid and proof is not None and (person_id is not None or row[2] is None):
                     conn.execute("UPDATE access_ask SET name = %s, person_id = %s, proof = %s WHERE code_hash = %s",
                                  (name, person_id, proof, code_hash))
                 return row[1] is None or row[1] == uid
@@ -279,6 +300,29 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
     return {"id": str(aid), "state": "yes" if accept else "no", **({"role": role} if accept else {})}
 
 
+def reopen(conn: psycopg.Connection, ask_id, *, actor, address=None) -> bool:
+    """«Вернуть» of an answer: the request waits again. After «Отказать» — while its 30 days last; after «Впустить» —
+    while nobody joined with the invitation: it goes, so the next answer makes it anew with its own role. False — too
+    late, nothing is changed. Only for a request without a known uid: another one is answered in the settings."""
+    try:
+        aid = uuid.UUID(str(ask_id))
+    except ValueError:
+        raise _gone() from None
+    with conn.transaction():
+        team._lock(conn)
+        row = conn.execute("SELECT state, invitation FROM access_ask WHERE id = %s AND state IN ('yes', 'no') "
+                           "AND uid IS NULL AND expires_at > now() FOR UPDATE", (aid,)).fetchone()
+        if row is None:
+            return False
+        if row[0] == "yes" and conn.execute("DELETE FROM invitation WHERE id = %s AND ask = %s AND used_at IS NULL "
+                                            "RETURNING id", (row[1], aid)).fetchone() is None:
+            return False                              # the person is in already
+        conn.execute("UPDATE access_ask SET state = 'waiting', role = NULL, invitation = NULL, answered_at = NULL, "
+                     "answered_by = NULL WHERE id = %s", (aid,))
+        team._log(conn, "ask_reopen", actor=actor, address=address, detail={"ask": str(aid)})
+    return True
+
+
 def prune(conn: psycopg.Connection) -> int:
     """The hourly sweep of a team server: requests nobody answered in their 30 days, and answered or closed ones after
     30 more days, go (their look then answers 404, which the asker's amemo shows as closed)."""
@@ -329,8 +373,8 @@ COLUMNS = "id, url, crystal, name, link, state, role, created_at, checked_at"
 
 
 def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None, via=None) -> dict:
-    """«Попросить»: the page behind the link says whether the server takes requests; the code is made here and only
-    its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member). To a server that names our
+    """«Попросить доступ» checks whether the server takes requests. The code is made here and only its hash leaves.
+    A crystal already connected here gets «Вы уже здесь» (409 member). To a server that names our
     signature set (key_sets) the request goes signed by the own id; it refused the signature — once more without it."""
     from . import api, identity, key_join, remote, sync
     base, secret = api._about_link(link)

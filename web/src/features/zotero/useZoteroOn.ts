@@ -2,14 +2,16 @@
 // rows shows only then). GET /zotero without check: the service answers from its own settings and asks Zotero nothing.
 import { useQuery } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
+import { SETTINGS } from "./view";
 
-export function useZoteroOn(): boolean {
+export function useZoteroOn(asked = true): boolean {
   const view = useQuery({
-    // under ["zotero"]: turning the switch in the settings asks this again
-    queryKey: ["zotero", "on"],
+    // the copy of the section: turning the switch in the settings shows here at once
+    queryKey: SETTINGS,
+    enabled: asked,
     queryFn: async () => data(await api.GET("/zotero")),
     staleTime: 60_000,
     retry: false,
   });
-  return !!view.data?.enabled;
+  return asked && !!view.data?.enabled;
 }

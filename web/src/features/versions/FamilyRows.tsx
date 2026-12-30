@@ -8,7 +8,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { versionError } from "./words";
 import "./i18n/load";
 

@@ -1,0 +1,565 @@
+/* Pass Card, 300 × 476 as the owner fixed it: the card has colours and sizes of its own, they come from the plastic
+   and not from the window. The canvas draws the portrait alone; plastic, band and slot are CSS under it. */
+.pcard {
+  --p-top: #f3f2ec;
+  --p-end: #e0ded6;
+  --p-ink: #23221f;
+  --p-cap: #55524b;
+  --p-empty: #636056;
+  --p-dash: #a19d92;
+  --p-orange: #d95926;
+  --p-dark: #23221f;
+  --p-strip: #23221f;
+  --p-line: #23221f;
+  --p-edge: rgb(35 34 31 / 7%);
+  --p-rim: transparent;
+  --p-shine: rgb(255 255 255 / 60%);
+  --p-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  position: relative;
+  flex: none;
+  width: 300px;
+  color: var(--p-ink);
+  font-family: var(--font);
+  perspective: 1400px;
+}
+[data-theme="dark"] .pcard {
+  --p-top: #3a3a3d;
+  --p-end: #29292c;
+  --p-ink: #f1f0ea;
+  --p-cap: #b9b6ad;
+  --p-empty: #a8a59c;
+  --p-dash: #8d8a81;
+  --p-orange: #e8703a;
+  --p-dark: #151516;
+  --p-strip: #101011;
+  --p-line: #e9e7e0;
+  --p-edge: rgb(255 255 255 / 12%);
+  --p-rim: rgb(255 255 255 / 14%);
+  --p-shine: rgb(255 255 255 / 14%);
+}
+/* a phone narrower than the card with its margins shows the whole card a little smaller */
+@media (max-width: 22rem) {
+  .pcard {
+    zoom: 0.86;
+  }
+}
+
+.pcard__tilt {
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.pcard__body {
+  position: relative;
+  height: 476px;
+  transform-style: preserve-3d;
+  transition: transform 0.7s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.pcard__body[data-back] {
+  transform: rotateY(180deg);
+}
+.pcard__side {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  backface-visibility: hidden;
+}
+.pcard__side--back {
+  transform: rotateY(180deg);
+}
+/* the shadow of the card; the plastic itself is cut by its slot and could not carry one */
+.pcard__side::before {
+  content: "";
+  position: absolute;
+  inset: 6px 8px 4px;
+  border-radius: 18px;
+  box-shadow: 0 12px 28px rgb(31 33 39 / 22%);
+}
+[data-theme="dark"] .pcard__side::before {
+  box-shadow: 0 16px 34px rgb(0 0 0 / 40%);
+}
+.pcard__plastic {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 var(--p-rim);
+  background: linear-gradient(169.3deg, var(--p-top), var(--p-end) 92.5%);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='476'%3E%3Cpath fill-rule='evenodd' d='M0 0H300V476H0Z M129 12a6 6 0 0 0 0 12H171a6 6 0 0 0 0-12Z'/%3E%3C/svg%3E");
+}
+.pcard__plastic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--p-edge);
+}
+.pcard__band {
+  position: absolute;
+  top: 74px;
+  left: 0;
+  width: 100%;
+  height: 13px;
+  background: var(--p-orange);
+  fill: var(--p-dark);
+}
+.pcard__portrait {
+  position: absolute;
+  left: 12px;
+  top: 88px;
+  width: 134px;
+  height: 158px;
+  pointer-events: none;
+}
+/* the light that follows the pointer */
+.pcard__side::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), var(--p-shine), transparent 70%);
+  opacity: calc(var(--sh, 0) * 0.55);
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+/* a press anywhere on the card turns it: the button lies under everything, only the words to select or open are above
+   it; on the face they pass the press on */
+.pcard__turn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+}
+.pcard__turn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.pcard__top,
+.pcard__facts,
+.pcard__said,
+.pcard__code,
+.pcard__behind {
+  position: relative;
+  pointer-events: none;
+}
+.pcard__said :is(p, input),
+.pcard__whole {
+  pointer-events: auto;
+}
+.pcard__said p,
+.pcard__whole {
+  user-select: text;
+}
+
+.pcard__top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  margin-top: 38px;
+  padding: 0 20px 11px;
+}
+.pcard__top svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: var(--p-line);
+  stroke-width: 2;
+}
+.pcard__top circle {
+  stroke: none;
+}
+.pcard__top span {
+  margin-inline-start: auto;
+  color: var(--p-cap);
+  font-family: var(--p-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.pcard__facts {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 142px;
+  margin: 28px 20px 0 152px;
+  color: var(--p-cap);
+  font-size: 11px;
+  line-height: 1.3;
+}
+.pcard__facts strong {
+  display: block;
+  color: var(--p-ink);
+  font-family: var(--p-mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.pcard__seal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 27px;
+  margin-right: -6px;
+  color: var(--p-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  opacity: 0.32;
+}
+.pcard__seal svg {
+  flex: none;
+  width: 27px;
+  height: 27px;
+  fill: none;
+  stroke: var(--p-ink);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pcard__seal .pcard__tick {
+  stroke: var(--p-orange);
+  stroke-width: 2.6;
+}
+.pcard[data-signed] .pcard__seal {
+  opacity: 1;
+}
+
+.pcard__said {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 20px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.pcard__said p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* an address never hides whom it leads to: a path is cut at its end, a host longer than the line at its beginning;
+   room for the dots of the path is left after it */
+.pcard__host {
+  display: inline-block;
+  max-width: calc(100% - 1.2em);
+  overflow: hidden;
+  direction: rtl;
+  text-decoration: inherit;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+.pcard__said a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--p-dash);
+  text-underline-offset: 0.2em;
+}
+.pcard__said a:hover {
+  text-decoration-color: currentColor;
+}
+.pcard__said a:focus-visible {
+  outline: 2px solid var(--p-ink);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+/* a name takes up to three lines */
+.pcard__said .pcard__name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pcard__said > :first-child {
+  margin-bottom: 2px;
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.pcard__said[data-size="1"] > :first-child {
+  font-size: 21px;
+}
+.pcard__said[data-size="2"] > :first-child {
+  font-size: 18px;
+}
+.pcard__said[data-size="3"] > :first-child {
+  font-size: 15px;
+}
+.pcard__input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1.5px dashed var(--p-dash);
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  caret-color: var(--p-orange);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.pcard__input::placeholder {
+  color: var(--p-empty);
+  font-weight: 400;
+  opacity: 1;
+}
+.pcard__input:hover {
+  border-bottom-color: var(--p-cap);
+}
+.pcard__input:focus {
+  border-bottom: 1.5px solid var(--p-orange);
+}
+
+.pcard__code {
+  margin-top: auto;
+  padding: 0 20px 15px;
+  text-align: center;
+}
+.pcard__code svg {
+  display: block;
+  width: 100%;
+  height: 36px;
+  fill: var(--p-line);
+}
+.pcard__code rect {
+  opacity: 0.07;
+}
+.pcard__code span {
+  display: block;
+  margin-top: 7px;
+  color: var(--p-cap);
+  font-family: var(--p-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.055em;
+}
+
+/* the back */
+.pcard__strip {
+  height: 46px;
+  margin-top: 46px;
+  background: var(--p-strip);
+}
+[data-theme="dark"] .pcard__strip {
+  border-block: 1px solid var(--p-edge);
+}
+.pcard__behind {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 13px;
+  min-height: 0;
+  margin-top: 92px;
+  padding: 18px 20px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.pcard__dots {
+  flex: none;
+  width: 260px;
+  height: 95px;
+  fill: var(--p-line);
+}
+.pcard__behind[data-long] .pcard__dots {
+  width: 104px;
+  height: 38px;
+}
+.pcard__behind b {
+  font-size: 14px;
+  font-weight: 600;
+}
+/* the words the face had no room for, whole; the longest of them roll here */
+.pcard__whole {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.pcard__whole p {
+  margin: 0;
+}
+.pcard__whole p + p {
+  margin-top: 6px;
+}
+.pcard__behind small {
+  color: var(--p-cap);
+  font-family: var(--p-mono);
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+/* signed a moment ago: the stripes run in and the seal comes down */
+.pcard[data-fresh][data-lively] .pcard__code path {
+  animation: pcard-stripes 0.7s 0.25s linear both;
+}
+.pcard[data-fresh][data-lively] .pcard__seal {
+  animation: pcard-stamp 0.42s 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+@keyframes pcard-stripes {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes pcard-stamp {
+  from {
+    transform: scale(1.9) rotate(-9deg);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* the first launch: the card comes in on its strap, which starts 34 px above it */
+.pcard__strap {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 34px;
+  height: 52px;
+  margin: -34px auto -15px;
+  background: linear-gradient(90deg, #c44e1f, #d95926 30% 70%, #b84619);
+}
+.pcard__strap::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: -13px;
+  height: 24px;
+  border: 3px solid #9b9a95;
+  border-radius: 6px 6px 11px 11px;
+}
+.pcard[data-hang][data-lively] {
+  transform-origin: 50% -120px;
+  animation: pcard-swing 2.6s cubic-bezier(0.3, 0.1, 0.3, 1) both;
+}
+@keyframes pcard-swing {
+  0% {
+    transform: rotate(-5deg) translateY(-22px);
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+    transform: rotate(3.2deg);
+  }
+  48% {
+    transform: rotate(-1.7deg);
+  }
+  72% {
+    transform: rotate(0.7deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* the small portrait of a list; the plastic under it is seen where there is no canvas 2D */
+.pface {
+  flex: none;
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(#ebe9e3, #e7e5dd);
+  box-shadow: 0 0 0 1px rgb(35 34 31 / 12%);
+}
+[data-theme="dark"] .pface {
+  background: linear-gradient(#353538, #303033);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 14%);
+}
+
+/* The same card is horizontal in the Profile, in its window and on a person's page. */
+.people__own .pcard {
+  width: 100%;
+}
+.people__own .pcard__body {
+  height: var(--pass-h);
+}
+.people__own .pcard__plastic {
+  mask: none;
+  overflow: hidden;
+}
+.people__own .pcard__band {
+  top: 0;
+}
+.people__own .pcard__top {
+  margin-top: var(--s-md);
+  padding-block: 0;
+}
+.people__own .pcard__portrait {
+  top: 2.5rem;
+  left: var(--s-xs);
+}
+.people__own .pcard__said {
+  gap: var(--s-3xs);
+  padding: var(--s-2xs) var(--s-md) 0 9.25rem;
+  line-height: 1.25rem;
+}
+.people__own .pcard__name {
+  font-weight: 600;
+  -webkit-line-clamp: 2;
+}
+.people__own .pcard__facts {
+  position: absolute;
+  bottom: var(--s-md);
+  left: var(--s-md);
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--s-2xs);
+  height: auto;
+  margin: 0;
+}
+.people__own .pcard__facts > :nth-child(2) {
+  display: none;
+}
+.people__own .pcard__seal {
+  overflow: hidden;
+  width: 27px;
+  margin: 0;
+  white-space: nowrap;
+}
+.people__own .pcard__code {
+  padding: 0 var(--s-md) var(--s-md) 9.25rem;
+  text-align: start;
+}
+.people__own .pcard__code svg {
+  height: var(--s-lg);
+}
+.people__own .pcard__code span {
+  letter-spacing: normal;
+}
+.people__own .pcard__strip {
+  height: var(--s-lg);
+  margin-top: var(--s-md);
+}
+.people__own .pcard__behind {
+  gap: var(--s-2xs);
+  margin-top: calc(var(--s-md) + var(--s-lg));
+  padding: var(--s-sm) var(--s-md);
+}
+.people__own .pcard__dots {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+  height: 4rem;
+}

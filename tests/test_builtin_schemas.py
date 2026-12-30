@@ -1,6 +1,7 @@
 """The built-in schemas «Исследование» and «Проект» through the routes the app uses."""
 
 from amemo import crystals
+from ontology_support import uploaded
 
 
 def person(client):
@@ -16,6 +17,10 @@ def apply_builtin(client, home, name):
     applied = client.post(root + "/apply", json={"preview": preview.json()["preview"]})
     assert applied.status_code == 200, applied.text
     return preview.json()
+
+
+def kinds_of(client, home):
+    return {row["code"] for row in client.get("/api/v1/vocab/kind", params={"crystal": home}).json()}
 
 
 def record(kind, label, ref="@n0", **extra):
@@ -84,8 +89,11 @@ def test_builtin_joins_own_kinds(serve, pg):
 
 
 def test_adding_the_library_keeps_the_research_kinds(serve, pg):
-    """«Добавить в кристалл» adds own kinds: the kinds of «Исследование» and their records stay, nothing is removed."""
+    """An own kind is in the crystal as soon as it is saved. Once a file of a schema took it out, «Добавить в кристалл»
+    brings it back: the kinds of «Исследование» and their records stay, nothing is removed."""
     from amemo import mine
+    from amemo.ontology import registry
+    from test_crystal_ontology import install
 
     client = person(serve())
     home = str(crystals.main_id(pg))
@@ -93,6 +101,11 @@ def test_adding_the_library_keeps_the_research_kinds(serve, pg):
     submit(client, [record("hypothesis", "Клей держит на морозе")], crystal=home)
     mine.put(pg, "log_entry", {"target": "atom", "family": "work", "label": {"ru": "Запись журнала"},
                                "form": [], "body": "wanted", "widgets": []}, agent="person:ann")
+    assert "log_entry" in kinds_of(client, home)
+    doc = registry.document(pg, registry.state(pg, home)["digest"])
+    install(pg, home, uploaded({**doc, **{part: [d for d in doc[part] if d["code"] != "log_entry"]
+                                          for part in ("concepts", "templates")}}))
+    assert "log_entry" not in kinds_of(client, home)
     root = f"/api/v1/crystals/{home}/ontology"
     preview = client.post(root + "/preview", json={"library": True})
     assert preview.status_code == 200, preview.text
@@ -100,5 +113,13 @@ def test_adding_the_library_keeps_the_research_kinds(serve, pg):
     assert body["diff"]["removed"] == [] and not body["conflicts"] and body["preview"]
     assert "concept.kind.log_entry" in body["diff"]["added"]
     assert client.post(root + "/apply", json={"preview": body["preview"]}).status_code == 200
-    codes = {row["code"] for row in client.get("/api/v1/vocab/kind", params={"crystal": home}).json()}
-    assert {"hypothesis", "experiment", "log_entry"} <= codes
+    assert {"hypothesis", "experiment", "log_entry"} <= kinds_of(client, home)
+
+
+def test_the_core_keeps_object_and_formula(serve, pg):
+    """The core as a chosen schema: the kinds of «Исследование» go, the two that every base has out of the box stay."""
+    client = person(serve())
+    home = str(crystals.main_id(pg))
+    apply_builtin(client, home, "research")
+    assert "concept.kind.hypothesis" in apply_builtin(client, home, "core")["diff"]["removed"]
+    assert {"note", "object", "formula"} <= kinds_of(client, home)

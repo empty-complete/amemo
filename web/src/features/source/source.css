@@ -7,7 +7,18 @@
   overflow: auto;
   padding: var(--s-md);
   border-left: 1px solid var(--separator);
-  background: var(--surface-secondary);
+  background: var(--background);
+}
+.file-missing,
+.srcpanel__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  color: var(--muted);
+}
+.srcpanel__state {
+  font-size: var(--t-label);
 }
 .srcpanel > .muted {
   align-self: start;
@@ -17,12 +28,27 @@
   gap: var(--s-xs);
   justify-items: start;
 }
+.srcpanel__head .toggle-button-group {
+  position: relative;
+}
+.srcpanel__head .toggle-button {
+  position: relative;
+  border-radius: var(--radius);
+  background: none;
+}
 .srcpanel__file {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   gap: var(--s-sm);
   align-items: center;
   width: 100%;
+}
+.srcpanel__file .ft {
+  width: auto;
+  height: auto;
+  background: transparent;
+  font: inherit;
+  color: var(--muted);
 }
 .srcpanel__name {
   display: grid;
@@ -30,7 +56,7 @@
   font-size: var(--t-label);
 }
 .srcpanel__name strong {
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -48,23 +74,53 @@
   font-weight: 600;
 }
 .srcpanel__view {
+  min-width: 0;
   min-height: 0;
   overflow: auto;
-  border-radius: var(--radius);
+}
+:is(.srcpanel, .srcpage) :is(.textfrag, .prose.mdfile, blockquote.quote) {
+  padding: 0;
+  background: transparent;
 }
 /* the button above the page takes its own row: only the page scrolls, not the view around it */
-.srcpanel__view:has(> .srcpanel__as-text + .pdf) {
+.srcpanel__view:has(> .srcpanel__as-text + :is(.pdf, .waits)) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
+.srcpanel__view .waits,
+.srcpanel__view .waits > div {
+  height: 100%;
+  min-height: min(19rem, 60dvh);
+}
+.srcpanel__view .waits .skeleton-row:not(:only-child) {
+  height: auto;
+}
+.srcpage:has(> .srcpanel__view > .waits) {
+  height: 100%;
+}
+.srcpage > .srcpanel__view:has(> .waits) {
+  flex: 1 0 19rem;
+}
 /* in a low window a long quote does not squeeze the view to a strip: the view keeps its height, the panel scrolls */
-.srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview)) {
+.srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview, .srcpanel__other)) {
   grid-template-rows: auto minmax(19rem, 1fr) auto;
 }
 /* .tabs: the sheets of a table */
 .srcpanel:has(> .srcpanel__view > :is(.textfrag, .mdfile, .tabs)) {
   grid-template-rows: auto minmax(10rem, 1fr) auto;
+}
+.srcpanel__other {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
+  margin-top: var(--s-sm);
+}
+.srcpanel__other > p {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  flex-wrap: wrap;
 }
 .srcpanel__foot {
   display: flex;
@@ -72,25 +128,34 @@
   gap: var(--s-2xs);
   flex-wrap: wrap;
 }
+/* what a button of the foot opens takes a line of its own under the others */
+.srcpanel__foot > .unfold {
+  flex: 1 0 100%;
+  order: 1;
+}
 /* the plain links and buttons of the foot look like its .navlink */
 .srcpanel__foot > :is(a:not(.navlink), button:not([class])) {
   display: inline-flex;
   align-items: center;
   height: 32px;
   padding: 0 var(--s-sm);
-  border-radius: 999px;
+  border-radius: var(--radius);
   color: var(--foreground);
   text-decoration: none;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 400;
 }
-.srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
-  background: var(--surface-tertiary);
+@media (hover: hover) {
+  .srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
+    background: var(--surface-tertiary);
+  }
 }
 
 .pdf {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
   gap: var(--s-xs);
 }
 .pdf__note {
@@ -100,7 +165,8 @@
 .pdf__page {
   min-height: 12rem;
 }
-.pdf__page[aria-busy="true"] {
+.pdf__doc[aria-busy="true"] > .pdf__page {
+  min-height: 100%;
   background: var(--surface);
   border-radius: var(--radius);
 }
@@ -113,6 +179,7 @@
 }
 .pdf__inner {
   position: absolute;
+  transform-origin: top left;
 }
 .pdf__inner canvas {
   display: block;
@@ -123,6 +190,20 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--s-2xs);
+}
+/* «Стр. 14 из 62» и ‹ › над страницей рядом с записью */
+.pdf__leaf {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--s-2xs);
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* нажатие на страницу открывает сам документ */
+.pdf__leaf + .pdf__doc .pdf__page {
+  cursor: pointer;
 }
 /* Страница PDF в тёмной теме — как в читалках (Zotero и др.): холст инвертирован с поворотом оттенков, чтобы цвета
    не уезжали, и чуть сбалансирован: белый лист становится тёмно-серым под цвет панели, а не чёрным, текст — светлым,
@@ -151,9 +232,11 @@
 }
 /* весь документ: страницы друг под другом, прокрутка внутри панели */
 .pdf__doc {
+  flex: 1;
   position: relative;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
 }
 /* «В запись» под выделением на странице (lit-19) */
@@ -163,6 +246,8 @@
 }
 .pdf__doc .pdf__page {
   display: grid;
+  width: max-content;
+  min-width: 100%;
   justify-items: center;
   gap: var(--s-sm);
   padding: var(--s-2xs);
@@ -181,15 +266,20 @@
 }
 .fld.pdf__goto {
   width: 4.5rem;
-  height: 28px;
+  height: var(--field-height, 28px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .pdf__tools .spacer {
   flex: 1;
 }
-.pdf {
-  min-height: 0;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  height: 100%;
+.srcpage__take {
+  max-height: 35%;
+  flex: none;
+  overflow: auto;
+}
+.beside:has(.pdf[data-full]) {
+  z-index: 50;
 }
 .pdf[data-full] {
   position: fixed;
@@ -199,7 +289,12 @@
   background: var(--background);
 }
 
+/* Преобразованные спаны изолируют фон отметки. Совмещаем с печатью весь слой сразу. */
+:root[data-theme="dark"] .pdf:not([data-original]) .textLayer {
+  mix-blend-mode: screen;
+}
 .textLayer {
+  mix-blend-mode: multiply;
   position: absolute;
   inset: 0;
   overflow: clip;
@@ -232,6 +327,11 @@
 .textLayer ::selection {
   background: color-mix(in srgb, var(--focus), transparent 60%);
 }
+.docxview__doc mark.docx__quote {
+  background: var(--mark);
+  color: var(--foreground);
+}
+.docx__quote,
 mark.q {
   background: var(--mark);
   color: inherit;
@@ -239,7 +339,7 @@ mark.q {
 }
 .textLayer mark.q {
   color: transparent;
-  background: color-mix(in srgb, var(--warning) 40%, transparent);
+  background: color-mix(in srgb, var(--mark) 55%, transparent);
 }
 
 .textfrag {
@@ -271,14 +371,13 @@ blockquote.quote {
   .srcpanel__view {
     max-height: 70dvh;
   }
+  /* a page of a PDF takes its place at once: when it comes, nothing under it moves away from the finger */
+  .srcpanel__view:has(> .srcpanel__as-text + :is([role="status"], .pdf:not([data-empty]))) {
+    height: 70dvh;
+  }
 }
 
-.objpage {
-  overflow: visible;
-  padding: 0;
-}
 .objpdf {
-  max-width: 560px;
   /* документ листается внутри окна заданной высоты: страницы рисуются только рядом с видимой частью */
   height: min(80dvh, 900px);
 }
@@ -308,8 +407,10 @@ blockquote.quote {
   font-size: var(--t-label);
   text-decoration: none;
 }
-.cite:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .cite:hover {
+    background: var(--surface-secondary);
+  }
 }
 .cite__main {
   display: grid;
@@ -350,25 +451,8 @@ blockquote.quote {
   text-align: right;
 }
 .sheet td[data-cited] {
-  background: var(--mark-2);
-  box-shadow: inset 0 0 0 1px var(--fam-source);
+  background: var(--mark);
 }
-.sheet__cap {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.sheet__cap i {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  background: var(--mark-2);
-  box-shadow: inset 0 0 0 1px var(--fam-source);
-}
-
 .sheet td[data-picked] {
   background: color-mix(in oklab, var(--focus) 22%, transparent);
   box-shadow: inset 0 0 0 1px var(--focus);
@@ -377,14 +461,8 @@ blockquote.quote {
 .sheet td {
   user-select: none;
 }
-/* на узком экране панель стоит под записью: у документа своя высота, листается внутри */
-@media (max-width: 64rem) {
-  .side .srcpanel .pdf:not([data-full], [data-empty]) {
-    height: calc(70dvh - 2.25rem);
-  }
-}
 
-/* DOCX с вёрсткой: страница документа на светлом листе, цитата подсвечена */
+/* DOCX с вёрсткой: лист и текст в цветах темы, цитата подсвечена */
 .docxview {
   height: 100%;
   overflow: auto;
@@ -392,8 +470,8 @@ blockquote.quote {
 .docxview__doc {
   padding: var(--s-md);
   border-radius: var(--r-panel);
-  background: #fff;
-  color: #111;
+  background: var(--surface);
+  color: var(--foreground);
   font-size: var(--t-label);
 }
 .docxview__doc .docx {
@@ -402,17 +480,17 @@ blockquote.quote {
   min-height: 0 !important;
   box-shadow: none !important;
 }
+:root[data-theme="dark"] .docxview__doc :is(.docx, .docx *):not(mark) {
+  background-color: transparent !important;
+  color: inherit !important;
+}
 .docxview__doc table {
   border-collapse: collapse;
 }
-.docx__quote {
-  background: color-mix(in oklab, var(--fam-source, #f5c542) 45%, #fff);
-  color: inherit;
-  border-radius: 2px;
-}
 
 /* файл Markdown — отрисованным, на поверхности, как текст источника */
-.mdfile {
+.prose.mdfile {
+  max-width: none;
   padding: var(--s-md);
   background: var(--surface);
   border-radius: var(--radius);

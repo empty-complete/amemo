@@ -1,6 +1,7 @@
-// Effects setting (Settings → Оформление → «Эффекты») and the conditions every effect checks before it runs.
-// «all»: every effect; «calm»: no save wave and no glass, the voice ring and the thinking orbs stay; «off»: only
-// the static forms. With no choice saved, the system's "reduce motion" selects «calm».
+// Effects setting (Settings → «Общие» → «Эффекты») and the conditions every effect checks before it runs.
+// «all»: every effect; «calm»: no save wave and no glass, the voice ring stays; «off»: only the static forms.
+// With no choice saved, the system's "reduce motion" selects «calm».
+// The same choice sets how the page itself moves (styles/move.css): see moveMode below.
 import { useSyncExternalStore } from "react";
 
 export type EffectsLevel = "all" | "calm" | "off";
@@ -11,6 +12,8 @@ const KEY = "amemo.effects";
 /** Test hook (ui-review): "1" (or a wave point 0–1) draws every effect as one fixed still frame. */
 const STILL_KEY = "amemo.effects.still";
 const STILL_VOICE_KEY = "amemo.effects.still.voice";
+/** Test hook (e2e, screenshots): "still" — nothing on the page moves. Effects drawn on a canvas do not read it. */
+const MOVE_KEY = "amemo.motion";
 
 const subs = new Set<() => void>();
 const emit = () => {
@@ -26,7 +29,7 @@ function subscribe(f: () => void) {
   const mq = reduceQuery();
   mq?.addEventListener?.("change", f);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY) f();
+    if (e.key === KEY || e.key === MOVE_KEY) f();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -50,9 +53,13 @@ export function readEffectsChoice(): EffectsChoice {
   return v === "all" || v === "calm" || v === "off" ? v : "system";
 }
 
+let memory: EffectsChoice | null = null;
+/** The choice in force: the saved one, or the one kept for this page when there is no storage. */
+const chosen = () => memory ?? readEffectsChoice();
+
 /** The level in force: the choice, or «calm» under the system's reduced motion, else «all». */
 export function effectsLevel(): EffectsLevel {
-  const choice = readEffectsChoice();
+  const choice = chosen();
   if (choice !== "system") return choice;
   return reduceQuery()?.matches ? "calm" : "all";
 }
@@ -61,30 +68,47 @@ export function setEffectsChoice(choice: EffectsChoice) {
   try {
     if (choice === "system") window.localStorage.removeItem(KEY);
     else window.localStorage.setItem(KEY, choice);
+    memory = null;
   } catch {
     // no storage: the choice lives until reload
     memory = choice;
   }
   emit();
 }
-let memory: EffectsChoice | null = null;
 
 export const useEffectsChoice = () =>
-  useSyncExternalStore(
-    subscribe,
-    () => memory ?? readEffectsChoice(),
-    () => "system" as EffectsChoice,
-  );
+  useSyncExternalStore(subscribe, chosen, () => "system" as EffectsChoice);
 
-export function useEffectsLevel(): EffectsLevel {
-  const choice = useEffectsChoice();
-  const reduce = useSyncExternalStore(
-    subscribe,
-    () => !!reduceQuery()?.matches,
-    () => false,
-  );
-  if (choice !== "system") return choice;
-  return reduce ? "calm" : "all";
+export const useEffectsLevel = () =>
+  useSyncExternalStore(subscribe, effectsLevel, () => "all" as EffectsLevel);
+
+/** Nothing may travel or change its size: the system asks to reduce motion, whatever is chosen here, or the effects
+ * are «off». The one reader of that wish: the map, the crystal, the shell and the setup wizard ask it too. */
+export const reducedMotion = () => !!reduceQuery()?.matches || chosen() === "off";
+
+export const useReducedMotion = () => useSyncExternalStore(subscribe, reducedMotion, () => false);
+
+/** How the page moves (styles/move.css): «spring» as drawn, «calm» without overshoot, «fade» opacity and colours
+ * only, «still» nothing at all (tests). public/boot.js repeats this rule for the first paint. */
+export type MoveMode = "spring" | "calm" | "fade" | "still";
+export function moveMode(): MoveMode {
+  if (read(MOVE_KEY) === "still") return "still";
+  if (reducedMotion()) return "fade";
+  return chosen() === "calm" ? "calm" : "spring";
+}
+
+/** Keeps the mode on <html> true to the setting and the system while the page lives. */
+export function watchMove() {
+  const root = document.documentElement;
+  const apply = () => {
+    const mode = moveMode();
+    root.dataset.move = mode;
+    // the parts of HeroUI take their own reduced path from this attribute
+    if (mode === "fade") root.dataset.reduceMotion = "true";
+    else delete root.dataset.reduceMotion;
+  };
+  apply();
+  return subscribe(apply);
 }
 
 /** Effects drawn as one fixed frame (screenshots): no clock runs. */
@@ -95,10 +119,10 @@ export const stillVoice = (): number | null => {
   const v = raw === null || raw === "" ? Number.NaN : Number(raw);
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
 };
-/** Where the still save wave is held, 0–1 of its run (test hook: the stored number, else 0.3). */
+/** Where the still save wave is held, 0–1 of its run (test hook: the stored number, else 0.12). */
 export const stillWavePoint = () => {
   const v = Number(read(STILL_KEY));
-  return v > 0 && v < 1 ? v : 0.3;
+  return v > 0 && v < 1 ? v : 0.12;
 };
 
 /** True while the window is shown. Effects unmount their canvases when it is hidden. */
@@ -165,7 +189,7 @@ export function useDarkTheme(): boolean {
 }
 
 let c2d: boolean | null = null;
-/** A 2D canvas draws here (the orbs need nothing more). Checked once. */
+/** A 2D canvas draws here. Checked once. */
 export function hasCanvas2D(): boolean {
   if (c2d !== null) return c2d;
   try {

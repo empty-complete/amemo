@@ -20,6 +20,12 @@ export type TeamLogEntry = components["schemas"]["TeamLog"]["entries"][number];
 
 const path = (id: string) => ({ params: { path: { id } } });
 
+/** The records whose lost versions stay here after «Отправить снова»: not sent (skipped) or refused (failed). */
+export const stayed = (answer: Record<string, unknown>): string[] => {
+  const { skipped, failed } = answer as { skipped?: string[]; failed?: { ref: string }[] };
+  return [...(skipped ?? []), ...(failed ?? []).map((f) => f.ref)];
+};
+
 export const remoteApi = {
   /** «Добавить компьютер» on the second computer: every crystal of the link amemo-add:…, a row for each (net-10). */
   pair: async (link: string) => data(await api.POST("/remotes/pair", { body: { link } })),
@@ -85,7 +91,7 @@ export const remoteApi = {
         params: { path: { id: crystal }, query: { action } },
       }),
     ),
-  /** files — the ticks «Отправить файл» (lit-31): {digest: true or false}; a document not named stays at home. */
+  /** files — the ticks «Отправить» (lit-31): {digest: true or false}; a document not named stays at home. */
   publishPreview: async (crystal: string, refs: string[], files?: Record<string, boolean>) =>
     data(
       await api.POST("/crystals/{id}/publish/preview", {
@@ -152,6 +158,18 @@ export const aboutApi = {
     ),
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
+  /** a20: to — the id the change of the owner is signed for here, or null: it goes without a signature; new — the id
+   * the server names in place of the known one, for which nothing is signed */
+  ownerTo: async (crystal: string, uid: string) =>
+    data(await api.GET("/crystals/{id}/about/owner", { params: { path: { id: crystal }, query: { uid } } })),
+  /** a20: the change of the owner with its signature; to — the id the person saw */
+  signOwner: async (crystal: string, uid: string, to: string, window: string, password?: string) =>
+    data(
+      await api.POST("/crystals/{id}/about/owner", {
+        ...path(crystal),
+        body: password ? { uid, to, window, opener: { password } } : { uid, to, window },
+      }),
+    ),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
   /** net-17: the statement at an address the person pasted, or the pasted statement itself («Заявление» of the owner,
    * which asks nobody), checked by the remembered owner id */
@@ -224,6 +242,6 @@ export const teamQ = {
 /** After an exchange, a resend or a disconnect: lists, counts and record marks can change. */
 export function refreshTeam(qc: QueryClient) {
   refreshCrystals(qc);
-  for (const key of ["sync-records", "review", "review-items", "team"])
+  for (const key of ["sync-records", "review", "review-items", "team", "needs"])
     void qc.invalidateQueries({ queryKey: [key] });
 }

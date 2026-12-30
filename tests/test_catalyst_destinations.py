@@ -11,7 +11,7 @@ OWNER = "person:ann"
 def test_personal_upgrade_preserves_existing_names_notes_and_main(pg, migrations_before):
     with migrations_before("0046_catalyst_memory.sql"):
         db.prepare(pg)
-        legacy = crystals.create(pg, "От AI", agent=OWNER)["id"]
+        legacy = crystals.create(pg, "От агентов", agent=OWNER)["id"]
         db.set_base_name(pg, "Моя библиотека")
         old = records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"ru": "Старая запись"}})],
                              agent=OWNER).revisions[0].record_id
@@ -19,7 +19,7 @@ def test_personal_upgrade_preserves_existing_names_notes_and_main(pg, migrations
     roles = destinations.assignments(pg, OWNER)
     assert len(set(roles.values())) == 3 and set(roles) == set(destinations.NAMES)
     assert uuid.UUID(legacy) not in roles.values() and crystals.main_id(pg) not in roles.values()
-    assert crystals.get(pg, roles["agent_inbox"])["name"] == "От AI (2)"
+    assert crystals.get(pg, roles["agent_inbox"])["name"] == "От агентов (2)"
     crystals.rename(pg, roles["agent_inbox"], "Ассистенты", agent=OWNER)
     db.prepare(pg, owner=OWNER)
     assert destinations.assignments(pg, OWNER) == roles
@@ -38,7 +38,7 @@ def test_router_uses_grant_and_never_redirects_an_explicit_or_bound_target(pg):
         assert destinations.for_submit(pg, new, None, external=True, owner=OWNER) == roles["agent_inbox"]
         assert destinations.for_submit(pg, new, None, bound=project, external=True, owner=OWNER) == project
         assert destinations.for_submit(pg, new, str(project), bound=roles["inbox"], external=True, owner=OWNER) == project
-        with pytest.raises(api.Forbidden):
+        with pytest.raises(api.Missing):                # closed to it: the same words as for a crystal that is not here
             destinations.for_submit(pg, new, str(roles["inbox"]), bound=project, external=True, owner=OWNER)
         with pytest.raises(api.Forbidden):
             destinations.for_submit(pg, new, None, bound=roles["inbox"], external=True, owner=OWNER)

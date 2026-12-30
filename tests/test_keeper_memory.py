@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from amemo import api, authorship, db, records
+from amemo import api, authorship, db, records, rights
 from amemo.catalyst import memory_policy, scope
 from amemo.agents import chat, memory
 from amemo.maintenance import runner, runs
@@ -104,6 +104,14 @@ def test_keeper_writes_its_own_note_only_while_allowed(kb, store):
     runs.set_flags(kb, keeper_writes=True)
     with pytest.raises(api.BadRequest):
         memory.write(kb, store, None, "<private>pin 1234</private>")
+
+
+def test_a_keeper_note_uses_the_words_of_an_unavailable_link(kb, store):
+    memory_policy.set_consent(kb, OWNER, True, 0)
+    with scope.operation(kb, OWNER):
+        note = memory.write(kb, store, None, f"Inspect [[atm:{uuid.uuid4()}|the latch]].", owner=OWNER)
+    assert note["label"] == "Inspect the latch."
+    assert api.record(kb, note["ref"])["payload"]["body"]["en"] == note["label"]
 
 
 def test_note_tool_needs_the_keepers_own_run(kb, store, scoped):
@@ -203,12 +211,13 @@ def test_old_answer_and_new_context_drop_after_revoking_one_of_two_sources(kb, c
         memory.write(kb, store, None, "Cycling on dry Sundays", owner=OWNER, sources=bases)
         turn = ask(kb, connected, "Which days?", lambda *_: "Cycling on dry Sundays", store)
         assert chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"] == [turn]
-    scope.update(kb, OWNER, {"version": scope.settings(kb, OWNER)["version"], "crystal": str(roles["agent_inbox"]), "mode": "deny", "priority": "auto"})
+    rights.choose(kb, OWNER, "catalyst", seen=rights.version(kb, OWNER), crystal=roles["agent_inbox"], mode="deny")
     prompts = []
     def answer(_client, _model, prompt, _env):
         prompts.append(prompt)
         return "I have no observation about that."
     with scope.operation(kb, OWNER):
-        assert not chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"]
+        [old] = chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"]
+        assert old["question"] == "Which days?" and old["answer"] == "" and old["withheld"]
         ask(kb, connected, "What should I remember?", answer, store)
     assert prompts and "Cycling on dry Sundays" not in prompts[0]

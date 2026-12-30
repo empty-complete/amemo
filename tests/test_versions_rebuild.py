@@ -211,8 +211,9 @@ def _rows(folder) -> list[dict]:
 def test_an_export_holds_one_version_per_record_and_says_how_many_were_left_out(twins, tmp_path):
     b, p, t = twins["b"], twins["p"], twins["t"]
     folder = tmp_path / "out"
-    made = bundle.export(b.conn, store=b.store, folder=folder,
-                         selection=bundle.Selection(refs=(f"atm:{p}", f"atm:{t}")), agent=b.agent)
+    both = bundle.Selection(refs=(f"atm:{p}", f"atm:{t}"))
+    made = bundle.export(b.conn, store=b.store, folder=folder, selection=both, agent=b.agent)
+    assert bundle.count(b.conn, both)["records"] == 1                   # the count says it before the file is made
     rows = _rows(folder)
     assert [r["id"] for r in rows] == [str(p)]                          # the personal one
     assert made["counts"]["left_out"] == 1 and "1 other versions" in made["warnings"][0]

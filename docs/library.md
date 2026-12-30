@@ -79,32 +79,31 @@ The sections below cover the rest.
 
 ## How it works
 
-- **Atoms** — typed statements (fact, term, method, decision, question, lesson,
-  requirement, parameter). Things atoms talk about (project, document, edition,
-  organization, person, place, software, topic) are atoms of the `object` family too.
-- **Objects** — source files and references, known by content digest: a file stays where it lies, amemo keeps
-  its digest and path; copies made by earlier versions stay in the OCFL store.
-- **Links** — typed relations between atoms (a named thing — project, document, artifact — is an atom of a preset kind of family `object`), with end-pair rules,
-  symmetry and retirement instead of deletion.
-- **Revisions** — nothing is overwritten: every change is a new revision with
+- **Records** — each record has one kind, such as a fact, decision, formula, project, document or person.
+  In the code, and in parts of this page, a record is an *atom*.
+  The kind supplies a template with properties and optional starting text for a new record. A change to the
+  template leaves existing records as they are.
+- **Files** — a source file stays where it lies. amemo keeps its digest and path. Copies made by earlier
+  versions stay in the OCFL store. A source may also be a web page or a message.
+- **Links** — typed relations between records, with end-pair rules, symmetry and retirement instead of deletion.
+- **Revisions** — nothing is overwritten: every change is a new revision (a *version* on the screens) with
   a canonical body and a content hash (JSON Canonicalization Scheme, `sha256-c1:`).
-- **Checks** — sources are resolved to object versions and digests, the quote
+- **Checks** — sources are resolved to file versions and digests, the quote
   matcher finds a quote in the actual file text, and every submitted record goes
   through the automatic check pipeline (see [Automatic checks](#automatic-checks)).
 - **Domain packs** — vocabularies and templates are pluggable packages
   (`amemo/packs/core` is the kernel itself; more packs via the `AMEMO_PACKS`
   environment variable). Codes used by records are enforced by foreign keys.
   A pack may depend on others (`requires`: pack name → version range); packs load
-  in dependency order, the core (version 2.1.0) first, cycles and unmet ranges are errors,
-  and a concept's `broader` must lead to a code of the same scheme in a loaded pack. An atom kind
-  has a `family`: `source` (knowledge from a document) or `work` (from the work itself); a kind
-  without one counts as `work`.
-- **Basis and confidence** — an atom whose value does not come from a document about
-  the object carries a `basis`: `default` (the domain's rule, "on the safe side"), `assumed`
+  in dependency order, the core (version 2.2.3) first, cycles and unmet ranges are errors,
+  and a concept's `broader` must lead to a code of the same scheme in a loaded pack. The `family` of a kind
+  (`source`, `work` or `object`) sets its colour in the app. A kind without one counts as `work`.
+- **Basis and confidence** — a record whose value does not come from a document carries a `basis`.
+  The choices are `default` (the domain's rule, "on the safe side"), `assumed`
   (accepted to go on, needs confirmation) or `author` (the person's own word; only a
-  `person:` agent may set it). `default` and `assumed` without `derived_from` get a warning,
-  as the rule behind them is not visible. A model's own estimate goes in `confidence`
-  (0 to 1); a person's record has none.
+  `person:` agent may set it). `default` and `assumed` without `derived_from` get a warning.
+  For kinds outside `source`, an external submission gets an informational message instead.
+  A model's own estimate goes in `confidence` (0 to 1). A person's record has none.
 - **Hub groundwork** — every database has a stable `base_id`; atoms imported
   from another crystal carry `provenance.origin_base`.
 
@@ -114,10 +113,10 @@ When the checks reject nothing, each record gets a status:
 
 | Status | Meaning |
 |---|---|
-| `draft` | Passed levels 1–4 without remarks; waits for the semantic review (level 5) |
-| `needs_review` | Has a warning or a high risk; waits for a person |
+| `draft` | Passed levels 1–4; waits for the comparison with its source (level 5) |
+| `needs_review` | A person is asked about it, its document says otherwise, or it was imported and its source is not confirmed here |
 | `auto_verified` | Passed all five levels with low risk |
-| `verified` | Confirmed by a person against the source. A person's own record is verified at once |
+| `verified` | Confirmed by a person against the source. A person's new record is verified at once. Changing a quoted source returns it to draft |
 | `rejected` | Rejected by a person |
 | `deprecated`, `superseded` | Retired; kept for history |
 
@@ -184,7 +183,7 @@ embed.activate_model(conn, model["id"])                   # refused until every 
   `~/.local/share/amemo/models` (not fastembed's temporary folder, which a reboot may clear). Without
   `allow_download=True` the provider reads only those files and never goes to the network.
 - A write does not embed its revision yet: `sync_embeddings` (or `amemo embed enable` again) catches
-  up, and search results report the covered share as `embedding_coverage`.
+  up; `exact_fact(..., coverage=True)` counts how many documents are covered as `embedding_coverage`.
 
 ## Automatic checks
 
@@ -197,38 +196,56 @@ writing knowledge: it checks the whole batch, then writes it in one transaction.
 3. common sense — value ranges, units, contradictions with existing atoms;
 4. duplicates — by text and by vector.
 
+A batch a program sends through a tool, HTTP or the command line (`outside=True`) is also judged by how its records are
+written (`amemo/check/writing.py`): a short label, one place for the text, short paragraphs and numbers
+that stand in the quotes. An edit is judged only by what it changes; a person is never refused for this.
+
 An error at level 1 or 2 rejects the whole batch with a report; nothing is written. Otherwise each
 record gets a status: `draft`, `needs_review` or `auto_verified` (an edit of a verified record waits
 for a human decision). The answer (`Submitted`) separates what is done from what is only queued:
 `complete` is false when review items were created, `queued` lists them, and level 5 (semantic
 review by another model or a human) is reported as `queued`. Numbers recomputed by an agent must carry
-`role: "derived"` in the source. High risk (`high_risk` in pack templates, `decision` in the core)
-always goes to a human.
+`role: "derived"` in the source. A person is asked only about a contradiction with another record, about a
+`deviation` from a record a person wrote or confirmed, and about a kind whose own template says
+`high_risk: [always]`; such a record is `needs_review`. Any other remark or risk leaves a draft that waits
+for the comparison with its source.
 
-The review queue lives in `amemo.review`. `claim(conn, agent=…)` hands out the oldest items the agent
-may decide, with a lease (15 minutes by default) so that parallel reviewers never take the same
-item; `release` gives an item back, `items` lists items for interfaces. `resolve(conn, item_id,
-outcome, agent=…)` records a verdict and applies it, also without a prior claim. A model (`model:…`)
-decides only `semantic`, never for its own batch, and gives a `confidence`: `confirmed` at 0.8 or
-more makes an atom `auto_verified`, anything else sends it to a human as `semantic_doubt`; the
-status changes only while the atom is still `draft`, otherwise just the verdict is recorded. A human
-(`person:…`) decides everything with `confirmed` or `refuted`: the record becomes `verified` or
-`rejected` and its other open items (except `source_changed`) are closed; for `edit` the edit is
-accepted or declined and the record stays `verified`. `enqueue` lets a human put a record into the
-queue by hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected
-batches and audit results. When a file gets a new version (`objects.ingest`), the current and
-pending revisions citing an older version get a `source_changed` item; `rejected`, `deprecated` and
-`superseded` records are skipped.
+The review queue lives in `amemo.review`. `lane(conn, item_id)` says whose an open item is: `person` (a question, or a
+record a person put into the queue by hand), `catalyst` (Catalyst can compare the record with its source) or `quiet`
+(there is nothing to compare yet, or the program put the item there itself: a copy of a cloud record nobody checked, a
+record brought back that is no longer checked); it is computed, so an item moves by itself when its file comes.
+`claim(conn, agent=…)` hands out the oldest items the agent may decide, with a lease (15 minutes by default) so that
+parallel reviewers never take the same item; `release` gives an item back, `items` lists items for interfaces.
+`resolve(conn, item_id, outcome, agent=…)` records a verdict and applies it, also without a prior claim. A model
+(`model:…`) decides only `semantic` (Catalyst in its own pass takes the whole `catalyst` lane), never for its own
+batch, and gives a `confidence`: `confirmed` at 0.8 or more makes an atom `auto_verified`, `refuted` at 0.8 or more
+makes it `needs_review`, anything else is not decided and leaves a draft. A refuted text of a program stays as it is
+and is marked: `refutations(conn, revisions)` gives the source and the words of the document, and `api.record` puts
+them on that source as `refuted`. The mark goes with a new text, a confirmation or an undo. About a text or a status of
+a person, and always on a team server, a human is asked with a `semantic_doubt` item. A status a person set stays, then
+just the verdict is recorded. In a personal database the service, the MCP tools and the commands give a model nothing
+to decide (`api.review_claim`, `api.review_resolve`): there Catalyst compares. On a team server a model gets no text
+that another program of the same person wrote. A human (`person:…`) decides everything with `confirmed` or `refuted`:
+the record becomes `verified` or `rejected` and its other open items (except `source_changed`) are closed; for `edit`
+the edit is accepted or declined and the record stays `verified`. `enqueue` lets a human put a record into the queue by
+hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected batches and audit results. When a
+file gets a new version (`objects.ingest`), only quotations that can no longer be confirmed prompt a
+`source_changed` question on current and pending revisions. A source without a quote prompts no question.
+A quote of at least 15 characters on its checked page still counts even if the old text was forgotten.
+Shorter quotes and page moves need both texts. When a move is clear, amemo updates the page automatically.
+If the new text is incomplete, the question waits for the file to be read (`moved.arrived`). An answer from
+Documents covers the file versions shown in the window. Later changes get a new question. This skips
+rejected, deprecated and superseded records.
 
-A record written by a person (`person:…`) is `verified` at once, with no risk and no queue
-(only `source_changed` can still queue it); levels 1 to 4 run as usual and their remarks stay in
-the report. An edit of such a record by a model waits for a human decision. A low `confidence`
+A new record written by a person (`person:…`) is `verified` at once. Levels 1 to 4 still run and their remarks
+stay in the report. When a person changes a quoted source, the record returns to `draft` for another comparison.
+An edit by a model of a person's record waits for a human decision. A low `confidence`
 (below 0.8) means high risk when the template enables the `low_confidence` rule.
 
 ## Profiles and cards
 
 An atom template may have a `parameters` section — the profile of a kind: which quantities (codes of the
-`property` vocabulary) describe such a thing. (An old pack's `target: entity` template is read as an atom template
+`property` vocabulary) describe records of that kind. (An old pack's `target: entity` template is read as an atom template
 extending the core abstract template `object`; its `entity_class` vocabulary is read as kinds of family `object`.)
 A rule sets the quantity, `required` (a blocker if missing), `group`, `origin` (where the value
 usually comes from, vocabulary `parameter_origin`), `default` (shown, but never counted as a
@@ -278,12 +295,19 @@ bundle.inspect(Path("out/shared"))        # integrity check, no database needed
 bundle.import_(conn, store, Path("out/shared"), agent="person:boris", trust="keep", dry_run=True)
 ```
 
-**Export.** `Selection` narrows by `tags`, `kinds` (the deprecated `entity_classes` is merged into it), explicit `refs`, `project`,
+**Export.** `Selection` narrows by `crystals`, `tags` (any of them; `tags_mode="all"` — every one), `kinds` (the
+deprecated `entity_classes` is merged into it), explicit `refs`, `projects` (any of them; `project` is the older field
+for one), `authors` (the words and ids of the author filter; `owner` of `export` says whose records `mine` are),
 `statuses` and `since`; a record must match every condition that is set. By default all statuses
 except `rejected` are taken, and private records (`visibility: private`) stay out unless
-`include_private=True`. The selection is then closed over references: records the atoms are about,
-editions of sources, links with both ends in the bundle, object records of every source, and the
-packs that own the codes used. `with_files` adds the files from the object store, `with_history`
+`include_private=True`. A selection that matches nothing is refused with the code `bundle_empty`; `bundle.count(conn,
+selection)` tells the numbers beforehand and writes no file: `records` taken, and `outdated` and `private` ones that
+match but stay out. The selection is then closed over references: records the atoms are about,
+editions of sources, links with both ends in the bundle, metadata for each source, and the
+packs that own the codes used. A reference to a private, rejected or missing record would break at the
+receiver, so such an export is refused with the code `bundle_blocked` and the records in `details`;
+`leave_out=True` leaves those records at home instead and names them in `left` of the answer.
+`with_files` adds the files from storage (the ones not found are counted in `missing_files`), `with_history`
 all revisions instead of the current one, `with_packs` copies of the pack folders. The result is
 built aside and appears under its name only whole.
 
@@ -318,35 +342,35 @@ then a record that was checked or decided there (`verified`, `auto_verified`, `r
 trust: they are computed again against the local copies of the files, `no_file` where there is none; an
 atom whose place is not confirmed that way (`fuzzy`, `not_found`, `no_file`) waits for review. A link is
 retired by the import only if it is the same link (same id, `rel` and ends); agent concepts are taken only
-for quantities (`property`), valid by schema and with a UCUM unit. Objects with new versions, paths or
-files are taken in before the write, each in its own transaction (`objects.adopt`): the exclusive object
-lock is held only while one object and its copies are stored, as with `objects.ingest`; the source check
-runs without it, and the write transaction holds the shared lock, like `submit`, so `submit` does not wait
-for an import. If the import is refused after that, what was taken in stays, as after `objects.ingest`:
-the objects and their copies, the `source_changed` items set for a new version of a known object, the
-text cache and the agent; importing again accepts the objects as they are. Re-importing the same bundle
-does not take the exclusive lock, except for an object whose copy was skipped (no copy of the previous
-version in the store): it is taken in again on every import until the copies arrive.
+for quantities (`property`), valid by schema and with a UCUM unit. Sources with new versions, paths or files are
+accepted before the write, each in its own transaction (`objects.adopt`). As in `objects.ingest`, the
+exclusive lock lasts only while one source and its copies are stored. The source check runs without it.
+The write transaction holds a shared lock, so `submit` does not wait for an import. If the import is
+then refused, the database keeps the sources and their copies, the `source_changed` items for new versions
+of known files, the text cache and the agent. Importing the same bundle again accepts these sources as they
+are, without the exclusive lock. If a copy was skipped because the previous version was missing from storage,
+each import retries that file under the exclusive lock until the copies arrive.
 `dry_run=True` writes nothing and returns the plan: counts per action, warnings, collisions and the
 level 1 report. The returned `Imported` also carries `changeset_id`, `queued` and `complete`.
 
-## Folders, lists and object cards
+## Folders, lists and file cards
 
 - **Folders** (`amemo.folders`) sort records for people; a folder is a path like `Projects/Alpha`
   and is not part of a revision. The registry holds the folders (`create`, `delete`, `rename`;
   a new crystal gets four: Projects, Areas, Resources, Archive); `move(conn, ref, folder, agent=...)`
   moves a record without a new revision and logs the move; `tree(conn)` returns the tree
-  with counts (a record in `a/b` counts in `a` too) and the number of records with no folder.
+  with counts (a record in `a/b` counts in `a` too; retired and `rejected` records are not counted) and the
+  number of records with no folder.
   `lookup.get` shows the record's `folder`.
 - **References** — `atm:` takes a UUID or a `key` (`atm:sp20_13330`); `ent:` is a permanent alias of the same
   address. An old key does not
   resolve (`records.resolve`, `RecordNotFound`). The database has a name: `db.set_base_name` / `db.base_name`.
 - **Lists** — `lookup.list_records(conn, folder=, kinds=, statuses=, tag=, about=, limit=, cursor=)`
   returns summaries, newest first, by cursor, with `total` of the filter. `about` is a record
-  (`atm:...`) or a file object (`obj:<UUID>` or a bare UUID): records whose current revision cites it.
+  (`atm:...`) or a file (`obj:<UUID>` or a bare UUID): records whose current revision cites it.
   `lookup.labels(conn, refs)` gives labels for many references in one query.
-- **Object card** — `lookup.object_view(conn, id)`: the object with versions, `status` (last mark),
-  `cited_by` (sources of current revisions: record, object version, selectors, quote, verdict),
+- **File card** — `lookup.object_view(conn, id)` shows the file with its versions, `status` (last mark),
+  `cited_by` (sources of current revisions: record, file version, selectors, quote, verdict),
   `pages` (from the text cache, `None` if the text was never extracted; reading never extracts)
   and `sheets` (sheet names of xlsx/xlsm, else `None`).
 - **Sheet window** — `objects.sheet(conn, store, id, n, name, "B2:D10")` returns `{name, range, rows}`
@@ -369,7 +393,7 @@ or in the folder given by `AMEMO_PG_BIN` or by `pg_bin` in `amemo.toml` (written
 
 - `create(dsn, folder)` — a `pg_dump -Fc` dump plus a JSON manifest (SHA-256, `base_id`,
   migrations, record counts — taken from the same snapshot as the dump); the last 14 copies are kept;
-- `snapshot(dsn, objects_root, folder)` — a full snapshot: the dump and a copy of the OCFL object store,
+- `snapshot(dsn, objects_root, folder)` — a full snapshot: the dump and a copy of the OCFL file store,
   tied together by `base_id` and SHA-256;
 - `restore(source, dsn, objects_root=…)` — into an empty database (and an empty folder) only,
   everything is checked before anything is written;

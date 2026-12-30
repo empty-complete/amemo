@@ -10,16 +10,20 @@ concepts; объект (бывшая сущность) — атом вида с�
 Импорт (import_) вливает подборку с теми же id и ничего не затирает: расхождение с локальной записью — ревизия,
 ждущая решения человека (пункт imported); устройство — в докстринге import_.
 
-Отбор: запись попадает, если подходит под все заданные условия (пустое условие не ограничивает): tags, kinds
-(entity_classes — устаревшее имя, сливается с kinds), refs — явные ссылки (atm: / ent:), project — запись проекта,
-то, что входит в него по part_of, и атомы о них или в их scope. Selection() без условий — вся база. Статус (по умолчанию — все, кроме
+Отбор: запись попадает, если подходит под все заданные условия (пустое условие не ограничивает): crystals —
+кристаллы, tags (tags_mode: any — любой из тегов, all — все сразу), kinds (entity_classes — устаревшее имя, сливается
+с kinds), refs — явные ссылки (atm: / ent:), projects (project — один) — записи проектов, то, что входит в них по
+part_of, и атомы о них или в их scope (lookup.project_sql, как в списке записей), authors — чьи записи
+(authorship.check_scope, как в списке). Selection() без условий — вся база. Статус (по умолчанию — все, кроме
 rejected), since и приватность ограничивают всегда; visibility: private исключается, пока не задано
-include_private. Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
+include_private. Пустой отбор — отказ bundle_empty; count считает записи отбора, не записывая файла.
+Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
 scope.project, sources[].edition, edition_of, derived_from, content.formula.symbols[].term) у записей подборки и
 у записей, пришедших замыканием; связи с обоими концами в подборке (и выведенные из оборота); объекты источников и приложенные файлы;
 пакеты кодов и понятия агентов. Записи замыкания идут с любым статусом и вне since — ради целостности ссылок:
 иначе получатель не примет подборку (ref_unknown). Исключение — атом rejected или приватный (без include_private):
-выгрузить его молча нельзя, и подборка отклоняется с их перечнем.
+выгрузить его молча нельзя, и подборка отклоняется (bundle_blocked) с их перечнем и с записями отбора, которые на
+них ссылаются; с leave_out эти записи остаются дома, и ответ называет их (left).
 
 Personal-memory data (optional parts, absent from older bundles, which import as before): each record names its
 original author (author); splits.jsonl holds every split whose parent and children all travel, bound to the parent
@@ -60,8 +64,8 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from .catalyst import credits
-from . import (__version__, authorship, canon, crystals, identity, keys, legacy_entities, lookup, mine, model_v1, objects,
-               packs, records, review, verbatim, vocab)
+from . import (__version__, authorship, canon, crystals, identity, keys, lang, legacy_entities, lookup, mine, model_v1,
+               objects, packs, records, review, verbatim, visibility, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
@@ -74,6 +78,7 @@ FORMAT_CARDS = "amem.bundle/4"
 READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3", "amem.bundle/4")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
+OUTDATED = ("deprecated", "superseded")
 PARTS = ("atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
 PARTS_V1 = ("entities.jsonl", *PARTS)
 # Optional parts (migration 0017, amemo/derived.py): owner-confirmed splits and molecules whose atoms all travel in the
@@ -96,8 +101,9 @@ RATIO_FROM = 1 << 20
 class BundleError(ValueError):
     """Неверный отбор, подборка, которую нельзя записать или принять, или повреждённая подборка.
 
-    code — код отказа импорта из CheckCode (bundle_pack_missing, bundle_key_collision) или None; details — для
-    машины: missing, collisions, report (отчёт amem.check/1 уровня 1)."""
+    code — код отказа импорта из CheckCode (bundle_pack_missing, bundle_key_collision), отказа экспорта (bundle_empty,
+    bundle_blocked) или None; details — для машины: missing, collisions, report (отчёт amem.check/1 уровня 1), blocked
+    и records (_blocked)."""
 
     def __init__(self, message: str, *, code: str | None = None, **details):
         # сообщение уходит наружу (ответ службы, вывод CLI): полных путей на диске в нём нет — только имя файла,
@@ -123,8 +129,9 @@ def _reason(e: BaseException) -> str:
 
 @dataclass(frozen=True)
 class Selection:
-    """Условия отбора (разд. 4.1). Ссылки — atm:/ent: с UUID или ключом; project — тоже. entity_classes —
-    устаревшее имя kinds (до 0.3.0): коды сливаются."""
+    """Условия отбора (разд. 4.1). Ссылки — atm:/ent: с UUID или ключом; projects — тоже, подходит любой; project —
+    один проект, прежнее поле. entity_classes — устаревшее имя kinds (до 0.3.0): коды сливаются. crystals — UUID
+    кристаллов. authors — слова и id авторов, как у списка записей."""
     tags: tuple[str, ...] = ()
     project: str | None = None
     kinds: tuple[str, ...] = ()
@@ -133,16 +140,26 @@ class Selection:
     statuses: tuple[str, ...] = DEFAULT_STATUSES
     since: datetime | None = None
     include_private: bool = False
+    crystals: tuple[str, ...] = ()
+    projects: tuple[str, ...] = ()
+    authors: tuple[str, ...] = ()
+    tags_mode: str = "any"
 
     def __post_init__(self):
         # строка вместо кортежа дала бы отбор по буквам: tags="shared" — теги «s», «h», …
-        for name in ("tags", "kinds", "entity_classes", "refs", "statuses"):
+        for name in ("tags", "kinds", "entity_classes", "refs", "statuses", "crystals", "projects", "authors"):
             value = getattr(self, name)
             if isinstance(value, (str, bytes)) or not isinstance(value, (tuple, list)) or \
                     not all(isinstance(v, str) for v in value):
                 raise BundleError(f"Selection.{name}: a tuple of strings is required, got {value!r}")
         if self.project is not None and not isinstance(self.project, str):
             raise BundleError(f"Selection.project: a string atm:… is required, got {self.project!r}")
+        if self.tags_mode not in ("any", "all"):
+            raise BundleError(f"Selection.tags_mode: any or all is required, got {self.tags_mode!r}")
+        try:
+            authorship.check_scope(self.authors, "Selection.authors")
+        except ValueError as e:
+            raise BundleError(str(e)) from None
 
     def as_json(self) -> dict:
         out = {}
@@ -176,15 +193,6 @@ def _resolve(conn, ref: str, allowed: tuple[str, ...]) -> tuple[Target, uuid.UUI
         raise BundleError(f"{ref}: no such record") from e
 
 
-def _part_tree(conn, root: uuid.UUID) -> set[uuid.UUID]:
-    """Запись и всё, что входит в неё по действующим part_of (src part_of dst — вниз от dst)."""
-    rows = conn.execute(
-        "WITH RECURSIVE down(id) AS (SELECT %s::uuid UNION SELECT l.src_atom FROM link l JOIN down d "
-        "ON l.dst_atom = d.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL) "
-        "SELECT id FROM down", (root,)).fetchall()
-    return {r[0] for r in rows}
-
-
 def _containers(conn, start: set[uuid.UUID], statuses: list[str]) -> set[uuid.UUID]:
     """Записи, в которые start входит по действующим part_of (вверх), со статусом из отбора; UNION рвёт циклы."""
     if not start:
@@ -197,39 +205,81 @@ def _containers(conn, start: set[uuid.UUID], statuses: list[str]) -> set[uuid.UU
     return {r[0] for r in rows}
 
 
-def _select(conn, s: Selection) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """Записи по условиям отбора, до замыкания. Второе множество всегда пусто: отдельных сущностей нет с 0029
-    (пара оставлена для вызывающих — anthology)."""
+_PRIVATE = "coalesce(r.payload->'scope'->>'visibility', '') = 'private'"
+
+
+def _conditions(conn, s: Selection, owner: str | None) -> tuple[str, list[str], dict]:
+    """FROM, условия и параметры отбора, кроме статуса и приватности: одни у экспорта и у его счёта. rec — запись, r —
+    её текущая ревизия, та же, что в atom_current: соединение с самим видом сортировало бы все ревизии базы с телами.
+    owner — чьи записи «mine» в authors."""
     unknown = set(s.statuses) - set(STATUSES)
     if unknown:
         raise BundleError(f"statuses: unknown statuses {sorted(unknown)}")
     if s.since is not None and (not isinstance(s.since, datetime) or s.since.tzinfo is None):
         raise BundleError(f"since {s.since!r}: a time with a time zone is required")
+    try:
+        homes = [uuid.UUID(crystal) for crystal in s.crystals]
+    except ValueError:
+        raise BundleError(f"crystals {list(s.crystals)}: the UUIDs of crystals are required") from None
     refs = [_resolve(conn, ref, ("atm", "ent"))[1] for ref in s.refs]
-    project = _resolve(conn, s.project, ("atm", "ent"))[1] if s.project else None
-    tree = _part_tree(conn, project) if project else set()
+    projects = [_resolve(conn, ref, ("atm", "ent"))[1] for ref in _projects(s)]
     kinds = list(dict.fromkeys([*s.kinds, *s.entity_classes]))
-    params = {"statuses": list(s.statuses), "since": s.since, "tags": list(s.tags), "kinds": kinds,
-              "atoms": refs, "projects": [f"atm:{project}", f"ent:{project}"], "tree": list(tree)}
-    where = ["rec.status = ANY(%(statuses)s)",
-             *(["r.payload->'tags' ?| %(tags)s::text[]"] if s.tags else []),
-             *(["rec.kind = ANY(%(kinds)s)"] if kinds else []),
-             *(["rec.id = ANY(%(atoms)s)"] if refs else []),
-             *(["(rec.id = ANY(%(tree)s) OR r.payload->'scope'->>'project' = ANY(%(projects)s) OR EXISTS ("
-                "SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = ANY(%(tree)s)))"]
-               if project else [])]
-    if s.since is not None:
-        where.append("r.recorded_at >= %(since)s")
-    if not s.include_private:
-        where.append("coalesce(r.payload->'scope'->>'visibility', '') <> 'private'")
-    rows = conn.execute(f"SELECT rec.id FROM atom_current r JOIN atom rec ON rec.id = r.atom_id "
-                        f"WHERE {' AND '.join(where)}", params).fetchall()
-    return {r[0] for r in rows}, set()
+    tags = sorted({unicodedata.normalize("NFC", tag) for tag in s.tags})        # в теле ревизии теги — в NFC (canon)
+    # наборы тегов, любого из которых довольно: оператор @> идёт по индексу тегов, ?| — нет
+    sets = [tags] if s.tags_mode == "all" else [[tag] for tag in tags]
+    params = {"since": s.since, "tags": [json.dumps(one, ensure_ascii=False) for one in sets], "kinds": kinds,
+              "atoms": refs, "homes": homes,
+              **(lookup.project_params(conn, projects) if projects else {})}
+    where = [visibility.sql("rec"),
+             *(["r.payload->'tags' @> ANY(%(tags)s::jsonb[])"] if tags else []),
+             *(["rec.kind = ANY(%(kinds)s::text[])"] if kinds else []),
+             *(["rec.id = ANY(%(atoms)s::uuid[])"] if refs else []),
+             *(["rec.crystal = ANY(%(homes)s::uuid[])"] if homes else []),
+             *(["r.recorded_at >= %(since)s"] if s.since is not None else []),
+             *([lookup.project_sql("r")] if projects else [])]
+    authorship.scope_condition(conn, "atom", "rec.id", list(s.authors), owner, where, params)
+    return ("atom rec JOIN atom_revision r ON r.atom_id = rec.id AND r.review_state <> 'declined' "
+            f"AND {lookup._shown('atom')}"), where, params
+
+
+def _projects(s: Selection) -> list[str]:
+    return list(dict.fromkeys([*([s.project] if s.project else []), *s.projects]))
+
+
+def _select(conn, s: Selection, owner: str | None = None, columns: str = "rec.id") -> list[tuple]:
+    """Записи по условиям отбора, до замыкания: столбцы columns записи rec и её текущей ревизии r."""
+    source, where, params = _conditions(conn, s, owner)
+    where = ["rec.status = ANY(%(statuses)s::text[])", *([] if s.include_private else [f"NOT ({_PRIVATE})"]), *where]
+    return conn.execute(f"SELECT {columns} FROM {source} WHERE {' AND '.join(where)}",
+                        {**params, "statuses": list(s.statuses)}).fetchall()
+
+
+def count(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None, private: bool = True,
+          outdated: tuple[str, ...] = OUTDATED) -> dict[str, int]:
+    """Сколько записей взял бы export по этому отбору, без файла: records — войдут; outdated — подходят во всём, кроме
+    статуса (outdated, которых нет в statuses); private — подходят, но личные. Вместе — то, что взял бы отбор со всеми
+    ними. Версии одной записи в разных кристаллах — одна запись, как в подборке (_one_version). Записи, которые
+    придут по ссылкам тел, не считаются: для них нужно читать тела.
+
+    private=False — спрашивает не владелец базы: личных записей нет ни в одном числе, даже с include_private."""
+    source, where, params = _conditions(conn, selection, owner)
+    if not private:
+        where.append(f"NOT ({_PRIVATE})")
+    hidden = "false" if selection.include_private else _PRIVATE
+    row = conn.execute(
+        "SELECT count(*) FILTER (WHERE taken), count(*) FILTER (WHERE NOT taken AND open), "
+        "count(*) FILTER (WHERE NOT taken AND NOT open) FROM ("
+        f"SELECT bool_or(rec.status = ANY(%(statuses)s::text[]) AND NOT ({hidden})) AS taken, "
+        f"bool_or(NOT ({hidden})) AS open FROM {source} "
+        f"WHERE {' AND '.join(['rec.status = ANY(%(looked)s::text[])', *where])} "
+        "GROUP BY coalesce(rec.origin, rec.id)) x",
+        {**params, "statuses": list(selection.statuses), "looked": [*selection.statuses, *outdated]}).fetchone()
+    return dict(zip(("records", "outdated", "private"), row))
 
 
 def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]:
     """Текущие ревизии записей одним запросом: id → строка записи и ревизии. target — только atom (entity — то же,
-    устаревшее имя)."""
+    устаревшее имя). Записи, которой вызов не видит (visibility), для него нет."""
     if not ids:
         return {}
     with conn.cursor(row_factory=dict_row) as cur:
@@ -238,7 +288,7 @@ def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]
             "r.schema_version, "
             "r.content_hash, r.payload, r.review_state, r.recorded_at, r.changeset_id, cs.agent FROM atom_current r "
             "JOIN atom rec ON rec.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
-            "WHERE rec.id = ANY(%s)", (list(ids),)).fetchall()
+            f"WHERE rec.id = ANY(%s) AND {visibility.sql('rec')}", (list(ids),)).fetchall()
     return {r["record_id"]: r for r in rows}
 
 
@@ -256,19 +306,24 @@ def _private(row: dict) -> bool:
     return (row["payload"].get("scope") or {}).get("visibility") == "private"
 
 
-def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict]) -> dict[uuid.UUID, dict]:
+def _closure(conn, s: Selection, chosen: dict[uuid.UUID, dict], *,
+             leave_out: bool = False) -> tuple[dict[uuid.UUID, dict], list[dict]]:
     """Отбор и всё, на что ссылаются тела его записей и записей, пришедших так же, — до неподвижной точки.
 
-    Ответ — текущие ревизии записей. Запись-цель rejected, приватная (без include_private) или без действующей
-    ревизии — BundleError с перечнем: подборка без неё сломала бы ссылку у получателя."""
-    atoms = dict(atoms)
+    Ответ — текущие ревизии записей и пустой список. Запись-цель rejected, приватная (без include_private) или без
+    действующей ревизии — BundleError с перечнем: подборка без неё сломала бы ссылку у получателя. С leave_out вместо
+    отказа остаются дома записи отбора, которые ведут к таким сами или через другие: второе в ответе — они
+    (_blocked)."""
+    atoms = dict(chosen)
     want: set[uuid.UUID] = set()
-    fresh = list(atoms.values())
+    fresh = list(atoms.items())
     visited = set(atoms)
-    refused: list[str] = []
+    refs: dict[uuid.UUID, set[uuid.UUID]] = {}
+    refused: dict[uuid.UUID, str] = {}
     while True:
-        for row in fresh:
-            want |= _body_refs(row["payload"])
+        for atom_id, row in fresh:
+            refs[atom_id] = _body_refs(row["payload"])
+            want |= refs[atom_id]
         fresh = []
         new = want - visited
         if not new:
@@ -277,17 +332,62 @@ def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict]) -> dict[uuid.UUID
         got = _current(conn, "atom", new)
         for atom_id in sorted(new):
             row = got.get(atom_id)
-            why = ("no current revision" if row is None else "rejected" if row["status"] == "rejected"
+            why = ("missing" if row is None else "rejected" if row["status"] == "rejected"
                    else "private" if not s.include_private and _private(row) else None)
             if why:
-                refused.append(f"atm:{atom_id} ({why})")
+                refused[atom_id] = why
             else:
                 atoms[atom_id] = row
-                fresh.append(row)
-    if refused:
-        raise BundleError("records of the bundle refer to atoms that cannot be exported: " + ", ".join(refused)
-                          + " — remove the reference from the selection or set include_private")
-    return atoms
+                fresh.append((atom_id, row))
+    if not refused:
+        return atoms, []
+    held = _held(refs, refused)
+    left = _blocked(chosen, held)
+    if not leave_out and visibility.current() is not None:
+        # an agent does not see some of them: none is named (amemo.rights)
+        raise BundleError("records of the bundle refer to records that cannot be exported — leave out the records "
+                          "that refer to them (leave_out)", code="bundle_blocked", blocked=[], records=left)
+    if not leave_out:
+        targets = ", ".join(f"atm:{atom_id} ({'no current revision' if why == 'missing' else why})"
+                            for atom_id, why in refused.items())
+        raise BundleError(f"records of the bundle refer to atoms that cannot be exported: {targets} — leave out the "
+                          "records that refer to them (leave_out) or set include_private", code="bundle_blocked",
+                          blocked=[{"ref": f"atm:{atom_id}", "why": why} for atom_id, why in refused.items()],
+                          records=left)
+    # what only the records left at home brought in stays at home with them
+    kept: set[uuid.UUID] = set()
+    reached = set(chosen) - held.keys()
+    while reached:
+        kept |= reached
+        reached = {ref for atom_id in reached for ref in refs[atom_id]} - kept
+    return {atom_id: row for atom_id, row in atoms.items() if atom_id in kept}, left
+
+
+def _held(refs: dict[uuid.UUID, set[uuid.UUID]], refused: dict[uuid.UUID, str]) -> dict[uuid.UUID, str]:
+    """Записи, которые ведут к refused по ссылкам refs (сами или через другие), и почему: к чему ведут — private,
+    rejected или missing; ведёт к разным — первое из них."""
+    back: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for atom_id, targets in refs.items():
+        for target in targets:
+            back.setdefault(target, set()).add(atom_id)
+    held: dict[uuid.UUID, str] = {}
+    for why in ("private", "rejected", "missing"):
+        reached = {atom_id for atom_id, reason in refused.items() if reason == why}
+        while reached:
+            reached = {source for target in reached for source in back.get(target, ())} - held.keys()
+            held.update(dict.fromkeys(reached, why))
+    return held
+
+
+def _blocked(chosen: dict[uuid.UUID, dict], held: dict[uuid.UUID, str]) -> list[dict]:
+    """Записи отбора из held для ответа: ссылка, название и причина. Названия того, к чему они ведут, не говорятся:
+    личная запись остаётся личной."""
+    out = []
+    for atom_id in sorted(chosen.keys() & held.keys()):
+        ref = f"atm:{atom_id}"
+        label = lang.pick(chosen[atom_id]["payload"].get("label"), lang.current())
+        out.append({"ref": ref, "label": label or ref, "why": held[atom_id]})
+    return out
 
 
 def _revision(row: dict, persons: dict[str, dict | None]) -> dict:
@@ -620,24 +720,37 @@ def _rows_to_wire(atom_rows: list[dict], wire: dict[str, str]) -> list[dict]:
     return out
 
 
-def gather(conn: psycopg.Connection, selection: Selection) -> dict[uuid.UUID, dict]:
+def gather(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None,
+           leave_out: bool = False) -> tuple[dict[uuid.UUID, dict], list[dict]]:
     """Отбор и его замыкание по ссылкам тел: текущие ревизии записей (общее у подборки и заметок Markdown,
-    notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка)."""
-    atom_ids, _ = _select(conn, selection)
-    atoms = _closure(conn, selection, _current(conn, "atom", atom_ids))
-    if selection.project:
+    notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка).
+    Второе — записи, оставленные дома (leave_out, _closure). Пустой отбор — BundleError bundle_empty."""
+    chosen = {row[0] for row in _select(conn, selection, owner)}
+    if not chosen:
+        raise BundleError("the selection has no records", code="bundle_empty")
+    atoms, left = _closure(conn, selection, _current(conn, "atom", chosen), leave_out=leave_out)
+    if _projects(selection):
         named = set(vocab.object_kinds(conn))            # объекты (бывшие сущности), как до 0029
         more = _containers(conn, {a for a, r in atoms.items() if r["code"] in named},
-                           list(selection.statuses)) - set(atoms)
-        if more:
-            atoms = _closure(conn, selection, {**atoms, **_current(conn, "atom", more)})
-    return atoms
+                           list(selection.statuses)) - set(atoms) - {_ref_uuid(item["ref"]) for item in left}
+        # личное, в которое входит объект проекта, остаётся дома: связь с ним тоже не едет, и ломаться нечему
+        found = {a: r for a, r in _current(conn, "atom", more).items() if selection.include_private or not _private(r)}
+        if found:
+            atoms, also = _closure(conn, selection, {**atoms, **found}, leave_out=leave_out)
+            left += also
+    if not atoms:
+        raise BundleError("every record of the selection refers to atoms that cannot be exported",
+                          code="bundle_blocked", blocked=[], records=left)
+    return atoms, left
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
-           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None) -> dict:
+           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
+           owner: str | None = None, leave_out: bool = False,
+           reading: Callable[[set[uuid.UUID]], str] | None = None) -> dict:
     options = dict(store=store, folder=folder, selection=selection, agent=agent, with_files=with_files,
-                   with_history=with_history, with_packs=with_packs, crystal=crystal)
+                   with_history=with_history, with_packs=with_packs, crystal=crystal, owner=owner,
+                   leave_out=leave_out, reading=reading)
     if crystal is None:
         return _export(conn, **options)
     with conn.transaction():
@@ -647,12 +760,17 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
 
 
 def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
-           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None) -> dict:
+            with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
+            owner: str | None = None, leave_out: bool = False,
+            reading: Callable[[set[uuid.UUID]], str] | None = None) -> dict:
     """Записать подборку в папку folder (или zip, если имя кончается на .zip) и вернуть манифест.
 
     Подборка собирается во временной папке рядом и появляется под своим именем только целиком: при ошибке
     ничего не остаётся. with_files — файлы версий из store (обязателен); with_history — все ревизии записей;
-    with_packs — копии пакетов, digest которых совпал с базой."""
+    with_packs — копии пакетов, digest которых совпал с базой. owner — чьи записи «mine» в selection.authors;
+    leave_out — записи, которые ведут к личным, отклонённым или пропавшим, остаются дома, а не отказ (_closure).
+
+    Ответ говорит и то, чего нет в записанном манифесте (told): получателю этого знать незачем."""
     folder = Path(folder)
     if folder.exists():
         raise BundleError(f"{folder.name}: already exists — a bundle is written to a new place")
@@ -664,10 +782,10 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     work.mkdir()
     try:
         from .ontology import portable
-        if crystal is None:
-            atoms = gather(conn, selection)            # карточка — в виде для отправки (cards.wire, ниже)
+        left: list[dict] = []
+        if crystal is None:                 # карточка — в виде для отправки (cards.wire, ниже)
+            atoms, left = gather(conn, selection, owner=owner, leave_out=leave_out)
         else:
-            from . import visibility
             crystal = crystals.as_id(crystal)
             crystals.require_active(conn, crystal)
             if visibility.current() is not None or not agent.startswith("person:"):
@@ -749,10 +867,14 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
+        if reading:
+            html = reading(set(atoms))
+            if with_files:
+                (work / "report.html").write_text(html, encoding="utf-8")
         manifest = {"format": FORMAT_CARDS if with_cards else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
                     "base_id": base_id[0],
                     "agent": agent, "amem_version": __version__, "selection": selection.as_json(),
-                    "packs": pack_rows,
+                    "packs": [packs.as_released(row) for row in pack_rows],
                     "counts": {"atoms": len(atom_rows), "links": len(link_rows),
                                "objects": len(object_rows), "sources": len(source_rows),
                                "concepts": len(concept_rows), "splits": len(split_rows),
@@ -783,13 +905,22 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     if left_out:
         warnings.append(f"{left_out} other versions of records in the bundle (the same record in another crystal) "
                         "are left out: a bundle holds one version per record")
+    return {**manifest, **told(missing, left, warnings)}
+
+
+NAMES_SHOWN = 20
+
+
+def told(missing: list[str], left: list[dict], warnings: list[str] | None = None) -> dict:
+    """Что ответ экспорта говорит сверх записанного манифеста: чего в файле нет. missing — файлы «имя vN», которых нет
+    на месте: строка warnings, их число и первые имена, без версий («Не найдено: N» в итоге выгрузки, lit-31);
+    left — записи, оставленные дома (leave_out)."""
+    warnings, out = [*(warnings or [])], {}
     if missing:
         warnings.append(f"{len(missing)} files are not here and are left out: {', '.join(missing)}")
-    if warnings:
-        manifest = {**manifest, "warnings": warnings}
-    if missing:                                     # «Не найдено: N» under «Приложить файлы» (lit-31)
-        manifest = {**manifest, "missing_files": len(missing)}
-    return manifest
+        names = dict.fromkeys(name.rpartition(" v")[0] for name in missing)
+        out |= {"missing_files": len(missing), "missing_names": list(names)[:NAMES_SHOWN]}
+    return {**out, **({"left": left} if left else {}), **({"warnings": warnings} if warnings else {})}
 
 
 @contextlib.contextmanager
@@ -1135,7 +1266,8 @@ def _same_on_disk(name, version, digest) -> bool:
 def _older_core(version, loaded) -> bool:
     """Ядро подборки старше загруженного в базе: новое ядро содержит всё прежнего — 2.x всё из 1.x (классы сущностей —
     виды семьи object, спецификация objects-as-atoms, разд. 4.6), 2.1.0 — всё из 2.0.0 и ещё naming и merged_into
-    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part. Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
+    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part, 2.2.x — те же коды
+    (packs.SAME_CODES). Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
     from packaging.version import InvalidVersion, Version
     try:
         return isinstance(version, str) and isinstance(loaded, str) and Version(version) < Version(loaded)
@@ -1153,7 +1285,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
     have = {(n, v): d for n, v, d in conn.execute("SELECT name, version, digest FROM pack")}
     latest = dict(conn.execute("SELECT DISTINCT ON (name) name, version FROM pack "
                                "ORDER BY name, loaded_at DESC, version DESC").fetchall())
-    missing, names = [], []
+    missing, names, pack_names = [], [], []
     kinds: list[tuple] = []
     for p in manifest["packs"]:
         if not isinstance(p, dict):
@@ -1164,6 +1296,8 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
             continue                     # подборка прежней версии несёт дайджест прежнего вида (с текстами skills/)
         if name == "core" and _older_core(version, latest.get("core")):
             continue                     # новое ядро содержит всё прежнего (_older_core)
+        if packs.SAME_CODES.get((name, latest.get(name))) == (version, digest):
+            continue                     # загружен пакет с новыми словами и кодами этого выпуска
         if name == mine.NAME:
             if (root / "packs" / mine.NAME / "pack.yaml").is_file():
                 try:
@@ -1173,11 +1307,14 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
                 continue
             if digest in {d for (n, _), d in have.items() if n == mine.NAME}:
                 continue
+            pack_names.append(name)
             missing.append(f"{name} {version} (own kinds of the source crystal: export the bundle with packs — "
                            f"with_packs)")
             continue
         why = ("loaded with another digest" if got is not None else
                f"version {latest[name]} is loaded" if name in latest else "not loaded")
+        if isinstance(name, str):
+            pack_names.append(name)
         missing.append(f"{name} {version} ({why})")
         names.append(name)
     if not missing:
@@ -1185,7 +1322,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
     bundled = [n for n in names if isinstance(n, str) and (root / "packs" / n / "pack.yaml").is_file()]
     if not names:                                        # недостаёт только своих видов: AMEMO_PACKS не поможет
         raise BundleError("packs of the bundle are not loaded: " + "; ".join(missing), code="bundle_pack_missing",
-                          missing=missing)
+                          missing=missing, pack_names=pack_names)
     if bundled and folder.suffix == ".zip":
         hint = "; the packs are in the bundle (packs/): unpack it, add their folders to AMEMO_PACKS and run prepare"
     elif bundled:
@@ -1194,7 +1331,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
     else:
         hint = "; add the pack folders to AMEMO_PACKS and run prepare"
     raise BundleError("packs of the bundle are not loaded: " + "; ".join(missing) + hint, code="bundle_pack_missing",
-                      missing=missing)
+                      missing=missing, pack_names=pack_names)
 
 
 def _check_hash(payload, content_hash, where: str) -> None:
@@ -1934,19 +2071,17 @@ def _concept_problem(concept: dict) -> str | None:
     return None
 
 
-def _stale_sources(conn, rec: _Rec) -> dict | None:
-    """Источники созданной ревизии на не последнюю локальную версию объекта — details пункта source_changed."""
-    rows = conn.execute(
-        "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
-        "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
-        f"WHERE s.{rec.target}_revision_id = %s AND s.object_version < latest.n "
-        "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (rec.revision.revision_id,)).fetchall()
+def _stale_sources(conn, rec: _Rec, texts: dict) -> dict | None:
+    """Источники созданной ревизии на не последнюю локальную версию объекта — details пункта source_changed, как у
+    записанной здесь (review._stale_sources). texts — прочитанные тексты новейших версий, одно чтение на подборку."""
+    rows = review._stale_sources(conn, rec.target, rec.revision.revision_id, texts)
     return review.source_changed_details(rows) if rows else None
 
 
 def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust: str = "keep",
-            dry_run: bool = False, tmp_dir: Path | None = None, crystal=None) -> Imported:
-    """Влить подборку (папку или zip): id сохраняются, ничего не затирается (спецификация 3c, разд. 4.3).
+            dry_run: bool = False, tmp_dir: Path | None = None, crystal=None, name: str | None = None) -> Imported:
+    """Влить подборку (папку или zip): id сохраняются, ничего не затирается (спецификация 3c, разд. 4.3). name — имя
+    файла, который загрузил человек: его называет вопрос «Нового» об этом импорте (activity: в обмен не уходит).
 
     Порядок: манифест и sha256 частей → пакеты (bundle_pack_missing) → строки и хэши тел (и истории) → объекты
     (сопоставление с локальными, bundle_object_conflict) и план записей и связей, коллизии ключей и id связей
@@ -1969,6 +2104,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
     mine той же транзакцией записи, раньше записей (вливает только человек — иначе MineError(forbidden));
     уровень 1 видит их в пробной транзакции с откатом. Тот же код с другим содержимым или код пакета из файла —
     коллизия в collisions (у dry_run) или отказ bundle_pack_conflict; dry_run показывает добавляемые виды в kinds.
+    Свой кристалл долго занят записью — MineError(ontology_changed), и у dry_run тоже: повторить.
 
     Блокировка — как у submit и ingest (разд. 7.5 спецификации 3): исключительная блокировка объектов
     (OBJECTS_LOCK) берётся только на время приёма одного объекта — его строк и копий, как у objects.ingest; своя
@@ -2003,13 +2139,13 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         if damaged:
             raise BundleError(f"{folder.name}: parts of the bundle are damaged: {', '.join(damaged)}", code=DAMAGED,
                               damaged=damaged)
+        from . import db
         from .ontology import portable, registry
         try:
             schema = portable.read(root, manifest["parts"])
         except (ValueError, KeyError, TypeError) as exc:
             raise BundleError("the bundle ontology is invalid", code=DAMAGED) from exc
-        # the schema's bytes decide, not the whole lock: a built-in lock of an earlier release reads back as local
-        if schema and registry.state(conn, crystal)["digest"] != schema[0]["ontology"]["sha256"]:
+        if schema and not _schema_holds(conn, crystal, schema):
             raise BundleError("preview and confirm the bundled crystal.lock in the target crystal before importing",
                               code="bundle_ontology_mismatch")
         installed: list[str] = []
@@ -2051,7 +2187,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         files = {f"sha256:{PurePosixPath(n).name}": root / n for n in manifest["parts"]
                  if n.startswith("objects/sha256/")}
         warnings: list[str] = [f"packs of kinds from the bundle are installed: {', '.join(installed)}"] if installed else []
-        new_kinds, pack_collisions = mine.compare(conn, kinds) if kinds else ([], [])
+        new_kinds, pack_collisions = mine.compare(conn, kinds, crystal=crystal) if kinds else ([], [])
         kinds = [k for k in kinds if k[0].code in new_kinds]
         collisions: list[str] = list(pack_collisions)
         adopt, vmap, new_objects, keep = _plan_objects(conn, store, object_rows, _referenced(recs), files, warnings)
@@ -2104,6 +2240,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
         # a version known here under another object, whose file is gone: the bytes that came are kept
+        from . import moved
         for oid, m, digest, name in keep:
             try:
                 with conn.transaction():
@@ -2113,6 +2250,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                        origin="bundle")
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
+            moved.arrived(conn, store, digest)
         for rec in recs:
             if rec.body is None:
                 continue
@@ -2123,16 +2261,18 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                   "the objects taken in stay") from e
         try:
             with conn.transaction():
+                if kinds:       # before the schema below: a save of a kind takes the two locks in this order
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
                 if schema:
-                    if registry.state(conn, crystal, locked=True)["digest"] != schema[0]["ontology"]["sha256"]:
+                    if not _schema_holds(conn, crystal, schema, locked=True):
                         raise BundleError("target ontology changed during import", code="bundle_ontology_mismatch")
                     for pin, raw in schema[1].values():
                         registry.store(conn, pin, raw)
                 if kinds:                                    # свои виды — до записей: записи их видов проверяются
-                    _adopt_kinds(conn, kinds, agent=agent)
+                    _adopt_kinds(conn, kinds, agent=agent, crystal=crystal)
                 reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
-                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine,
+                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine, name=name,
                                     crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 _pair_imported(conn, recs)
                 _take_signatures(conn, recs, key_rows, crystal)
@@ -2223,12 +2363,22 @@ class _Trial(Exception):
     """Откат пробной транзакции: свои виды подборки видны только уровню 1."""
 
 
-def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, dry_run: bool = False) -> None:
-    """Свои виды подборки — в mine (mine.adopt); вид, который не встаёт в эту базу, — bundle_pack_conflict."""
+def _schema_holds(conn, crystal, schema, *, locked: bool = False) -> bool:
+    """The target crystal has every definition of the copy (portable.read) with the same rules. The bytes of the schema
+    decide, not its lock: a built-in lock of an earlier release reads back as local."""
+    from .ontology import registry
+    from .ontology.lock import ARTIFACT_LIMIT, decode
+    was, now = schema[0]["ontology"]["sha256"], registry.state(conn, crystal, locked=locked)["digest"]
+    return now == was or registry.covers(registry.document(conn, now), decode(schema[1][was][1], ARTIFACT_LIMIT))
+
+
+def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, crystal, dry_run: bool = False) -> None:
+    """Свои виды подборки — в mine (mine.adopt); вид, который не встаёт в эту базу, — bundle_pack_conflict. Кристалл
+    занят записью (ontology_changed) — не расхождение видов: отказ проходит как есть, импорт повторяют."""
     try:
-        mine.adopt(conn, kinds, agent=agent, dry_run=dry_run)
+        mine.adopt(conn, kinds, agent=agent, dry_run=dry_run, crystal=crystal)
     except mine.MineError as e:
-        if e.code == "forbidden":
+        if e.code in ("forbidden", "ontology_changed"):
             raise
         raise BundleError(f"own kinds of the bundle do not go into the crystal: {e}", code=PACK_CONFLICT,
                           collisions=[str(e)]) from e
@@ -2242,7 +2392,7 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
     out = None
     try:
         with conn.transaction():
-            _adopt_kinds(conn, kinds, agent=agent, dry_run=True)
+            _adopt_kinds(conn, kinds, agent=agent, crystal=crystal, dry_run=True)
             out = _level1(conn, recs, links, crystal)
             raise _Trial
     except _Trial:
@@ -2253,7 +2403,8 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
 def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID], object_rows: list[dict],
            concepts: list[dict], history: list[tuple], vmap: dict[SourceKey, SourceKey], warnings: list[str], *,
            agent: str, origin_base: str, reason: str,
-           machine: dict[str, str | None] | None = None, crystal=None, confirmed_credit=False) -> tuple[uuid.UUID | None, list[dict]]:
+           machine: dict[str, str | None] | None = None, crystal=None, confirmed_credit=False,
+           name: str | None = None) -> tuple[uuid.UUID | None, list[dict]]:
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -2308,7 +2459,11 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         authors = {f"{PREFIX[r.target]}:{r.record_id}": _original_author(r.row) for r in created}
         persons = {f"{PREFIX[r.target]}:{r.record_id}":
                    (_person_ref(r.row.get("author_person"), r.ref) or {}).get("uid") for r in created}
-        done = records.commit(conn, items, new_links, agent=agent, reason=reason, keep_ids=True,
+        activity = uuid7() if name else None
+        if activity:
+            conn.execute("INSERT INTO activity (id, kind, label, started_at) VALUES (%s, 'task', %s, now())",
+                         (activity, name))
+        done = records.commit(conn, items, new_links, agent=agent, activity=activity, reason=reason, keep_ids=True,
                               check_report=authorship.import_report(origin_base, authors, persons), crystal=crystal)
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):
@@ -2323,13 +2478,14 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         # записи и связи совпали, а истории ещё нет: строки import_history тоже ссылаются на пакет изменений
         cs = records.new_changeset(conn, agent=agent, reason=reason)
     at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (cs,)).fetchone()[0] if cs else None
+    texts: dict = {}
     for r in writing:
         if not r.revision.created:
             continue
         _apply_checks(conn, r, at, warnings)
         reasons = (_unconfirmed(conn, r, r.unconfirmed, agent=agent, origin_base=origin_base, at=at)
                    if r.unconfirmed else list(r.reasons))
-        stale = _stale_sources(conn, r)
+        stale = _stale_sources(conn, r, texts)
         if stale:
             reasons.append(("source_changed", stale))
         for why, details in reasons:

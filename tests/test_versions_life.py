@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import crystals, remote, sync, team
+from amemo import api, crystals, folders, remote, sync, team
 from amemo.ontology import exchange as ontology_exchange
 from sync_support import doc, personal_rows, publish, upload
 from test_versions_safety import _park_like_before, mine
@@ -26,6 +26,10 @@ def own(member, label, crystal=None, **extra):
 def where(conn, record_id) -> str | None:
     row = conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record_id,)).fetchone()
     return row[0] if row else None
+
+
+def folder_of(conn, record_id) -> str | None:
+    return conn.execute("SELECT folder FROM atom WHERE id = %s", (record_id,)).fetchone()[0]
 
 
 def pushes(member):
@@ -67,6 +71,74 @@ def test_a_record_from_a_merged_crystal_goes_home_to_the_crystal_it_was_merged_i
     done = sync.disable(b.conn, "team", confirm=True, agent=b.agent)
     assert done["home"] == 1
     assert where(b.conn, p) == b.personal
+
+
+# --- a20: the own folder comes home with the record ---
+
+@pytest.mark.parametrize(("folder", "by_a19", "home"), [
+    ("Мой дневник", False, "Мой дневник"),
+    ("Мой дневник", True, "Мой дневник"),        # 0.1.0a19 kept no folder in the move: the journal of folders knows it
+    (None, False, "Проекты")])                   # no own folder: the one of the cloud crystal stays
+def test_a_record_comes_home_into_its_own_folder(two, folder, by_a19, home):
+    b = two["b"]
+    p = own(b, "Из дневника")
+    if folder is not None:
+        api.record_folder(b.conn, f"atm:{p}", folder, agent=b.agent)
+    publish(b, [p])
+    if by_a19:
+        b.conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id) VALUES (%s, 'move', %s, %s, "
+                       "%s)", (b.agent, b.crystal, b.personal, p))
+    b.exchange()
+    api.record_folder(two["server"], f"atm:{p}", "Проекты", agent=two["world"]["admin"]["agent"])
+    b.exchange()
+    assert folder_of(b.conn, p) == "Проекты"
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    assert (where(b.conn, p), folder_of(b.conn, p)) == (b.personal, home)
+    # the return is one honest row of the journal, and no row when nothing changed
+    returned = b.conn.execute("SELECT folder_to, agent FROM folder_log WHERE record_id = %s "
+                              "AND folder_from = 'Проекты'", (p,)).fetchall()
+    assert returned == ([(folder, b.agent)] if folder else [])
+
+
+def test_a_record_the_server_already_has_goes_home_and_its_gone_folder_is_the_persons(two, tmp_path):
+    """The exchange brings the record back (_move_back). Its folder was deleted meanwhile and is made again under the
+    name of the person: a folder of the exchange would count as one of the server, and its name could leave."""
+    b = two["b"]
+    p = own(b, "Опубликована без сети")
+    upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
+    api.record_folder(b.conn, f"atm:{p}", "Мой дневник", agent=b.agent)
+    b.transport.cut = True
+    publish(b, [p])
+    folders.delete(b.conn, "Мой дневник")
+    b.transport.cut = False
+    b.exchange()
+    assert (where(b.conn, p), folder_of(b.conn, p)) == (b.personal, "Мой дневник")
+    assert b.conn.execute("SELECT created_by FROM folder WHERE path = 'Мой дневник'").fetchone()[0] == b.agent
+    with pytest.raises(folders.FolderError):
+        api._cloud_folder_allowed(b.conn, sync.get(b.conn, "team"), "Мой дневник")
+
+
+@pytest.mark.parametrize("way", ["merge", "rejoin"])
+def test_a_published_record_leaves_a_former_copy_into_its_own_folder(two, way):
+    b = two["b"]
+    p, filed = own(b, "Из дневника"), own(b, "Разложена после отключения")
+    # a personal note refers to both, so they stay in the copy when synchronisation is turned off
+    b.write(doc("Моя заметка", ref="@n"), links=[{"rel": "see_also", "src": "@n", "dst": f"atm:{record}"}
+                                                 for record in (p, filed)], crystal=None)
+    for record in (p, filed):
+        api.record_folder(b.conn, f"atm:{record}", "Мой дневник", agent=b.agent)
+    publish(b, [p, filed])
+    b.exchange()
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent, home=False)
+    b.conn.execute("DELETE FROM remote WHERE name = 'team'")
+    api.record_folder(b.conn, f"atm:{filed}", "Новое место", agent=b.agent)
+    assert where(b.conn, p) == where(b.conn, filed) == str(b.crystal) and folder_of(b.conn, p) is None
+    if way == "merge":
+        crystals.merge(b.conn, b.crystal, b.personal, agent=b.agent)
+    else:
+        remote._rejoin(b.conn, b.crystal, agent=b.agent)
+    assert where(b.conn, p) != str(b.crystal) and folder_of(b.conn, p) == "Мой дневник"
+    assert folder_of(b.conn, filed) == "Новое место"                   # given after the copy was left: it stays
 
 
 # --- life-5, exchange-11, exchange-12: a key taken at home is left off ---

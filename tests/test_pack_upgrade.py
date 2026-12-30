@@ -3,8 +3,13 @@
 До 0.1.0a17 дайджест пакета считался и по skills/*.md: правка текста навыка без новой версии ядра (0.1.0a15, 0.1.0a16)
 давала «pack core 2.0.0: already loaded with other content», и обновление с 0.1.0a14 откатывалось. Ядро из
 tests/fixtures/core-v0.1.0a14 — пакет ровно таким, каким его поставил выпуск 0.1.0a14 (git archive v0.1.0a14)."""
+import importlib.util
 import json
+import re
 import shutil
+import subprocess
+import tarfile
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -12,6 +17,7 @@ import yaml
 
 from amemo import bundle, db, packs
 
+TOOL = Path(__file__).resolve().parents[1] / "tools" / "check_pack_versions.py"
 CORE_A14 = Path(__file__).with_name("fixtures") / "core-v0.1.0a14"
 EXAMPLE = Path(__file__).with_name("packs") / "example"
 A14, A15 = ("99e76cb96c50c0fcb6ee7c292cc8b0bb82dfcc715ec052dea99bb5eb07fdb72d",
@@ -61,6 +67,33 @@ def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
         pg.execute("SELECT count(DISTINCT code) FROM template_active").fetchone()[0]
     db.prepare(pg)                                                       # повторно — без ошибок и перемен
     assert _state(pg) == (pack, concepts, active)
+
+
+@pytest.mark.parametrize("version", ["2.2.0", "2.2.2"])
+def test_core_with_earlier_words_upgrades(pg, monkeypatch, tmp_path, version):
+    """The three templates were 1.0.0 in both a19 and the early a20 builds."""
+    archive = subprocess.check_output(["git", "archive", "v0.1.0a19", "amemo/packs/core"], cwd=TOOL.parents[1])
+    with tarfile.open(fileobj=BytesIO(archive)) as tar:
+        tar.extractall(tmp_path, filter="data")
+    old = tmp_path / "amemo/packs/core"
+    assert packs.SAME_CODES["core", "2.2.3"] == ("2.2.0", packs.pack_digest(old))
+    if version == "2.2.2":
+        # All changes to the pack since a19, up to 2.2.2. Skills do not enter the digest.
+        for path in ("templates/has_label.yaml", "templates/decision.yaml", "vocab/rel.yaml"):
+            shutil.copyfile(packs.CORE_PACK / path, old / path)
+        manifest = old / "pack.yaml"
+        manifest.write_bytes(manifest.read_bytes().replace(b"version: 2.2.0", b"version: 2.2.2"))
+    with monkeypatch.context() as m:
+        m.setattr(packs, "discover", lambda: [old, packs.TEAM_PACK])
+        db.prepare(pg)
+    before, concepts, active = _state(pg)
+    assert ("core", version, packs.pack_digest(old)) in before
+    db.prepare(pg)
+    after, current, upgraded = _state(pg)
+    assert set(after) - set(before) == {("core", "2.2.3", packs.pack_digest(packs.CORE_PACK))}
+    assert current == concepts
+    for code in ("object", "topic", "artifact"):
+        assert (code, "1.0.0") in active and (code, "1.0.1") in upgraded
 
 
 @pytest.mark.parametrize("stored", [A14, A15])
@@ -160,3 +193,38 @@ def test_bundle_of_an_earlier_release_passes_the_pack_check(pg, monkeypatch, tmp
     db.prepare(pg)                                              # нынешнее ядро — более новая версия
     manifest["packs"][0]["digest"] = A15
     assert bundle._check_packs(pg, manifest, root, root) == []
+
+
+def test_a_bundle_of_the_last_release_is_taken_by_a_pack_of_new_words(pg, tmp_path):
+    """The pack team 1.0.1 changed a phrase alone: a bundle names 1.0.0, also in a base that never held it."""
+    db.prepare(pg)
+    assert pg.execute("SELECT version FROM pack WHERE name = 'team'").fetchall() == [("1.0.1",)]
+    version, digest = packs.SAME_CODES["team", "1.0.1"]
+    row = {"name": "team", "version": version, "digest": digest}
+    assert packs.as_released({**row, "version": "1.0.1", "digest": packs.load_pack(packs.TEAM_PACK).digest}) == row
+    assert bundle._check_packs(pg, {"packs": [row]}, tmp_path, tmp_path) == []
+    with pytest.raises(bundle.BundleError, match="team 1.0.0"):
+        bundle._check_packs(pg, {"packs": [{**row, "digest": "0" * 64}]}, tmp_path, tmp_path)
+
+
+def test_the_named_release_is_compared_with_its_tag(tmp_path, monkeypatch):
+    """tools/check_pack_versions.py: ядро с новыми словами называет выпуск (packs.SAME_CODES) — версия и дайджест из
+    метки; следующее такое ядро называет тот же выпуск, а не промежуточное."""
+    spec = importlib.util.spec_from_file_location("check_pack_versions", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+
+    def core(patch: int) -> Path:
+        shutil.copytree(packs.CORE_PACK, tmp_path / str(patch) / "core")
+        manifest = tmp_path / str(patch) / "core" / "pack.yaml"
+        manifest.write_text(re.sub(r"(?m)^version: .*$", f"version: 9.0.{patch}", manifest.read_text(encoding="utf-8")),
+                            encoding="utf-8")
+        return tmp_path / str(patch)
+
+    released, now, later = core(0), core(1), core(2)
+    row = ("9.0.0", packs.load_pack(released / "core").digest)
+    monkeypatch.setattr(packs, "SAME_CODES", {("core", "9.0.1"): row, ("core", "9.0.2"): row})
+    assert tool.problems(now, released, "v9") == [] == tool.problems(later, now, "v10")
+    monkeypatch.setattr(packs, "SAME_CODES", {("core", "9.0.1"): ("9.0.0", "0" * 64)})
+    [line] = tool.problems(now, released, "v9")
+    assert "packs.SAME_CODES" in line and row[1] in line

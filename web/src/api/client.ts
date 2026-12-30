@@ -3,7 +3,9 @@ import { i18n } from "../app/i18n";
 import { langOf } from "../ui/lang";
 import { auth, authHeaders } from "./auth";
 import { offlineError, problemFromResponse } from "./errors";
+import { KeptRequest, ownFetch } from "./renew";
 import type { paths } from "./schema";
+import { withWord } from "./word";
 
 /** Заголовки языка для запросов к службе: подписи и фрагменты ответа — на языке интерфейса (с заменой). */
 export function langHeaders(): Record<string, string> {
@@ -55,12 +57,15 @@ export function setDoorCode(code: string | null): void {
   }
   door = null;
 }
-type Invoke = { core?: { invoke<T>(cmd: string): Promise<T> } };
+type Invoke = { core?: { invoke(cmd: string, args?: { word: string }): Promise<string> } };
 export function readDoor(): Promise<string | null> {
   if (!door) {
     const t =
       typeof window === "undefined" ? undefined : (window as unknown as { __TAURI__?: Invoke }).__TAURI__;
-    door = t?.core ? t.core.invoke<string>("key_door").catch(() => null) : Promise.resolve(storedCode());
+    const core = t?.core;
+    door = core
+      ? withWord((word) => (word ? core.invoke("key_door", word) : core.invoke("key_door"))).catch(() => null)
+      : Promise.resolve(storedCode());
     // a refused read is tried again next time (the service may have made the file since)
     void door.then((v) => {
       if (v == null) door = null;
@@ -69,10 +74,16 @@ export function readDoor(): Promise<string | null> {
   return door;
 }
 
+/** The addresses that want the door: the private key, the own card, what the owner of a crystal signs (_person in the
+ * service), and the question whether the change of the owner is signed here. */
+const DOORS: Record<string, RegExp> = {
+  POST: /\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/(moved|owner)$)/,
+  GET: /\/api\/v1\/crystals\/[^/]+\/about\/owner$/,
+};
+
 const keyDoor: Middleware = {
   async onRequest({ request }) {
-    if (request.method !== "POST" || !new URL(request.url).pathname.includes("/api/v1/identity/"))
-      return request;
+    if (!DOORS[request.method]?.test(new URL(request.url).pathname)) return request;
     const value = await readDoor();
     if (value) request.headers.set("X-Amemo-Door", value);
     return request;
@@ -81,10 +92,11 @@ const keyDoor: Middleware = {
 
 /** Клиент контракта v1; компоненты к нему не обращаются напрямую, только через api/queries. */
 const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
-// fetch берётся при каждом запросе: моки и обёртки, поставленные позже, тоже работают
+// fetch берётся при каждом запросе (ownFetch): моки и обёртки, поставленные позже, тоже работают
 export const api = createClient<paths>({
   baseUrl: `${origin}/api/v1`,
-  fetch: (req) => globalThis.fetch(req),
+  Request: KeptRequest,
+  fetch: (req) => ownFetch(req),
 });
 api.use(language, keyDoor, problems);
 

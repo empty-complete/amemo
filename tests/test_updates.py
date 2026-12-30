@@ -5,6 +5,7 @@ HTTP /updates по строгой схеме контракта, `amemo update`,
 
 GitHub, PyPI, pip, pipx, бэкап, часы и os.execv — подставные: ничего не ставится и не перезапускается по-настоящему
 (tests/conftest.py сверх того выключает сеть, установку и execv у всех тестов)."""
+import errno
 import hashlib
 import json
 import os
@@ -568,22 +569,43 @@ def test_cli_install_backs_up_right_after_install(tmp_path):
 def test_backup_required_when_backup_is_impossible(tmp_path):
     pip = Pip(report={"version": NEXT, "migrations": ["0014_next.sql"], "ui": True})
     updater = make(tmp_path, pip=pip)
-    updater.backup_problem = lambda: "нет pg_dump: нужен клиент PostgreSQL 18"
+    updater.backup_problem = lambda: updates.BackupProblem("pg_dump", "нет pg_dump: нужен клиент PostgreSQL 18")
     updater.check()
     status = updater.install()
     assert "install" not in pip.events
     assert status["state"] == "available" and "a backup is required: нет pg_dump" in status["message"]
-    with pytest.raises(updates.UpdateError) as refused:          # ручное «Обновить сейчас» — тоже после бэкапа
+    with pytest.raises(updates.UpdateError) as refused:          # ручное «Обновить» — тоже после бэкапа
         updater.ready_to_install()
     assert refused.value.code == "backup_required"
+    assert refused.value.extra == {"backup_issue": "pg_dump"}
     updater.backup_problem = lambda: None                         # клиент появился — можно снова
     assert updater.ready_to_install() == NEXT
+    pip.trial = 1                                                 # теперь мешает другое: старая причина молчит
+    status = updater.install()
+    assert "postponed" in status["message"] and "backup_issue" not in status
+
+
+@pytest.mark.parametrize("number,issue", [(errno.ENOSPC, "no_space"), (errno.EACCES, "no_rights"),
+                                          (errno.ENOTDIR, "no_folder")])
+def test_backup_folder_problem_uses_a_code_without_a_path(tmp_path, monkeypatch, number, issue):
+    from amemo import backup
+
+    updater = make(tmp_path)
+    monkeypatch.setattr(backup, "_tool", lambda name: name)
+
+    def denied(path, **kw):
+        raise OSError(number, "backup folder unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "mkdir", denied)
+        blocked = updates.Updater.backup_problem(updater)
+    assert blocked is not None and blocked.code == issue
 
 
 def test_backup_problem_found_before_install(tmp_path):
     pip = Pip(report={"version": NEXT, "migrations": ["0014_next.sql"], "ui": True})
     updater = make(tmp_path, pip=pip)
-    updater.backup_problem = lambda: "нет места на диске"
+    updater.backup_problem = lambda: updates.BackupProblem("no_space", "нет места на диске")
     updater.check()
     assert "нет места" in updater.install()["message"] and "install" not in pip.events
 
@@ -763,13 +785,52 @@ def test_activity_counts_requests_but_not_quiet_paths():
         await track({"type": "http", "method": "GET", "path": "/mcp"}, None, None)
         await track({"type": "http", "method": "GET", "path": "/health"}, None, None)
         await track({"type": "http", "method": "GET", "path": "/api/v1/updates"}, None, None)
+        await track({"type": "http", "method": "GET", "path": "/api/v1/autobackup"}, None, None)
 
     clock.at += 1
     anyio.run(main)
-    assert seen == [("/api/v1/submit", 1), ("/mcp", 0), ("/health", 0), ("/api/v1/updates", 0)]
+    assert seen == [("/api/v1/submit", 1), ("/mcp", 0), ("/health", 0), ("/api/v1/updates", 0),
+                    ("/api/v1/autobackup", 0)]
     assert not activity.quiet_for(updates.IDLE)           # запрос только что кончился
     clock.at += updates.IDLE
     assert activity.quiet_for(updates.IDLE)
+
+
+def test_a_minute_is_calm_while_an_open_page_only_reads():
+    clock = Clock()
+    activity = updates.Activity(clock)
+    calm = []
+
+    async def app(scope, receive, send):
+        clock.at += 60                                     # и ответ, который пишется целую минуту
+        calm.append(activity.calm_for(60))
+
+    track = updates.Track(app, activity=activity)
+
+    async def main():
+        for method, path in (("GET", "/api/v1/atoms"), ("POST", "/api/v1/live"),
+                             ("POST", "/api/v1/catalyst/dialogue/threads/0193b7c2-5e1a-7d40-9f2e-0000000000aa"),
+                             ("POST", "/api/v1/catalyst/dialogue"), ("POST", "/api/v1/submit")):
+            await track({"type": "http", "method": method, "path": path}, None, None)
+
+    anyio.run(main)
+    assert calm == [True, True, True, False, False] and not activity.calm_for(60)
+    clock.at += 60
+    assert activity.calm_for(60)
+
+
+def test_an_update_waits_for_a_copy_and_ends_one_that_has_just_begun(serve, monkeypatch):
+    app = serve().app
+    updater, backup = app.state.updates, app.state.autobackup
+    with monkeypatch.context() as patch:                   # пул закроет сама служба
+        patch.setattr(updates, "pool_idle", lambda pool: True)
+        patch.setattr(app.state.activity, "quiet_for", lambda seconds: True)
+        patch.setattr(app.state.pool, "close", lambda: None)
+        assert updater.idle() and updater.free() and backup.thread.is_alive()
+        patch.setattr(backup, "busy", lambda: True)
+        assert not updater.idle() and not updater.free()
+        updater.before_restart()
+        assert not backup.thread.is_alive()
 
 
 def test_pool_idle():
@@ -852,14 +913,23 @@ def test_app_rollback_reason_is_in_the_status(tmp_path):
     status = updater.status()
     contract.component("UpdateStatus", status)
     assert status["rolled_back"] == {"version": NEXT, "reason": why, "by": "app"}
-    assert status["message"].splitlines()[0] == f"The update to {NEXT} was rolled back: {why}"
+    assert status["message"].splitlines()[0] == f"The update to {NEXT} failed: {why}"
+
+
+def test_app_step_before_the_migrations_is_in_the_status_too(tmp_path):
+    """Бэкап перед обновлением не удался: приложение попробует при следующем запуске, а причина видна уже сейчас."""
+    why = "amemo backup create --json: no space left on device"
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason=why, skipped_retry=True)
+    status = make(tmp_path, app_state=path).status()
+    contract.component("UpdateStatus", status)
+    assert status["rolled_back"] == {"version": NEXT, "reason": why, "by": "app"}
 
 
 def test_app_rollback_of_an_older_version_is_not_shown(tmp_path):
     """Метка версии не новее текущей (0.1.0a16 у службы 0.1.0a17) — уже не откат: следующая версия встала."""
     path = app_state(tmp_path, skipped_runtime="0.1.0a16", skipped_reason="старое")
     status = make(tmp_path, app_state=path, current="0.1.0a17").status()
-    assert status["rolled_back"] is None and "rolled back" not in status["message"]
+    assert status["rolled_back"] is None and "failed" not in status["message"]
 
 
 def test_app_rollback_without_reason_from_an_older_app(tmp_path):
@@ -871,7 +941,7 @@ def test_app_rollback_without_reason_from_an_older_app(tmp_path):
 def test_retry_clears_the_app_mark_and_leaves(tmp_path):
     """«Попробовать снова»: метки снимаются, прочее в state.json на месте; служба завершается — приложение поднимет
     её заново и снова перейдёт на свой комплект."""
-    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало", no_auto_update=False)
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало", skipped_retry=True, no_auto_update=False)
     left = []
     updater = make(tmp_path, app_state=path, leave=lambda: left.append(True))
     status = updater.retry()
@@ -939,6 +1009,7 @@ def test_http_toggle_and_install_are_person_only(http):
     updater.check()
     problem(client.put(f"{V1}/updates", json={"auto": False}), 403, "forbidden", "/updates", "put")
     problem(client.post(f"{V1}/updates/install"), 403, "forbidden", "/updates/install", "post")
+    problem(client.post(f"{V1}/updates/restart"), 403, "forbidden", "/updates/restart", "post")
     problem(client.post(f"{V1}/updates/retry"), 403, "forbidden", "/updates/retry", "post")
     assert updater.run.calls == []
 
@@ -958,6 +1029,17 @@ def test_http_person_toggles_and_installs(http):
     assert contract.check(client.get(f"{V1}/updates"), "/updates")["state"] == "ready"
 
 
+def test_http_restart_drops_only_the_quiet_period(http):
+    client, updater = http(person=True, windows=False)
+    problem(client.post(f"{V1}/updates/restart"), 409, "no_update", "/updates/restart", "post")
+    updater.check()
+    assert updater.install()["can_restart"]
+    requested = contract.check(client.post(f"{V1}/updates/restart"), "/updates/restart", "post")
+    assert not requested["can_restart"] and requested["state"] == "ready"
+    assert not updater.watch(lambda: False, lambda: False) and not updater.restarts
+    assert updater.watch(lambda: False, lambda: True) and updater.restarts
+
+
 def test_http_person_retries_a_rolled_back_update(http, tmp_path):
     path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало")
     left = []
@@ -972,17 +1054,18 @@ def test_http_install_refusals_409(http, tmp_path):
     client, updater = http(person=True, kind="docker", reason="образ Docker")
     updater.check()
     body = problem(client.post(f"{V1}/updates/install"), 409, "update_unsupported", "/updates/install", "post")
-    assert "docker compose" in body["detail"]
+    assert "docker compose" in body["detail"] and body["update_method"] == "docker"
 
 
 def test_http_backup_required_409(http):
     client, updater = http(person=True, pip=Pip(report={"version": NEXT, "migrations": ["0014_next.sql"],
                                                          "ui": True}))
-    updater.backup_problem = lambda: "нет pg_dump"
+    updater.backup_problem = lambda: updates.BackupProblem("pg_dump", "нет pg_dump")
     updater.check()
     updater.install()
     body = problem(client.post(f"{V1}/updates/install"), 409, "backup_required", "/updates/install", "post")
-    assert "нет pg_dump" in body["detail"]
+    assert "нет pg_dump" in body["detail"] and body["backup_issue"] == "pg_dump"
+    assert client.get(f"{V1}/updates").json()["backup_issue"] == "pg_dump"
 
 
 def test_http_auto_off_by_setting_409(http):
@@ -1134,7 +1217,8 @@ def test_cli_update_check_json_and_text(run, cli_updates, env):
     status = json.loads(out)
     contract.component("UpdateStatus", status)
     assert set(status) == {"current", "latest", "channel", "install", "auto", "auto_locked",
-                           "state", "checked_at", "message", "rolled_back"}
+                           "state", "checked_at", "message", "rolled_back", "can_restart"}
+    assert status["can_restart"] is False
     assert status["latest"]["version"] == FAR
     code, out, _ = run("update", "check")
     assert code == 0 and f"Available version: {FAR}" in out and "Automatic service updates: on" in out

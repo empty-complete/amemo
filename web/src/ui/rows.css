@@ -1,0 +1,286 @@
+/* A row has no frame. Its tick and menu stand in the margins of the column. */
+.rowgrid {
+  container: rowgrid / inline-size;
+  --rg-gutter: var(--s-sm);
+  --rg-kind: 0px;
+  --rg-date: 0px;
+  --rg-about: 0px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.rowgrid[data-menu],
+.rowgrid[data-tick] {
+  --rg-gutter: calc(var(--s-lg) + var(--s-sm));
+}
+.rowgrid[data-kind] {
+  --rg-kind: calc(9rem + var(--s-md));
+}
+.rowgrid[data-time] {
+  --rg-date: calc(3.75rem + var(--s-md));
+}
+.rowgrid__row {
+  position: relative;
+  margin-inline: calc(-1 * var(--rg-gutter));
+  color: var(--foreground);
+  scroll-margin-block: 4rem;
+}
+.rowgrid__open {
+  display: grid;
+  align-content: center;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) var(--rg-about) var(--rg-kind) minmax(var(--rg-date), max-content);
+  grid-template-areas: "head about kind date" "snippet snippet snippet snippet";
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0 var(--rg-gutter);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.rowgrid__row:where(:has(> .rowgrid__menu :is(:focus-visible, [aria-expanded="true"]))) > .rowgrid__open,
+.rowgrid__open:focus-visible {
+  background: var(--quiet);
+}
+@media (hover: hover) {
+  .rowgrid__row:where(:has(> .rowgrid__menu:hover), :has(> .rowgrid__tick:hover)) > .rowgrid__open,
+  .rowgrid__open:hover {
+    background: var(--quiet);
+  }
+}
+.rowgrid__row[data-selected] > .rowgrid__open {
+  background: var(--select);
+}
+/* the row one comes to: its ground stands for a moment and fades (motion/light.ts) */
+.rowgrid__row[data-lit]:not([data-selected]) > .rowgrid__open {
+  animation: row-lit 700ms var(--ease);
+}
+@keyframes row-lit {
+  0%,
+  57% {
+    background: var(--select);
+  }
+}
+.rowgrid__row[data-away] {
+  color: var(--muted);
+}
+.rowgrid__row[data-dragging] {
+  opacity: 0.55;
+}
+.rowgrid__open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.rowgrid__head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  min-width: 0;
+}
+.rowgrid__title,
+.rowgrid__kind,
+.rowgrid__about,
+.rowgrid__snippet,
+.rowgrid__need,
+.rowgrid__away {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowgrid__need,
+.rowgrid__away {
+  flex: none;
+  max-width: 60%;
+  color: var(--warn);
+}
+.rowgrid__away,
+.rowgrid__kind,
+.rowgrid__about,
+.rowgrid__time {
+  color: var(--muted);
+}
+.rowgrid__about {
+  grid-area: about;
+  display: none;
+  margin-inline-start: var(--s-md);
+}
+.rowgrid__kind {
+  grid-area: kind;
+  margin-inline-start: var(--s-md);
+}
+.rowgrid__kind[data-value] {
+  color: inherit;
+}
+.rowgrid__time {
+  grid-area: date;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: var(--s-md);
+}
+.rowgrid__open:has(.rowgrid__snippet) {
+  min-height: 3.75rem;
+}
+.rowgrid__snippet {
+  grid-area: snippet;
+  color: var(--ink-2);
+}
+.rowgrid__tick,
+.rowgrid__menu {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  width: var(--rg-gutter);
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--dur-micro) var(--ease);
+}
+.rowgrid__menu {
+  right: 0;
+}
+.rowgrid__tick {
+  left: 0;
+}
+.rowgrid[data-choosing] > li > .rowgrid__tick,
+.rowgrid__row:is(:hover, :focus-within, :has([aria-expanded="true"])) > :is(.rowgrid__tick, .rowgrid__menu) {
+  opacity: 1;
+}
+.rowgrid__chk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+}
+.rowgrid__tick .uicheck__box {
+  pointer-events: none;
+  border-color: var(--muted);
+}
+.rowgrid__tick svg {
+  opacity: 0;
+  scale: var(--mv-tick);
+}
+.rowgrid__chk:checked + .uicheck__box {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.rowgrid__chk:checked + .uicheck__box svg {
+  opacity: 1;
+  scale: 1;
+}
+.rowgrid__wait {
+  height: 2.5rem;
+  background: linear-gradient(var(--quiet) 0 0) left center / 60% 1rem no-repeat;
+}
+/* the state of a draft stands before its name, in a column of its own */
+.rowgrid[data-lead] > li > .rowgrid__open {
+  grid-template-columns: calc(11.5rem + var(--s-md)) minmax(0, 1fr) minmax(var(--rg-date), max-content);
+  grid-template-areas: "lead head date";
+}
+.rowgrid__lead {
+  grid-area: lead;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* the rows of a line of links: the title, then the value or the kind at its own width */
+.rowgrid[data-links] > li > .rowgrid__open {
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  grid-template-areas: "head kind";
+}
+.rowgrid[data-links] :is(.rowgrid__about, .rowgrid__time) {
+  display: none;
+}
+@container rowgrid (min-width: 53rem) {
+  .rowgrid[data-about] > .rowgrid__row {
+    --rg-about: calc(16.25rem + var(--s-md));
+  }
+  .rowgrid__about {
+    display: block;
+  }
+}
+@container rowgrid (width < 40rem) {
+  .rowgrid__row {
+    --rg-gutter: var(--s-md);
+  }
+  .rowgrid__open {
+    grid-template-columns: fit-content(70%) minmax(0, 1fr);
+    grid-template-areas: "head head" "kind date" "snippet snippet";
+    min-height: 3.5rem;
+    padding-block: var(--s-xs);
+  }
+  .rowgrid__row[data-selected] > .rowgrid__open {
+    border-radius: 0;
+  }
+  .rowgrid__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .rowgrid__kind,
+  .rowgrid__time {
+    text-align: start;
+    margin-inline-start: 0;
+  }
+  .rowgrid__kind + .rowgrid__time::before {
+    content: "·";
+    margin-inline: var(--s-xs);
+  }
+  /* the state and the date above, the name under them in one line */
+  .rowgrid[data-lead] > li > .rowgrid__open {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "lead date" "head head";
+    align-content: center;
+    height: 3.75rem;
+    padding-block: 0;
+  }
+  .rowgrid[data-lead] .rowgrid__title {
+    display: block;
+    white-space: nowrap;
+  }
+  .rowgrid[data-lead] .rowgrid__time {
+    text-align: end;
+  }
+  .rowgrid[data-links] > li > .rowgrid__open {
+    min-height: 2.75rem;
+    column-gap: var(--s-xs);
+  }
+  .rowgrid[data-links] .rowgrid__title {
+    display: block;
+    white-space: nowrap;
+  }
+  .rowgrid__tick,
+  .rowgrid__menu {
+    opacity: 0;
+    pointer-events: none;
+    width: 0;
+    overflow: hidden;
+  }
+  .rowgrid[data-choosing] > li > .rowgrid__tick {
+    pointer-events: auto;
+    width: 2.75rem;
+    height: 100%;
+  }
+  .rowgrid[data-choosing] > li > .rowgrid__open {
+    padding-inline-start: 2.75rem;
+  }
+}

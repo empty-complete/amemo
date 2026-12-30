@@ -69,7 +69,7 @@ def test_cli_model_writes_for_the_owner(run, kb, tmp_path):
     body.write_text(json.dumps(batch(fact()), ensure_ascii=False), encoding="utf-8")
     code, _, err = run("submit", str(body), "--agent", "model:cli", "--json")
     assert code in (0, 5), err
-    [(person,)] = kb.execute("SELECT person FROM changeset WHERE agent = 'model:cli'").fetchall()
+    [(person,)] = kb.execute("SELECT DISTINCT person FROM changeset WHERE agent = 'model:cli'").fetchall()
     assert person == owner_uid(kb)
 
 

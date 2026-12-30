@@ -1,4 +1,4 @@
-// «Токены» и «Кто приглашает» (spec 2026-12-24-amemo-crystal-access-design): the token for AI, revoking a list,
+// «Токены» и «Кто приглашает» (spec 2026-12-24-amemo-crystal-access-design): the token for an agent, revoking a list,
 // «Приглашают», removal with those who joined within 7 days and a device invitation that closes the earlier ones. On
 // the team server itself or through the member's own amemo, like teamSection.ts. An older server has no
 // /team/settings: settings() fails with 404 and the section says «Сервер старее.».

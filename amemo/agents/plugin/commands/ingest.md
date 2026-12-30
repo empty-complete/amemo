@@ -15,5 +15,5 @@ with `amemo_document`, fill its empty fields through `amemo_submit`, and only th
 
 Without a path: ask `amemo_tasks` for an open task and take it (`amemo_task_claim`).
 
-Report in three to five lines: which fields of the card are filled, how many records are written and with which
-statuses, what is left for the review queue, which parts of the document are not covered and why.
+Report in three to five lines: which fields of the card are filled, how many records are written, which parts of the
+document are not covered and why.

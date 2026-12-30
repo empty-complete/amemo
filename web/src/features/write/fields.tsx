@@ -1,46 +1,41 @@
-import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  ComboBox,
-  ComboBoxStateContext,
-  Dialog,
-  Heading,
-  Input,
-  ListBox,
-  ListBoxItem,
-  Modal,
-  ModalOverlay,
-  Popover,
-} from "react-aria-components";
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { ComboBox, ComboBoxStateContext, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { DayField } from "../../ui/DayField";
+import { FirstLine, twins } from "../../ui/FirstLine";
 import { unitLabel } from "../../ui/format";
-import { Icon, type IconName } from "../../ui/icons";
-import { langOf, pickText, typedString, useText } from "../../ui/lang";
+import { Icon } from "../../ui/icons";
+import { type LangString, langOf, pickText, useText } from "../../ui/lang";
 import type { RoomPerson } from "../live/collab";
 import { HeldBy } from "../live/HeldBy";
-import { KindPicker } from "./KindPicker";
-import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
+import {
+  type Asked,
+  type Draft,
+  type FieldValue,
+  type FormField,
+  ownGist,
+  propertyCode,
+  type Quantity,
+  type Template,
+} from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
 import { storedKeys } from "./sharedFields";
 import { knownSpelling } from "./tagPool";
 import "../record/record.css";
+import "./i18n/load";
 import "./write.css";
 import { Select } from "../../ui/Select";
-
-const ICON: Record<FormField["type"], IconName> = {
-  object: "link",
-  record: "link",
-  quantity: "ruler",
-  date: "calendar",
-  period: "calendar",
-  choice: "stack",
-  tags: "tag",
-  text: "dash",
-};
 
 /** A pick closes the list. Nothing stays selected in the field, so React Aria would keep the list open under the
  *  pointer, and the next Tab would take the option the pointer happens to lie on. */
@@ -55,36 +50,84 @@ function CloseOnPick({ picked }: { picked: number }) {
   return null;
 }
 
-/** Ссылки на объекты или записи: плашки с крестиком и поле с подсказками (React Aria ComboBox). */
+/** What a field of records offers for one that is not there yet (asked.ts). */
+export interface Asking {
+  /** Those begun from this field and not written yet. */
+  waits: Asked[];
+  /** The kinds the crystal of the record takes; without it any. */
+  kinds?: string[];
+  /** Opens a new record with this name beside; without it this person writes nothing there. kinds: those the field and
+   * the crystal take, none: any. */
+  begin?: (name: string, kinds: string[]) => void;
+  open: (a: Asked) => void;
+  drop: (a: Asked) => void;
+}
+
+/** The last row of the list: a new record. */
+const NEW_ROW = "new";
+
+/** The search of a field of records. Tab takes the lit row, and the pointer may just lie on it: a new record is begun
+ * only by a press or Enter. */
+function RefInput(p: ComponentProps<typeof Input>) {
+  const rows = useContext(ComboBoxStateContext)?.selectionManager;
+  return (
+    <Input
+      {...p}
+      className="fld fld--inline"
+      onKeyDownCapture={(e) => {
+        if (e.key === "Tab" && rows?.focusedKey === NEW_ROW) rows.setFocusedKey(null);
+      }}
+      onKeyDown={(e) => {
+        // React Aria closes the list; the editor handles Escape only when it was already closed.
+        if (e.key === "Escape" && e.currentTarget.getAttribute("aria-expanded") === "true") {
+          e.stopPropagation();
+        }
+      }}
+    />
+  );
+}
+
+/** A record in a field. One picked before the page was left has no name here when it opens again: it is asked for. */
+function RefChip({ of, label, onDrop }: { of: string; label?: string; onDrop: () => void }) {
+  const { t } = useTranslation();
+  const { text } = useText();
+  const record = useQuery({ ...q.record(of), enabled: !label && /^(atm|ent):/.test(of) });
+  const name = label || text((record.data?.payload as { label?: LangString } | undefined)?.label) || of;
+  return (
+    <span className="pill" data-tip="">
+      <span className="pill__t" data-name>
+        {name}
+      </span>
+      <button type="button" aria-label={t("edit.remove", { what: name })} onClick={onDrop}>
+        <Icon name="cross" size={12} />
+      </button>
+    </span>
+  );
+}
+
+/** Ссылки на записи: плашки с крестиком и поле с подсказками (React Aria ComboBox). Записи с набранным названием ещё
+ * нет — последняя строка начинает её, а поле держит её название, пока она не записана. */
 export function RefField({
   f,
   value,
   labels,
   onChange,
   crystal,
+  asking,
 }: {
   f: FormField;
   value: string[];
   labels: Record<string, string>;
   onChange: (v: string[], labels: Record<string, string>) => void;
-  /** A typed link: records of the accepted kinds from the record's crystal; «О чём» and objects search everywhere. */
+  /** Records of the accepted kinds come from the record's crystal; «О чём» searches everywhere. */
   crystal?: string | null;
+  asking?: Asking;
 }) {
   const { t } = useTranslation();
   const { lang } = useText();
   const [text, setText] = useState("");
   const query = useDebounced(text);
-  const named = f.type === "object";
-  const session = useQuery({ ...q.session(), enabled: named });
-  const input = useRef<HTMLInputElement>(null);
-  const [newName, setNewName] = useState<string | null>(null);
-  const [restoreFocus, setRestoreFocus] = useState(false);
-  useEffect(() => {
-    if (!restoreFocus) return;
-    input.current?.focus({ preventScroll: true });
-    setRestoreFocus(false);
-  }, [restoreFocus]);
-  // объект — атом любого вида: поиск по всем записям, правило поля kinds (прежде entity_classes) сужает выбор
+  // правило поля kinds (прежде entity_classes) сужает выбор
   const kinds = f.accepts?.kinds?.length ? f.accepts.kinds : (f.accepts?.entity_classes ?? []);
   // the service filters by one kind and by crystal; several kinds take a longer list, filtered here
   const typed = f.type === "record" && kinds.length > 0;
@@ -96,30 +139,48 @@ export function RefField({
   const items = (hits.data?.items ?? []).filter(
     (h) => !value.includes(h.ref) && (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
-  const choices = items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
-  if (named && session.data?.can_write && session.data.agent.startsWith("person:"))
-    choices.push({ ref: "create", label: t("edit.create_object") });
-
-  function closeCreate() {
-    setNewName(null);
-    // The option that opened the dialog unmounts with the popover.
-    setRestoreFocus(true);
-  }
+  const same = twins(items.map((h) => h.label ?? h.ref));
+  const choices = items.map((h) => {
+    const label = h.label ?? h.ref;
+    return { ref: h.ref, label, line: same.has(label) };
+  });
+  const name = text.trim();
+  // of the kinds of the field a cloud crystal may take only some, or none: then nothing is begun from it
+  const fit = kinds.filter((k) => !asking?.kinds || asking.kinds.includes(k));
+  const begin = fit.length || !kinds.length ? asking?.begin : undefined;
+  if (name && begin) choices.push({ ref: NEW_ROW, label: t("asked.new", { name }), line: false });
+  const waits = asking?.waits ?? [];
+  const hint = f.path === "about" ? t("edit.add") : t("edit.add_record");
 
   return (
-    <span className="refs">
+    <span className="refs" data-about={f.path === "about" || undefined}>
       {value.map((r) => (
-        <span key={r} className={`pill ${f.type === "object" ? "obj" : ""}`} title={labels[r] ?? r}>
-          <span className="pill__t">{labels[r] ?? r}</span>
+        <RefChip
+          key={r}
+          of={r}
+          label={labels[r]}
+          onDrop={() =>
+            onChange(
+              value.filter((x) => x !== r),
+              labels,
+            )
+          }
+        />
+      ))}
+      {waits.map((a) => (
+        <span key={a.key} className="pill pill--waits" data-tip={t("asked.waits", { name: a.label })}>
           <button
             type="button"
-            aria-label={t("edit.remove", { what: labels[r] ?? r })}
-            onClick={() =>
-              onChange(
-                value.filter((x) => x !== r),
-                labels,
-              )
-            }
+            className="pill__t pill__go"
+            aria-label={t("asked.waits", { name: a.label })}
+            onClick={() => asking?.open(a)}
+          >
+            {a.label}
+          </button>
+          <button
+            type="button"
+            aria-label={t("edit.remove", { what: a.label })}
+            onClick={() => asking?.drop(a)}
           >
             <Icon name="cross" size={12} />
           </button>
@@ -132,13 +193,14 @@ export function RefField({
         onInputChange={setText}
         items={choices}
         selectedKey={null}
-        menuTrigger={restoreFocus ? "input" : "focus"}
+        menuTrigger="focus"
         allowsCustomValue
         // an empty list stays open only for a typed query: after a pick it closes and leaves the page to a reader
-        allowsEmptyCollection={!!text.trim()}
+        allowsEmptyCollection={!!name}
         onSelectionChange={(k) => {
-          if (k === "create") {
-            setNewName(text.trim());
+          if (k === NEW_ROW) {
+            setText("");
+            begin?.(name, fit);
             return;
           }
           const h = items.find((x) => x.ref === k);
@@ -148,146 +210,22 @@ export function RefField({
         }}
         className="refs__box"
       >
-        <CloseOnPick picked={value.length} />
-        <Input
-          ref={input}
-          onKeyDown={(e) => {
-            // React Aria closes the list; the editor handles Escape only when it was already closed.
-            if (e.key === "Escape" && e.currentTarget.getAttribute("aria-expanded") === "true") {
-              e.stopPropagation();
-            }
-          }}
-          className="fld fld--inline"
-          placeholder={f.type === "object" ? t("edit.add_object") : t("edit.add_record")}
-        />
+        <CloseOnPick picked={value.length + waits.length} />
+        <RefInput placeholder={value.length || waits.length ? undefined : hint} />
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (
-              <ListBoxItem id={h.ref} textValue={h.label ?? h.ref} className="palette__opt">
-                <span className="palette__label">{h.label}</span>
+              <ListBoxItem id={h.ref} textValue={h.label} className="palette__opt">
+                <span className="palette__label" data-lines="2">
+                  {h.label}
+                </span>
+                {h.line && <FirstLine recordRef={h.ref} />}
               </ListBoxItem>
             )}
           </ListBox>
         </Popover>
       </ComboBox>
-      {newName !== null && (
-        <NewObject
-          initialName={newName}
-          kinds={kinds}
-          onClose={closeCreate}
-          onCreated={(ref, label) => {
-            onChange([...value, ref], { ...labels, [ref]: label });
-            setText("");
-            closeCreate();
-          }}
-        />
-      )}
     </span>
-  );
-}
-
-/** Новый объект прямо из поля: атом предустановленного вида с одной подписью. Виды — из правила поля kinds, без
- * правила — виды семьи object; выбор — общий KindPicker. Пишет только человек с правом записи: basis не задан. */
-function NewObject({
-  initialName,
-  kinds,
-  onCreated,
-  onClose,
-}: {
-  initialName: string;
-  kinds: string[];
-  onCreated: (ref: string, label: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const { lang } = useText();
-  const client = useQueryClient();
-  const [name, setName] = useState(initialName);
-  const [kind, setKind] = useState("");
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
-  const [error, setError] = useState("");
-  const label = name.trim();
-  const valid = !!label && !!kind;
-
-  async function create() {
-    if (!valid || busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      // без основания basis пишет только человек: проверить действующего автора, обновив сессию
-      const session = await client.fetchQuery({ ...q.session(), staleTime: 0 });
-      if (!session.can_write || !session.agent.startsWith("person:")) {
-        setError(t("edit.object_no_access"));
-        return;
-      }
-      const payload = { kind, label: typedString(label, lang) };
-      const result = data(
-        await api.POST("/submit", { body: { proposals: [{ target: "atom", payload: payload as never }] } }),
-      );
-      const ref = (result.records[0] as { ref?: string } | undefined)?.ref;
-      if (!ref?.startsWith("atm:")) {
-        setError(t("edit.object_unconfirmed"));
-        return;
-      }
-      for (const key of ["pick", "records", "search", "graph", "changes", "base", "folders"]) {
-        void client.invalidateQueries({ queryKey: [key] });
-      }
-      onCreated(ref, label);
-    } catch (e) {
-      setError(errorText(e, t("edit.object_unconfirmed")));
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
-  }
-
-  return (
-    <ModalOverlay
-      isOpen
-      isDismissable={!saving}
-      isKeyboardDismissDisabled={saving}
-      onOpenChange={(open) => {
-        if (!open && !busy.current) onClose();
-      }}
-      className="modal-overlay"
-    >
-      <Modal className="modal">
-        <Dialog className="modal__in">
-          <Heading slot="title">{t("edit.create_object")}</Heading>
-          <p>{t("edit.object_help")}</p>
-          <label className="object-field">
-            {t("edit.object_name")}
-            <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
-          </label>
-          <fieldset className="object-field" disabled={saving}>
-            <legend>{t("edit.object_class")}</legend>
-            <KindPicker
-              inline
-              value={kind}
-              placeholder={t("edit.object_choose_class")}
-              kinds={kinds.length ? kinds : undefined}
-              family={kinds.length ? undefined : "object"}
-              onChange={(x) => setKind(x.code)}
-            />
-          </fieldset>
-          {error && (
-            <p className="fielderr" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="editor__foot">
-            <Button className="pillbtn" isDisabled={!valid} isPending={saving} onPress={create}>
-              {t("edit.object_attach")}
-            </Button>
-            <Button variant="ghost" isDisabled={saving} onPress={onClose}>
-              {t("folders.cancel")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
   );
 }
 
@@ -304,10 +242,12 @@ const UNITS = ["%", "Cel", "K", "hPa", "kPa", "Pa", "s", "min", "h", "V", "A", "
 
 function QuantityField({
   f,
+  name,
   value,
   onChange,
 }: {
   f: FormField;
+  name: string;
   value: Quantity;
   onChange: (v: Quantity) => void;
 }) {
@@ -340,7 +280,7 @@ function QuantityField({
         id={id}
         className="fld num"
         inputMode="decimal"
-        aria-label={pickText(f.label, i18n.language)}
+        aria-label={name}
         value={raw}
         placeholder="___"
         onChange={(e) => {
@@ -352,6 +292,7 @@ function QuantityField({
       <Select
         className="unit"
         label={t("edit.unit")}
+        placeholder={t("edit.unit")}
         value={unit}
         onChange={(v) => onChange({ ...value, unit: v })}
       >
@@ -365,57 +306,97 @@ function QuantityField({
   );
 }
 
+/** The tags of a record: chips and one field. While one types, the first row of the list is lit: the same word, then
+ * the tags that begin so, then those that hold it, last the new one. Enter and leaving the field take the lit row; after
+ * Esc has shut the list, the word as it was typed. */
 function TagsField({
   f,
+  name,
   value,
   onChange,
 }: {
   f: FormField;
+  name?: string;
   value: string[];
   onChange: (v: string[]) => void;
 }) {
   const { t } = useTranslation();
   const { lang } = useText();
   const [text, setText] = useState("");
-  const query = useDebounced(text.trim().replace(/^#/, "").toLowerCase());
-  // подсказки — теги, которые уже стоят на записях, с частотой; новый тег — просто Enter
-  const known = useQuery({ ...q.tags(query), enabled: query.length > 0 });
+  const typed = text.trim().replace(/^#/, "");
+  const low = typed.toLowerCase();
+  const query = useDebounced(low);
+  const known = useQuery({ ...q.tags(query), enabled: query.length > 0, placeholderData: keepPreviousData });
+  const pool = low ? (known.data ?? []) : [];
+  const same = knownSpelling(pool, typed);
+  const at = (tag: string) => tag.toLowerCase().indexOf(low);
+  const rows = pool
+    .filter((x) => !value.includes(x.tag) && at(x.tag) >= 0)
+    .sort(
+      (x, y) =>
+        Number(y.tag === same) - Number(x.tag === same) || Number(at(x.tag) > 0) - Number(at(y.tag) > 0),
+    )
+    .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
+  const asked = query === low && !known.isPlaceholderData && !!known.data;
+  if (low && asked && !same && !value.includes(low))
+    rows.push({ id: low, label: t("edit.new_tag", { tag: `#${low}` }), meta: "" });
   const choose = (tag: string) => {
     if (tag && !value.includes(tag)) onChange([...value, tag]);
     setText("");
   };
   // the typed tag goes into the draft at once (Ctrl+Enter may save in the same keystroke), in the list's spelling when
   // the list has answered; save() then gives every tag the spelling the pool has (poolSpelling)
-  const add = (raw: string) => {
-    const typed = raw.trim().replace(/^#/, "");
-    choose(knownSpelling(known.data ?? [], typed) ?? typed.toLowerCase());
-  };
-  const options = (known.data ?? [])
-    .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
-    .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
-  const sug = useSuggest(query ? options : [], (o) => choose(o.id));
-  // a tag typed in full (case aside) is the one Enter adds, even when a longer one is highlighted, unless the arrows
-  // chose another one
-  const typedNow = text.trim().replace(/^#/, "");
-  const whole =
-    typedNow && query === typedNow.toLowerCase() ? knownSpelling(known.data ?? [], typedNow) : undefined;
+  const add = () => choose(knownSpelling(pool, typed) ?? low);
+  const sug = useSuggest(rows, low ? 0 : null, (o) => choose(o.id));
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && whole && !sug.moved) {
-      e.preventDefault();
-      choose(whole);
-      return;
-    }
     if (sug.onKey(e)) return;
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      add(text);
+      add();
     } else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
   };
+  return (
+    <Chips value={value} sign="#" onChange={onChange}>
+      <span className="suggest__wrap">
+        <input
+          className="fld fld--inline"
+          role="combobox"
+          aria-expanded={sug.open}
+          aria-label={name ?? pickText(f.label, lang)}
+          value={text}
+          placeholder={value.length ? undefined : t("edit.add")}
+          onChange={(e) => {
+            setText(e.target.value);
+            sug.reopen();
+          }}
+          onKeyDown={onKey}
+          onBlur={() => (sug.lit ? choose(sug.lit.id) : add())}
+          {...sug.fieldProps}
+        />
+        {sug.list}
+      </span>
+    </Chips>
+  );
+}
+
+function Chips({
+  value,
+  sign = "",
+  onChange,
+  children,
+}: {
+  value: string[];
+  sign?: string;
+  onChange: (v: string[]) => void;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
   return (
     <span className="refs">
       {value.map((v) => (
         <span key={v} className="pill">
-          #{v}
+          {sign}
+          {v}
           <button
             type="button"
             aria-label={t("edit.remove", { what: v })}
@@ -425,34 +406,58 @@ function TagsField({
           </button>
         </span>
       ))}
-      <span className="suggest__wrap">
-        <input
-          className="fld fld--inline"
-          role="combobox"
-          aria-expanded={sug.open}
-          aria-label={pickText(f.label, lang)}
-          value={text}
-          placeholder={t(f.key === "codes" ? "edit.add_code" : "edit.add_tag")}
-          onChange={(e) => {
-            setText(e.target.value);
-            sug.reopen();
-          }}
-          onKeyDown={onKey}
-          onBlur={() => add(text)}
-          {...sug.fieldProps}
-        />
-        {sug.list}
-      </span>
+      {children}
     </span>
+  );
+}
+
+/** Other names and codes: chips and one field, a comma or Enter ends a name. They are typed as they are. */
+function WordsField({
+  f,
+  name,
+  value,
+  onChange,
+}: {
+  f: FormField;
+  name?: string;
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const { lang } = useText();
+  const [text, setText] = useState("");
+  const add = () => {
+    const word = text.trim();
+    if (word && !value.includes(word)) onChange([...value, word]);
+    setText("");
+  };
+  return (
+    <Chips value={value} onChange={onChange}>
+      <input
+        className="fld fld--inline"
+        aria-label={name ?? pickText(f.label, lang)}
+        value={text}
+        placeholder={value.length ? undefined : t("edit.by_comma")}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey) || e.key === ",") {
+            e.preventDefault();
+            add();
+          } else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
+        }}
+        onBlur={add}
+      />
+    </Chips>
   );
 }
 
 function ChoiceField({ f, value, onChange }: { f: FormField; value: string; onChange: (v: string) => void }) {
   const { i18n } = useTranslation();
   const vocab = useQuery({ ...q.vocab(f.scheme ?? "kind"), enabled: !!f.scheme });
+  const label = pickText(f.label, i18n.language);
   return (
-    <Select label={pickText(f.label, i18n.language)} value={value} onChange={(v) => onChange(v)}>
-      <option value="" />
+    <Select label={label} value={value} onChange={(v) => onChange(v)}>
+      <option value="">{label}</option>
       {vocab.data?.map((v) => (
         <option key={v.code} value={v.code}>
           {pickText(v.label, i18n.language)}
@@ -462,7 +467,78 @@ function ChoiceField({ f, value, onChange }: { f: FormField; value: string; onCh
   );
 }
 
-/** Свойства в правке (разд. 5.4): строки «значок типа · имя · значение» по форме шаблона; «+ Свойство» — своё. */
+/** The control of one field of a form. name: the word it has on the page, where the form gives it another or none. */
+export function FieldControl({
+  f,
+  name,
+  value,
+  labels,
+  onChange,
+  crystal,
+  asking,
+}: {
+  f: FormField;
+  name?: string;
+  value: FieldValue;
+  labels: Record<string, string>;
+  onChange: (v: FieldValue, labels?: Record<string, string>) => void;
+  crystal?: string | null;
+  asking?: Asking;
+}) {
+  const { t, i18n } = useTranslation();
+  const word = name ?? pickText(f.label, i18n.language);
+  if (f.type === "object" || f.type === "record")
+    return (
+      <RefField
+        f={f}
+        value={(value as string[]) ?? []}
+        labels={labels}
+        onChange={onChange}
+        crystal={crystal}
+        asking={asking}
+      />
+    );
+  if (f.type === "quantity")
+    return <QuantityField f={f} name={word} value={(value as Quantity) ?? {}} onChange={onChange} />;
+  if (f.type === "tags") {
+    const Field = f.path === "tags" ? TagsField : WordsField;
+    return <Field f={f} name={name} value={(value as string[]) ?? []} onChange={onChange} />;
+  }
+  if (f.type === "choice") return <ChoiceField f={f} value={(value as string) ?? ""} onChange={onChange} />;
+  if (f.type === "date")
+    return (
+      <DayField label={word} hint={t("edit.from_day")} value={(value as string) ?? ""} onChange={onChange} />
+    );
+  if (f.type === "period") {
+    const { from, to } = (value ?? {}) as { from?: string; to?: string };
+    return (
+      <span className="qty">
+        <DayField
+          label={t("edit.from")}
+          hint={t("edit.from_day")}
+          value={from ?? ""}
+          onChange={(v) => onChange({ from: v, to })}
+        />
+        —
+        <DayField
+          label={t("edit.to")}
+          hint={t("edit.to_day")}
+          value={to ?? ""}
+          onChange={(v) => onChange({ from, to: v })}
+        />
+      </span>
+    );
+  }
+  return (
+    <input
+      className="fld"
+      aria-label={word}
+      value={(value as string) ?? ""}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
 /** One picker for each link the kind requires or recommends, and for a preset link (`answers` from «Ответить»):
  * named with the word of the link. */
 export function linkFields(
@@ -471,9 +547,9 @@ export function linkFields(
   rels: { code: string; label: { ru?: string; en?: string } }[] | undefined,
 ): FormField[] {
   const named = new Map((template?.links ?? []).map((l) => [l.rel, l]));
-  const preset = Object.entries(draft.links ?? {})
-    .filter(([rel, refs]) => refs.length && !named.has(rel))
-    .map(([rel]) => rel);
+  const given = Object.entries(draft.links ?? {}).flatMap(([rel, refs]) => (refs.length ? [rel] : []));
+  const begun = (draft.asked ?? []).flatMap(({ at }) => (at.startsWith("links.") ? [at.slice(6)] : []));
+  const preset = [...new Set([...given, ...begun])].filter((rel) => !named.has(rel));
   return [
     ...[...named.values()].map((l) => ({
       key: `link:${l.rel}`,
@@ -498,171 +574,183 @@ function capital(text: string, lang: string) {
   return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
 }
 
-export function PropertyEditor({
-  template,
-  draft,
-  labels,
-  issues,
-  onChange,
-  crystal,
-  holder,
-  shut,
-}: {
+export interface FieldsOf {
   template: Template | undefined;
   draft: Draft;
   labels: Record<string, string>;
   issues: Record<string, string>;
   onChange: (d: Draft, labels?: Record<string, string>) => void;
-  /** The crystal of the record: the words of its links. */
+  /** The crystal of the record: the words of its links, and the records a field takes. */
   crystal?: string | null;
+  /** What a field (Asked.at) offers for a record that is not there yet; without it nothing: a form that is only shown. */
+  asking?: (at: string) => Asking;
   /** A shared text: the other person who is in a field of the record now; shut — no connection, every field waits. */
   holder?: (key: string) => RoomPerson | null;
   shut?: boolean;
+}
+
+/** A row of the form: its word and its field. keys: the fields of the record it writes into. */
+export function FieldRow({
+  p,
+  name,
+  keys = [],
+  error,
+  need,
+  children,
+}: {
+  p: Pick<FieldsOf, "holder" | "shut">;
+  name: ReactNode;
+  keys?: string[];
+  error?: string;
+  /** The kind asks for it, and it stands empty. */
+  need?: boolean;
+  children: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const held = keys.map((key) => p.holder?.(key)).find(Boolean) ?? null;
+  const waits = (keys.length > 0 && p.shut) || !!held || undefined;
+  return (
+    <div className="facts__row" data-field={keys[0]} data-invalid={error ? true : undefined}>
+      <dt>
+        {typeof name === "string" ? <span>{name}</span> : name}
+        <HeldBy person={held} />
+      </dt>
+      <dd inert={waits}>
+        {children}
+        {need && !error && <span className="need">{t("card.need")}</span>}
+        {error && (
+          <span className="fielderr" role="alert">
+            {error}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/** The short text beside the body: one sentence, so Enter begins no line (Ctrl+Enter still ends the writing). */
+export function Gist({ p, className = "" }: { p: Pick<FieldsOf, "draft" | "onChange">; className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <textarea
+      className={`fld fld--gist ${className}`.trim()}
+      aria-label={t("record.p_summary")}
+      placeholder={t("edit.summary_ph")}
+      rows={1}
+      value={ownGist(p.draft)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) e.preventDefault();
+      }}
+      onChange={(e) =>
+        p.onChange({ ...p.draft, summary: e.target.value.replace(/\n+/g, " "), echo: undefined })
+      }
+    />
+  );
+}
+
+/** One field of the form in its row. */
+export function FormRow({ p, f, name }: { p: FieldsOf; f: FormField; name?: string }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
-  const set = (key: string, v: FieldValue, l?: Record<string, string>) =>
-    onChange({ ...draft, values: { ...draft.values, [key]: v } }, l);
-  const rels = useQuery({ ...q.vocab("rel", crystal), enabled: Object.keys(draft.links ?? {}).length > 0 });
+  const { draft, onChange } = p;
+  const label = pickText(f.label, lang);
+  const word = name ?? (f.type === "quantity" && !label ? t("page.value") : undefined);
+  const v = draft.values[f.key];
+  const asking = p.asking?.(`values.${f.key}`);
+  const empty = (v == null || v === "" || (Array.isArray(v) && !v.length)) && !asking?.waits.length;
+  return (
+    <FieldRow
+      p={p}
+      name={word ?? capital(label, lang)}
+      keys={storedKeys(f)}
+      error={p.issues[f.key]}
+      need={!!f.required && empty}
+    >
+      <FieldControl
+        f={f}
+        name={word}
+        value={v}
+        labels={p.labels}
+        onChange={(x, l) => onChange({ ...draft, values: { ...draft.values, [f.key]: x } }, l)}
+        crystal={p.crystal}
+        asking={asking}
+      />
+    </FieldRow>
+  );
+}
+
+type Own = Draft["extra"][number];
+
+/** The links the kind asks for, the properties of one's own, and the way to add one. */
+export function OwnRows({ p, addable = true }: { p: FieldsOf; addable?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const lang = langOf(i18n.language);
+  const { template, draft, labels, crystal, onChange } = p;
+  const linked = Object.keys(draft.links ?? {}).length > 0 || !!draft.asked?.length;
+  const rels = useQuery({ ...q.vocab("rel", crystal), enabled: linked });
   const links = linkFields(template, draft, rels.data);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
-  const held = (keys: string[]) => keys.map((key) => holder?.(key)).find(Boolean) ?? null;
-  const waits = (keys: string[]) => shut || !!held(keys) || undefined;
-  return (
-    <fieldset className="props props--edit">
-      <legend className="sr-only">{t("record.props")}</legend>
-      <div className="prop prop--gist" data-field="summary_plain">
-        <span className="k">
-          <Icon name="text" size={14} />
-          <span>{t("record.p_summary")}</span>
-        </span>
-        <span className="v" inert={waits(["summary_plain"])}>
-          <textarea
-            className="fld fld--gist"
-            aria-label={t("record.p_summary")}
-            placeholder={t("edit.summary_ph")}
-            rows={1}
-            value={draft.summary}
-            // суть — одна фраза: Enter не переносит строку (Ctrl+Enter по-прежнему записывает)
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) e.preventDefault();
-            }}
-            onChange={(e) => onChange({ ...draft, summary: e.target.value.replace(/\n+/g, " ") })}
-          />
-        </span>
-        <HeldBy person={held(["summary_plain"])} />
-      </div>
-      {template?.form.map((f) => {
-        const v = draft.values[f.key];
-        const err = issues[f.key];
-        const empty = v == null || v === "" || (Array.isArray(v) && !v.length);
-        const keys = storedKeys(f);
-        return (
-          <div key={f.key} className="prop" data-field={keys[0]} data-invalid={err ? true : undefined}>
-            <span className="k">
-              <Icon name={ICON[f.type]} size={14} />
-              <span>{capital(pickText(f.label, lang), lang)}</span>
-            </span>
-            <span className="v" inert={waits(keys)}>
-              {f.type === "object" || f.type === "record" ? (
-                <RefField
-                  f={f}
-                  value={(v as string[]) ?? []}
-                  labels={labels}
-                  onChange={(x, l) => set(f.key, x, l)}
-                />
-              ) : f.type === "quantity" ? (
-                <QuantityField f={f} value={(v as Quantity) ?? {}} onChange={(x) => set(f.key, x)} />
-              ) : f.type === "tags" ? (
-                <TagsField f={f} value={(v as string[]) ?? []} onChange={(x) => set(f.key, x)} />
-              ) : f.type === "choice" ? (
-                <ChoiceField f={f} value={(v as string) ?? ""} onChange={(x) => set(f.key, x)} />
-              ) : f.type === "date" ? (
-                <input
-                  type="date"
-                  className="fld"
-                  aria-label={pickText(f.label, lang)}
-                  value={(v as string) ?? ""}
-                  onChange={(e) => set(f.key, e.target.value)}
-                />
-              ) : f.type === "period" ? (
-                <span className="qty">
-                  <input
-                    type="date"
-                    className="fld"
-                    aria-label={t("edit.from")}
-                    value={(v as { from?: string })?.from ?? ""}
-                    onChange={(e) => set(f.key, { ...((v as object) ?? {}), from: e.target.value })}
-                  />
-                  —
-                  <input
-                    type="date"
-                    className="fld"
-                    aria-label={t("edit.to")}
-                    value={(v as { to?: string })?.to ?? ""}
-                    onChange={(e) => set(f.key, { ...((v as object) ?? {}), to: e.target.value })}
-                  />
-                </span>
-              ) : (
-                <input
-                  className="fld"
-                  aria-label={pickText(f.label, lang)}
-                  value={(v as string) ?? ""}
-                  onChange={(e) => set(f.key, e.target.value)}
-                />
-              )}
-              {f.required && empty && !err && <span className="need">{t("card.need")}</span>}
-              {err && (
-                <span className="fielderr" role="alert">
-                  {err}
-                </span>
-              )}
-            </span>
-            <HeldBy person={held(keys)} />
-          </div>
-        );
-      })}
+  const add = () => {
+    const label = newName.trim();
+    const property = propertyCode(label, draft.extra, template);
+    onChange({ ...draft, extra: [...draft.extra, { property, label, value: "" }] });
+    setNewName("");
+    setAdding(false);
+  };
+  // the properties the kind has besides its form stand below the others, filled or not
+  const given = template?.added ?? [];
+  const asks = (x: Own) => given.some((y) => y.property === x.property);
+  const own: Own[] = [
+    ...draft.extra.filter((x) => !asks(x)),
+    ...given.flatMap(({ property, label }) => {
+      const there = draft.extra.filter((x) => x.property === property);
+      return there.length ? there : [{ property, label: pickText(label, lang) || property, value: "" }];
+    }),
+  ];
+  const put = (x: Own, value: string) => {
+    const { extra, removed = [] } = draft;
+    // one of the kind that nobody has filled is not in the record yet
+    if (!extra.includes(x)) return onChange({ ...draft, extra: [...extra, { ...x, value }] });
+    if (value || x.was || !asks(x))
+      return onChange({ ...draft, extra: extra.map((y) => (y === x ? { ...y, value } : y)) });
+    // emptied, it is out again; a stored value of it goes too
+    const gone = removed.includes(x.property) ? removed : [...removed, x.property];
+    onChange({ ...draft, extra: extra.filter((y) => y !== x), removed: gone });
+  };
+  const rows = (
+    <>
       {links.map((f) => {
         const rel = f.path;
         const v = draft.links?.[rel] ?? [];
+        const asking = p.asking?.(`links.${rel}`);
         return (
-          <div key={f.key} className="prop">
-            <span className="k">
-              <Icon name="link" size={14} />
-              <span>{capital(pickText(f.label, lang), lang)}</span>
-            </span>
-            <span className="v">
-              <RefField
-                f={f}
-                value={v}
-                labels={labels}
-                crystal={crystal}
-                onChange={(x, l) => onChange({ ...draft, links: { ...draft.links, [rel]: x } }, l)}
-              />
-              {f.required && !v.length && <span className="need">{t("card.need")}</span>}
-            </span>
-          </div>
+          <FieldRow
+            key={f.key}
+            p={{}}
+            name={capital(pickText(f.label, lang), lang)}
+            need={!!f.required && !v.length && !asking?.waits.length}
+          >
+            <RefField
+              f={f}
+              value={v}
+              labels={labels}
+              crystal={crystal}
+              asking={asking}
+              onChange={(x, l) => onChange({ ...draft, links: { ...draft.links, [rel]: x } }, l)}
+            />
+          </FieldRow>
         );
       })}
-      {draft.extra.map((x, i) => (
-        <div key={JSON.stringify(x.was ?? x.property)} className="prop" data-field="qualifiers">
-          <span className="k">
-            <Icon name="dash" size={14} />
-            <span>{x.label}</span>
-          </span>
-          <span className="v" inert={waits(["qualifiers"])}>
-            <input
-              className="fld"
-              aria-label={x.label}
-              value={x.value}
-              onChange={(e) =>
-                onChange({
-                  ...draft,
-                  extra: draft.extra.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)),
-                })
-              }
-            />
+      {own.map((x) => (
+        <FieldRow key={JSON.stringify(x.was ?? x.property)} p={p} name={x.label} keys={["qualifiers"]}>
+          <input
+            className="fld"
+            aria-label={x.label}
+            value={x.value}
+            onChange={(e) => put(x, e.target.value)}
+          />
+          {draft.extra.includes(x) && (
             <button
               type="button"
               className="iconbtn"
@@ -670,22 +758,18 @@ export function PropertyEditor({
               onClick={() =>
                 onChange({
                   ...draft,
-                  extra: draft.extra.filter((_, j) => j !== i),
+                  extra: draft.extra.filter((y) => y !== x),
                   removed: [...(draft.removed ?? []), x.property],
                 })
               }
             >
               <Icon name="cross" size={12} />
             </button>
-          </span>
-          <HeldBy person={held(["qualifiers"])} />
-        </div>
+          )}
+        </FieldRow>
       ))}
-      {adding ? (
-        <div className="prop">
-          <span className="k">
-            <Icon name="plus" size={14} />
-          </span>
+      {adding && (
+        <FieldRow p={{}} name="">
           <input
             className="fld"
             // biome-ignore lint/a11y/noAutofocus: поле появилось по нажатию «+ Свойство» — фокус ожидаем
@@ -697,30 +781,32 @@ export function PropertyEditor({
             onKeyDown={(e) => {
               if (e.key === "Enter" && newName.trim()) {
                 e.preventDefault();
-                const label = newName.trim();
-                const property = label
-                  .toLowerCase()
-                  .replace(/[^\p{L}\p{N}]+/gu, "_")
-                  .replace(/^_|_$/g, "");
-                onChange({ ...draft, extra: [...draft.extra, { property, label, value: "" }] });
-                setNewName("");
+                add();
+              } else if (e.key === "Escape") {
+                e.preventDefault(); // the field only: the text goes on
                 setAdding(false);
-              } else if (e.key === "Escape") setAdding(false);
+              }
             }}
             onBlur={() => !newName && setAdding(false)}
           />
-        </div>
-      ) : (
+        </FieldRow>
+      )}
+    </>
+  );
+  return (
+    <>
+      <dl className="facts facts--edit">{rows}</dl>
+      {addable && !adding && (
         <button
           type="button"
           className="addprop"
-          disabled={waits(["qualifiers"])}
+          disabled={p.shut || !!p.holder?.("qualifiers") || undefined}
           onClick={() => setAdding(true)}
         >
           <Icon name="plus" size={14} />
           {t("edit.add_prop")}
         </button>
       )}
-    </fieldset>
+    </>
   );
 }

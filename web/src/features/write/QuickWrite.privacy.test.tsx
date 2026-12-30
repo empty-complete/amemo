@@ -19,7 +19,7 @@ test.each(cases)("%s agrees with the service privacy contract", (_name, text, ex
 });
 
 async function openCapture() {
-  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   return within(await screen.findByRole("dialog")).getByRole("textbox");
 }
 
@@ -30,7 +30,7 @@ async function reopenDraft(name: string) {
 
 const original = "  <\u0085PRİVATE>paper kite</prıvate>Garden  \n\n  Path<\u001cprivate>blue paint";
 const visible = "  Garden  \n\n  Path";
-const publish = "Записать без скрытого текста";
+const publish = "Запомнить";
 const saved = "Открытая часть в кристалле, исходник в черновиках.";
 const accepted = {
   changeset_id: "fixture",
@@ -51,9 +51,8 @@ test.each(["confirmed", "offline"])("only explicit public copy reaches transport
   const first = await renderWithApp(<TopBar />);
   const field = await openCapture();
   fireEvent.change(field, { target: { value: original } });
-  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   expect(requests).toHaveLength(0);
-  await userEvent.click(screen.getByRole("button", { name: "Оставить в браузере" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Закрыть" }));
   const [stored] = readQuickDrafts();
   expect(stored?.text).toBe(original);
   first.unmount();
@@ -79,21 +78,21 @@ test.each(["confirmed", "offline"])("only explicit public copy reaches transport
   ]);
   expect(JSON.stringify(requests)).not.toMatch(/paper kite|blue paint|private|pr[İı]vate/i);
   if (outcome === "confirmed") await screen.findByText(saved);
-  else await screen.findByRole("alert");
+  else await screen.findByText("Ждёт связи: 1");
   expect(readQuickDrafts()).toMatchObject([
     {
       id: stored?.id,
       text: original,
-      delivery: outcome === "confirmed" ? "published" : "unconfirmed",
+      delivery: outcome === "confirmed" ? "published" : "queued",
     },
   ]);
-  // A page reload brings the original back for both outcomes: a saved public copy from the drafts list, an
-  // unconfirmed one in the home field, where it is still the current draft.
+  // The queued original must not reopen as a second, editable copy.
   cleanup();
   if (outcome === "confirmed") expect(await reopenDraft("Garden")).toHaveValue(original);
   else {
     await renderWithApp(<DraftsOrHome />);
-    expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue(original);
+    expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue("");
+    await screen.findByText("Ждёт связи: 1");
   }
   expect(requests).toHaveLength(1);
 });
@@ -115,7 +114,7 @@ test("a private_removed acknowledgement retains an unexpected original and expla
   const field = await openCapture();
   fireEvent.change(field, { target: { value: text } });
   const [stored] = readQuickDrafts();
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(readQuickDrafts()).toMatchObject([{ id: stored?.id, text, delivery: "published" }]);
   expect(screen.getByText(saved)).toBeVisible();
@@ -123,9 +122,9 @@ test("a private_removed acknowledgement retains an unexpected original and expla
   const retained = await reopenDraft("Скрытый черновик");
   expect(retained).toHaveValue(text);
   expect(screen.getByText(saved)).toBeVisible();
-  expect(screen.getByRole("button", { name: publish })).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: publish })[0]).toHaveAttribute("aria-disabled", "true");
   fireEvent.change(retained, { target: { value: `${text}.` } });
   fireEvent.keyDown(retained, { key: "Enter", ctrlKey: true });
   expect(post).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: publish })).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: publish })[0]).toHaveAttribute("aria-disabled", "true");
 });

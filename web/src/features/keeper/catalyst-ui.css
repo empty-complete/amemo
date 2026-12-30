@@ -1,8 +1,7 @@
-/* Экраны Каталиста (исследование, команда, ревизия, память, браузер, онтология, доступ к кристаллам):
-   одна раскладка для простых элементов — кнопки идут в ряд, всё прочее занимает строку,
-   поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
-/* left out of this layout, with no weight added (:where): the tab list and its tabs keep their own row, and a
-   closed panel ([hidden]) stays hidden */
+/* Карточки Каталиста в разговоре (исследование, ревизия, онтология): одна раскладка для простых элементов — кнопки
+   идут в ряд, всё прочее занимает строку, поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
+/* left out of this layout, with no weight added (:where): the tab list and its tabs keep their own row, a closed
+   panel ([hidden]) stays hidden, a block that opens by its height (.unfold) stays a grid */
 .cat-ui,
 .cat-ui
   :is(
@@ -11,7 +10,7 @@
     form,
     article,
     li,
-    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden]))
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden], .unfold))
   ) {
   display: flex;
   flex-wrap: wrap;
@@ -30,7 +29,7 @@
     form,
     article,
     li,
-    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden]))
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden], .unfold))
   )
   > :not(button, label, select),
 .cat-ui > :not(button, label, select) {
@@ -42,22 +41,13 @@
   padding: 0;
   border: 0;
 }
-/* a row of the settings keeps its own layout here: the label at the left, its switch at the right edge */
-.cat-ui .settings__row {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  gap: var(--s-md);
-}
-.cat-ui .settings__row > span {
-  flex: 0 1 auto;
-}
 .cat-ui.cat-card {
   padding: var(--s-sm) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: 12px;
   background: var(--surface);
 }
-.cat-ui :is(p, h4, ul, dl, pre) {
+.cat-ui :is(p, h4, ul, dl, pre):not(:where(.prose *)) {
   margin: 0;
 }
 .cat-ui :is(h4, legend, strong) {
@@ -95,34 +85,16 @@
   gap: var(--s-xs);
   color: var(--foreground);
 }
-.cat-ui :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-  box-sizing: border-box;
+.cat-ui .fld {
   width: 100%;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
-  background: var(--field-background);
-  color: var(--field-foreground);
-  font: inherit;
 }
-/* сильнее общего правила полей (:is берёт специфичность input:not(…)) — иначе высота 30px и без отступов */
-.cat-ui textarea:not([type]) {
-  height: auto;
+.cat-ui textarea.fld:not([rows="1"]) {
   min-height: 4.5rem;
-  padding: var(--s-xs);
-  resize: vertical;
 }
 .cat-ui > select,
 .cat-ui :is(fieldset, form, div) > select {
   flex: 1 1 10rem;
   width: auto;
-}
-.cat-ui :is(input, select, textarea):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  border-color: transparent;
 }
 .cat-ui button:not([class]) {
   padding: var(--s-3xs) var(--s-sm);
@@ -133,8 +105,10 @@
   font: inherit;
   cursor: pointer;
 }
-.cat-ui button:not([class]):hover:not(:disabled) {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .cat-ui button:not([class]):hover:not(:disabled) {
+    background: var(--surface-secondary);
+  }
 }
 .cat-ui button:not([class])[aria-pressed="true"] {
   background: var(--surface-secondary);
@@ -164,29 +138,6 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.cat-ui details > summary {
-  cursor: pointer;
-}
-.cat-ui details[open] > summary {
-  margin-bottom: var(--s-xs);
-}
-.cat-ui pre {
-  max-height: 18rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: var(--t-meta);
-}
-.cat-ui table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.cat-ui :is(th, td) {
-  padding: var(--s-3xs) var(--s-xs) var(--s-3xs) 0;
-  border-bottom: 1px solid var(--separator);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
 .cat-ui [role="alert"] {
   color: var(--danger, currentColor);
 }
@@ -197,71 +148,4 @@
 }
 .cat-ui code {
   overflow-wrap: anywhere;
-}
-
-/* the team editor: title and close icon on one line, tabs, forms of one column */
-.team-builder__head {
-  justify-content: space-between;
-  flex-wrap: nowrap !important;
-}
-.team-builder__head > h4 {
-  flex: 1 1 auto !important;
-}
-.team-builder__tabs {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-.team-form {
-  display: grid !important;
-  gap: var(--s-sm);
-  padding-top: var(--s-xs);
-}
-.team-form > label {
-  display: grid;
-  gap: var(--s-3xs);
-}
-.team-form fieldset {
-  display: flex !important;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-.team-builder__file {
-  display: grid !important;
-  gap: var(--s-3xs);
-}
-/* one history entry is one row: box, reason, date, restore icon */
-.team-history li.team-history__row {
-  display: grid !important;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--s-xs);
-}
-.team-history__row > * {
-  flex: none !important;
-}
-.team-compare dl {
-  margin-top: var(--s-3xs);
-}
-.team-field {
-  display: grid !important;
-  gap: var(--s-3xs);
-}
-.team-field > span {
-  color: var(--muted);
-}
-
-/* the ontology panel: a short fingerprint with its copy icon; downloads as icons at the end of the actions */
-.ontology-print {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-3xs);
-  vertical-align: middle;
-}
-.ontology-acts {
-  align-items: center;
-}
-.ontology-acts__downloads {
-  display: inline-flex;
-  gap: var(--s-3xs);
-  margin-left: auto;
 }

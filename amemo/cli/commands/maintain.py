@@ -57,6 +57,10 @@ def _text(s: dict) -> str:
         lines += [f"  - {text}" for text in lr["reason_labels"]]
     else:
         lines.append("Last pass: never.")
+    if s["held"]:
+        from ...maintenance import runner
+
+        lines.append(f"Waiting until {s['held']['until']}: {runner.reason_label(s['held']['reason'])}")
     lines.append(f"Checkpoint: {s['checkpoint'] or 'none (the next pass reads the whole crystal)'}")
     for role in ("linker", "reviewer"):
         e = s["executors"][role]
@@ -137,8 +141,9 @@ def _pass(ctx, *, scheduled: bool, vault: str | None = None) -> int:
     conn = ctx.connect()
     if vault is not None and activation.vault_id(conn) != vault:
         raise CliError("The scheduled crystal differs from this configuration.", exit=USAGE, code="vault_mismatch")
+    provider = ctx.provider()
     out = runner.run_once(conn, ctx.env, amemo=amemo_command(ctx.env)[0], scheduled=scheduled,
-                          owner=ctx.settings.agent, semantic_ok=ctx.provider() is not None)
+                          owner=ctx.settings.agent, semantic_ok=provider is not None, provider=provider)
     ctx.emit(out, lambda o: "\n".join([o["label"], *(f"  - {runner.reason_label(r)}" for r in o["reasons"])]))
     return 0
 

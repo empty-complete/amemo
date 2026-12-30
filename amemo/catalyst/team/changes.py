@@ -24,6 +24,9 @@ SUMMARIES = {
     "import": "Import portable team settings",
     "package": "Import pinned specialist",
     "publish": "Publish portable team settings",
+    "task": "Rewrite the task of a helper",
+    "remove": "Remove a helper",
+    "file": "Take the helpers from a file",
 }
 
 
@@ -55,6 +58,7 @@ def state(conn, owner, runtime, repo=None):
         style=config["style"],
         language=config["language"],
         choices=choices(conn, runtime),
+        file=portable.helpers_file(config),
         history=[dict(commit=c, summary=s, action=ACTIONS.get(s), at=dates.get(c)) for c, s in history_rows],
     )
 
@@ -179,6 +183,26 @@ def prepare(conn, owner, runtime, repo, body, remote_factory):
             raise Refused("unknown_role")
         local(conn, owner, runtime, data["patch"], data["id"])
         proposal["local"][data["id"]] = data["patch"]
+    elif op == "task":
+        fields(data, ("id", "task"))
+        if data["id"] not in ROLES or data["id"] == "catalyst":
+            raise Refused("unknown_role")
+        config["tasks"].pop(data["id"], None)
+        if data["task"] is not None:
+            config["tasks"][data["id"]] = registry.words(data["task"], registry.TASK)
+    elif op == "remove":
+        fields(data, ("id",))
+        if data["id"] not in config["roles"]:
+            raise Refused("unknown_role")
+        if registry.role_states(conn, owner).get(data["id"], {}).get("running"):
+            raise Refused("role_in_use", 409)
+        for part in ("roles", "lock", "package_files"):
+            config[part].pop(data["id"], None)
+    elif op == "file":
+        # only the helpers and their tasks: how he answers, the switches and the chosen models stay
+        fields(data, ("file",))
+        config.update(portable.from_file(data["file"]), lock={}, package_files={})
+        proposal["local"] = {key: {} for key in config["roles"]}
     elif op == "select":
         fields(data, ("style", "language"))
         config.update(data)
@@ -254,7 +278,7 @@ def prepare(conn, owner, runtime, repo, body, remote_factory):
         }
     if set(config["roles"]) & runtime.intents.keys():
         raise Refused("reserved_role")
-    if op in ("restore", "import") and any(
+    if op in ("restore", "import", "file") and any(
         r["temporary"] and r["id"] in config["roles"] for r in registry.catalog(conn, owner, runtime)
     ):
         raise Refused("role_identity_conflict", 409)
@@ -373,8 +397,10 @@ def compare(conn, owner, repo, body):
     if set(shas) - known:
         raise Refused("unknown_commit")
     old, new = (portable.defaults() | history.read(repo, s) for s in shas)
+    for version in (old, new):
+        version["tasks"] = {key: {"task": text} for key, text in version["tasks"].items()}
     result = []
-    for section, key in (("roles", "roles"), ("styles", "styles"), ("pins", "lock")):
+    for section, key in (("roles", "roles"), ("tasks", "tasks"), ("styles", "styles"), ("pins", "lock")):
         a, b = old[key], new[key]
         added, removed = sorted(b.keys() - a.keys()), sorted(a.keys() - b.keys())
         for gone in list(removed):

@@ -65,7 +65,7 @@ class Sent(Conn):
     def execute(self, sql, params=()):
         if "SELECT cs.person" in sql:
             return Rows([(self.person,)])
-        if "FROM source s" in sql and "verdict = ANY" in sql:
+        if "FROM source s" in sql and "was.verdict) = ANY" in sql:
             return Rows([(0, "ok", 1, "sha256:" + "ab" * 32, "цитата", None)])
         return super().execute(sql, params)
 

@@ -1,83 +1,309 @@
-/* Настройки: строки «подпись — значение», как в настройках Obsidian */
+/* Настройки: слева поиск и места, справа открытое место. Сетка самих строк — в rows.css. */
+/* the page /settings has the same body as the window */
 .settings {
-  display: grid;
-  gap: var(--s-lg);
-  max-width: 720px;
+  max-width: 60rem;
 }
-.settings__group {
-  display: grid;
-  border-top: 1px solid var(--separator);
+.settings .setview {
+  column-gap: var(--s-lg);
 }
-.settings__row {
+.setview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem);
-  gap: var(--s-md);
+  grid-template-columns: 13rem minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* ---------- the column: the search and the places ---------- */
+.setview__nav {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.setview__top {
+  display: flex;
+  flex: none;
   align-items: center;
-  padding: var(--s-sm) 0;
-  font-size: var(--t-label);
+  justify-content: space-between;
+  min-height: 2rem;
+  margin-bottom: var(--s-xs);
+  padding-inline-start: var(--s-sm);
 }
-.settings__row > span {
+.setview__top > h1 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.setview__menu {
+  position: relative;
+  margin-top: var(--s-xs);
+}
+.setview__menu ul {
   display: grid;
-  gap: var(--s-3xs);
-}
-.settings__row .fld {
-  width: 100%;
-}
-.settings__row--flush {
+  gap: 2px;
+  margin: 0;
   padding: 0;
-  min-width: 0;
+  list-style: none;
 }
-/* a wide row is a grid item: without this a long unbreakable line (the id) widens the whole section */
-.settings__wide {
-  min-width: 0;
-}
-.settings__row > .settings__id {
+.setview__sec {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--s-3xs);
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.375rem;
+  padding: 0 var(--s-sm);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.setview__sec[aria-hidden] {
+  pointer-events: none;
+}
+.setview__sec > span:not(.cr) {
+  flex: 1;
   min-width: 0;
 }
-.settings__id code {
-  flex: 1 1 auto;
+.setview__sec > :is(svg, .cr) {
+  color: var(--muted);
+}
+.setview__sec > .setview__chev {
+  display: none;
+}
+@media (hover: hover) {
+  .setview__sec:hover {
+    color: var(--foreground);
+  }
+  .setview__sec:not([aria-current]):hover {
+    background: var(--quiet);
+  }
+}
+.setview__sec[aria-current="page"],
+.setview__sec[aria-current="page"] > :is(svg, .cr) {
+  color: var(--foreground);
+}
+
+/* ---------- the sheet: the line of × and the open place under it ---------- */
+.set-message {
+  position: absolute;
+  z-index: 1;
+  inset-inline: var(--s-md);
+  bottom: var(--s-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-sm);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--s-md));
+  min-height: var(--set-h);
+  margin-inline: auto;
+  padding: var(--s-2xs) var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.set-message .button {
+  min-height: var(--set-h);
+}
+
+.setview__sheet {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   min-width: 0;
-  text-align: end;
-  overflow-wrap: anywhere;
-  font-size: var(--t-meta);
+  min-height: 0;
 }
-/* the id is long, and so is the state of the key with its buttons: the control takes the room the label does not
-   need, on a phone it wraps */
-.settings__row.settings__row--id {
-  grid-template-columns: auto minmax(0, 1fr);
+.setview__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  min-height: 2rem;
 }
-.settings__iderr {
+:is(.setview__bar, .setpage__head) > h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+/* the heading takes the focus of a new place, it is not a control */
+:is(.setview__bar, .setpage__head) > h2:focus {
+  outline: none;
+}
+/* the figure of Catalyst is as wide as his line is high */
+:is(.setview__bar, .setpage__head) > h2 > .cr {
+  margin: -0.25rem 0.5rem -0.25rem -0.25rem;
+}
+/* the way back to the page above, on a phone also to the list of places */
+.setpage__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: var(--set-h);
+  margin-inline-start: -0.5rem;
+  padding: 0 0.625rem 0 var(--s-2xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .setpage__back:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
+}
+/* the lines of × end where the rows end, the place to press hangs out */
+.setview__close {
+  flex: none;
+  margin-inline-start: auto;
+  translate: 0.1875rem 0;
+}
+.setview__body {
+  min-width: 0;
+  /* the rows fold by the width of this column */
+  container: settings / inline-size;
+}
+.setview__rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* what a page says and does at its top (PageHead.tsx). On a top page the title stands in the line of ×, and the button
+   under × beside the quiet line; elsewhere (data-named) the title and the button share a line, the quiet line is under
+   both. The lines have one height with a button, with «…» and with nothing */
+.setpage__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2xs);
+  gap: var(--s-2xs) var(--s-md);
+  min-height: 2rem;
+  margin-bottom: var(--s-2xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.setpage__head:is(:empty, :has(> .sr-only:only-child)) {
+  display: contents;
+}
+.setpage__head[data-named] {
+  margin-block: -0.125rem 0.125rem;
+}
+.setpage__head > h2:not(.sr-only) {
+  display: flex;
+  flex: 1000 1 auto;
+  align-items: center;
+  min-width: 0;
+  min-height: 2rem;
+}
+.setpage__lead {
+  flex: 1 1 12rem;
+  margin: 0;
+  text-wrap: balance;
+}
+.setpage__head[data-named] > .setpage__lead {
+  flex: 1 0 100%;
+  order: 1;
+}
+/* a button too long for the line of the title goes under it over the whole width */
+.setpage__acts {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  min-height: 2rem;
+  margin-inline-start: auto;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  white-space: nowrap;
+}
+.setpage__head[data-named] > .setpage__acts {
+  flex-grow: 1;
+}
+/* the first group stands close to what is over it */
+.setview__rows > .setgroup:first-child,
+.setview__rows > :first-child > .setgroup:first-child {
+  margin-top: 0;
+}
+.setview__rows > .setgroup:first-child:has(> .setgroup__head) {
+  margin-top: var(--s-xs);
+}
+.setpage__head[data-named]:not(:has(> .setpage__lead))
+  ~ .setview__rows
+  > .setgroup:first-child:has(> .setgroup__head) {
+  margin-top: var(--s-md);
+}
+
+/* nobody answers: one line over a page that is still read and not changed */
+.setlost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  min-height: 2.5rem;
+  margin-bottom: var(--s-sm);
+  padding: 0 0.25rem 0 var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--quiet);
+  font-size: var(--t-label);
+}
+.setview__page[data-lost] :is(.setpage__acts, .setgroup__act, .setgroup__rows),
+.setview__page[data-lost] > .setview__rows > :not(.setgroup, :has(.setgroup__rows)) {
+  opacity: 0.5;
+}
+/* the line says it already */
+.setview__page[data-lost] .region-msg[data-offline] {
+  display: none;
+}
+
+/* what is not there, what could not be read: a few words and one button in the middle of the free place */
+.setview__page .region-msg:not([data-inline]) {
+  justify-items: center;
+  align-content: center;
+  gap: var(--s-md);
+  min-height: 14rem;
+  max-width: none;
+  padding: var(--s-lg);
+  color: var(--ink-2);
+  text-align: center;
+  text-wrap: balance;
+}
+.setview__page .region-msg > p {
+  margin: 0;
+}
+/* the places of rows that are still read come after a moment, and a quick answer shows none */
+.setview__page .skeleton-row {
+  height: 2.5rem;
+  border-radius: var(--radius);
+  background: var(--select);
+}
+
+/* ---------- parts of the places ---------- */
+/* подзаголовок внутри места (Каталист) */
+.settings__sub {
+  margin: 0 0 var(--s-sm);
+  font-size: var(--t-label);
+  font-weight: 600;
 }
 .settings__note:empty {
   display: none;
-}
-.settings__adopt {
-  display: grid;
-  gap: var(--s-xs);
-  padding: var(--s-sm) 0;
-}
-.settings__adopt p {
-  margin: 0;
-}
-.settings__confirm {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-  gap: var(--s-xs);
-  font-size: var(--t-label);
-}
-.settings__confirm:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .settings__buttons {
   display: flex;
@@ -88,152 +314,17 @@
   display: grid;
   gap: var(--s-3xs);
 }
-/* длинное значение (путь к папке): поле — бо́льшая часть строки, путь виден целиком (M14) */
-.settings__row--wide {
-  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
-}
-/* ячейка поля — сетка (.settings__row > span), и её колонка без этой строки по ширине самого поля (M21) */
-.settings__row--wide > .settings__ctl {
-  grid-template-columns: minmax(0, 1fr);
-}
-.settings__about {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--s-xs) var(--s-lg);
-  margin: 0;
-  font-size: var(--t-label);
-}
-.settings__about dt {
-  color: var(--muted);
-}
-.settings__about dd {
-  margin: 0;
-}
-/* phone: label and a short control (switch, select) share a line; a long control wraps under the label, full width */
-@media (max-width: 40rem) {
-  .settings__row {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .settings__row--flush {
-    padding-block: var(--s-xs);
-  }
-  .settings__row > span:first-child {
-    flex: 999 1 8rem;
-  }
-  .settings__row > .settings__ctl {
-    flex: 1 1 auto;
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: end;
-  }
-  .settings__row > .settings__ctl:has(input.fld),
-  .settings__row > .settings__id {
-    flex-basis: 100%;
-  }
-  /* a field on its own line starts at the left edge and takes the full width, as the other rows (the name) */
-  /* (the cell is a grid: .settings__row > span) */
-  .settings__row > .settings__ctl:has(input.fld) {
-    justify-items: stretch;
-  }
-  .settings__row > .settings__ctl:has(input.fld) > :first-child {
-    width: 100%;
-    min-width: 0;
-  }
-  .settings__row > .settings__id code {
-    text-align: start;
-  }
-  /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
-  .setview__body .cryrow__acts {
-    flex-shrink: 1;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-}
-
-/* разделы настроек, как в Obsidian: слева поиск и разделы, справа строки */
-.setview {
-  display: grid;
-  /* wide enough for «Документы и поиск» on one line beside the padding and the scrollbar */
-  grid-template-columns: 15.5rem minmax(0, 1fr);
-  gap: var(--s-lg);
-  min-height: 0;
-}
-.setview__nav {
-  display: grid;
-  align-content: start;
-  gap: var(--s-sm);
-}
-.setview__nav ul {
-  display: grid;
-  gap: var(--s-3xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.setview__sec {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  width: 100%;
-  padding: var(--s-xs) var(--s-sm);
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-label);
-  text-align: left;
-  cursor: pointer;
-}
-.setview__sec svg {
-  color: var(--muted);
-}
-@media (hover: hover) {
-  .setview__sec:hover {
-    background: var(--surface-secondary);
-  }
-}
-.setview__sec[aria-current="page"] {
-  background: var(--select);
-  color: var(--foreground);
-  font-weight: 500;
-}
-.setview__body {
-  display: grid;
-  align-content: start;
-  gap: var(--s-lg);
-  min-width: 0;
-}
-.settings__group h2 {
-  margin: 0 0 var(--s-xs);
-  font-size: var(--t-section);
-  font-weight: 600;
-}
-.settings__ctl {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--s-xs);
-}
-.settings__wide {
-  padding: var(--s-sm) 0;
-}
-/* один разделитель между строками раздела, без линии после последней */
-.settings__group > :is(.settings__row, .settings__wide) + :is(.settings__row, .settings__wide),
-.settings__group > div > .settings__row ~ .settings__row {
-  border-top: 1px solid var(--separator);
-}
-.settings__leave {
-  margin-top: var(--s-sm);
-}
+/* a table one only reads: rows of 40 px */
 .settings__keys {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--t-label);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
 }
 .settings__keys td {
-  padding: var(--s-xs) 0;
+  height: 2.5rem;
+  padding: 0.375rem 0;
 }
 .settings__keys tr + tr td {
   border-top: 1px solid var(--separator);
@@ -254,168 +345,149 @@
   gap: var(--s-2xs);
 }
 .settings__keys kbd {
-  display: inline-block;
-  min-width: 1.75em;
-  padding: 1px 6px;
-  border: 1px solid var(--separator);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  background: var(--surface);
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.625rem;
+  height: 1.625rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--field-background);
   color: var(--ink-2);
   box-shadow: none;
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: var(--t-meta);
-  line-height: 1.5;
-  text-align: center;
+  line-height: 1.125rem;
 }
 
-/* окно настроек: крупное, разделы слева, прокрутка справа */
-.modal-overlay.settings-backdrop {
-  background: rgb(0 0 0 / 52%);
-}
-.setwin {
+/* ---------- the window: large, the places at the left, the scroll at the right ---------- */
+.modal.setwin {
   overflow: hidden;
-  width: min(960px, calc(100% - 2 * var(--s-md)));
-  height: min(700px, calc(100dvh - 2 * var(--s-lg)));
+  width: min(60rem, calc(100vw - 3rem));
+  height: min(43.75rem, calc(100dvh - 3rem));
+  border-radius: 0.875rem;
 }
 .setwin__in {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
   outline: none;
 }
-.setwin__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--s-sm) var(--s-md);
-  border-bottom: 1px solid var(--separator);
-}
-.setwin__title {
-  margin: 0;
-  font-size: var(--t-section);
-  font-weight: 600;
-}
 .setwin .setview {
   height: 100%;
-  gap: 0;
-  overflow: hidden;
 }
 .setwin .setview__nav {
   overflow-y: auto;
-  padding: var(--s-md);
+  padding: var(--s-sm);
   border-inline-end: 1px solid var(--separator);
   background: var(--sidebar);
 }
+/* 50 px and the 6 over the page: a button in the line of the title and its ring need them */
+.setwin .setview__sheet {
+  grid-template-rows: 3.125rem minmax(0, 1fr);
+  align-content: stretch;
+}
+.setwin .setview__bar {
+  padding: 0.375rem 1.25rem 0 1.75rem;
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-micro) var(--ease);
+}
+.setwin .setview__sheet[data-scrolled] > .setview__bar {
+  border-color: var(--separator);
+}
+/* 28 at the left, 20 and the 8 of the bar at the right; at the end the room of a message that covers nothing */
 .setwin .setview__body {
+  --pad-top: 0.375rem;
+  --pad-end: 4.5rem;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: var(--s-lg);
-}
-.setwin .settings__group {
-  border-top: 0;
-}
-.setwin .settings__row {
-  min-height: 4.25rem;
-}
-@media (max-width: 40rem) {
-  .setview {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .setwin .setview {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .setwin .setview__nav {
-    min-width: 0;
-    border-inline-end: 0;
-    border-block-end: 1px solid var(--separator);
-    padding: var(--s-sm);
-  }
-  /* a strip that scrolls, in the window and on the page /settings: fades only on the sides with more sections
-     (data-start, data-end from SettingsView) */
-  .setview__nav ul {
-    --fs: #000;
-    --fe: #000;
-    display: flex;
-    overflow-x: auto;
-    scrollbar-width: none;
-    mask-image: linear-gradient(90deg, var(--fs), #000 3.5rem calc(100% - 3.5rem), var(--fe));
-  }
-  .setview__nav ul[data-start] {
-    --fs: transparent;
-  }
-  .setview__nav ul[data-end] {
-    --fe: transparent;
-  }
-  .setview__sec {
-    white-space: nowrap;
-  }
-  .setwin .setview__body {
-    padding: var(--s-md);
-  }
+  padding: var(--pad-top) 1.25rem var(--pad-end) 1.75rem;
 }
 
-/* список внутри раздела (виды записей): строки-ссылки с одним разделителем между ними */
-.settings__list {
-  display: grid;
-  margin: 0 0 var(--s-sm);
-  padding: 0;
-  list-style: none;
-}
-.settings__list > li + li {
-  border-top: 1px solid var(--separator);
-}
-.settings__item {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  padding: var(--s-sm) 0;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  text-decoration: none;
-}
-.settings__item > span:first-child {
-  flex: 1;
-  min-width: 0;
-}
-.settings__item svg {
-  color: var(--muted);
-}
-.settings__item:hover > span:first-child {
-  text-decoration: underline;
-}
-.settings__item:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-/* подзаголовок внутри раздела (Кристалл: «О кристалле», «Импорт и экспорт») */
-.settings__sub {
-  margin: 0 0 var(--s-sm);
-  font-size: var(--t-label);
-  font-weight: 600;
-}
-/* страница внутри раздела («Мои виды» в «Видах атомов»): возврат над заголовком */
-.setpage__back {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: var(--s-2xs);
-  margin: 0 0 var(--s-xs) calc(-1 * var(--s-xs));
-  padding: var(--s-2xs) var(--s-xs);
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.setpage__back:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
-}
-.setpage .kindspage {
-  max-width: none;
+/* ---------- a phone: the whole screen, the list of places, then the place ---------- */
+@media (max-width: 40rem) {
+  .modal-overlay > .modal.setwin {
+    width: 100%;
+    height: min(100dvh, var(--visual-viewport-height, 100dvh));
+    max-height: none;
+    border-radius: 0;
+  }
+  .setview {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .setview:not([data-menu]) .setview__nav,
+  .setview[data-menu]:not([data-find]) .setview__sheet,
+  .setview[data-find] :is(.setview__menu, .setview__bar),
+  .setview__mark {
+    display: none;
+  }
+  .setview[data-find] {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .setwin .setview[data-find] .setview__sheet {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .setwin .setview__nav {
+    border-inline-end: 0;
+    padding: 0.375rem var(--s-md) var(--s-md);
+    background: none;
+  }
+  .setview__top {
+    min-height: 2.75rem;
+    padding: 0;
+  }
+  .setview__top > h1 {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+  .setview__menu ul {
+    gap: 0;
+  }
+  .setview__sec {
+    min-height: 3.5rem;
+    padding: 0;
+    border-radius: 0;
+    color: var(--foreground);
+  }
+  .setview__menu li + li {
+    border-top: 1px solid var(--separator);
+  }
+  .setview__sec > .setview__chev {
+    display: block;
+  }
+  .setview__bar {
+    min-height: 2.75rem;
+  }
+  .setwin .setview__bar {
+    padding: 0.375rem var(--s-2xs) 0 var(--s-md);
+  }
+  .setview__close {
+    width: 2.75rem;
+    height: 2.75rem;
+    translate: 0.3125rem 0;
+  }
+  .setview__top > .setview__close {
+    margin-inline-end: -0.75rem;
+    translate: none;
+  }
+  .setwin .setview__body {
+    padding-inline: var(--s-md);
+  }
+  .setpage__head[data-named] {
+    margin-block: -0.375rem var(--s-2xs);
+  }
+  .setpage__head > h2:not(.sr-only),
+  .setpage__acts {
+    min-height: 2.75rem;
+  }
+  .setpage__acts > .button:not(.button--icon-only) {
+    flex: 1 1 auto;
+  }
+  /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
+  .setview__body .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
 }
 
 /* «Проекты»: привязать папку к кристаллу и отвязать её (ProjectsBlock) */
@@ -438,25 +510,7 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.projbind__confirm {
-  display: grid;
-  gap: var(--s-xs);
-  margin: 0;
-  padding: var(--s-xs) 0;
-  font-size: var(--t-label);
-}
-.projbind__confirm p {
-  margin: 0;
-}
-.projbind__status:empty {
-  display: none;
-}
-/* «Теги» (TagsSection): the crystal rows; a long tag wraps and keeps its count and pencil on the right */
-.tags-set .cryrow__name {
-  max-width: none;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
+/* «Теги» (TagsSection) */
 .tags-set__head {
   --pad: 0px;
   position: sticky;
@@ -468,94 +522,53 @@
   border-bottom: 1px solid var(--separator);
   background: var(--background);
 }
-/* in the window the pane scrolls inside its padding: the head sticks to the pane's edge and its colour fills the
-   padding above it, so no row shows through there */
+.tags-set__head,
+.setitem {
+  --field-height: var(--set-h);
+}
+/* in the window the pane scrolls inside its padding: the head sticks to the pane's edge, over that padding */
 .setwin .tags-set__head {
-  --pad: var(--s-lg);
+  --pad: var(--pad-top);
   background: var(--overlay);
-  box-shadow: 0 calc(-1 * var(--pad)) 0 var(--overlay);
-}
-@media (max-width: 40rem) {
-  .setwin .tags-set__head {
-    --pad: var(--s-md);
-  }
-}
-/* a tag row has only a count and a pencil: they stay on the right of a wrapped name, on a phone too */
-.tags-set .cryrow:not(.cryrow--edit) {
-  flex-wrap: nowrap;
-}
-.tags-set .cryrow:not(.cryrow--edit) .cryrow__acts {
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
 }
 .tags-set__outcome {
   display: grid;
   gap: var(--s-2xs);
 }
-.tags-set__skip,
-.tags-set__note {
-  margin: 0;
-  padding-left: calc(16px + var(--s-xs));
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  line-height: 18px;
-}
 .tags-set__skip {
-  justify-self: start;
+  color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.tags-set__busy {
-  display: inline-grid;
-  place-items: center;
-}
 
-/* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
 /* «Скачать» модель поиска: полоса и сколько скачано */
 .docset__progress {
   display: grid;
   gap: var(--s-3xs);
   min-width: 0;
 }
-/* the same bar as the setup wizard (setup.css .st__progress): theme colours, not the browser's green */
-.docset__progress progress {
+/* Search, speech and the library use the same bar as setup. */
+:is(.docset__progress, .speech-progress, .zotero__count) progress {
   display: block;
   width: 100%;
-  height: 4px;
+  height: 0.5rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0.25rem;
   background: var(--surface-tertiary);
   appearance: none;
 }
-.docset__progress progress::-webkit-progress-bar {
-  border-radius: 999px;
+:is(.docset__progress, .speech-progress, .zotero__count) progress::-webkit-progress-bar {
+  border-radius: 0.25rem;
   background: var(--surface-tertiary);
 }
-.docset__progress progress::-webkit-progress-value {
-  border-radius: 999px;
+:is(.docset__progress, .speech-progress, .zotero__count) progress::-webkit-progress-value {
+  border-radius: 0.25rem;
   background: var(--press);
 }
-.docset__progress progress::-moz-progress-bar {
-  border-radius: 999px;
+:is(.docset__progress, .speech-progress, .zotero__count) progress::-moz-progress-bar {
+  border-radius: 0.25rem;
   background: var(--press);
 }
-/* «Убрать копии»: what goes, then «Отмена» and «Убрать» side by side */
-.docset__ask {
-  display: grid;
-  gap: var(--s-2xs);
-  justify-items: end;
-  text-align: end;
-}
-.docset__do {
-  display: flex;
-  gap: var(--s-xs);
-}
-.docset__langs {
-  display: flex;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin-block: calc(-1 * var(--s-2xs)) var(--s-sm);
+.docs-path {
+  unicode-bidi: plaintext;
 }

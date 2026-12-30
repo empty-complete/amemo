@@ -68,6 +68,11 @@ def test_p5_26_a_retracted_work_is_marked_and_the_check_sends_no_doi(kb, store, 
         "SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s::uuid[])", ([bad, good],))}
     assert status == {bad: "retracted", good: None}
     assert retractions.load(tmp_path)[1] == retractions.index(CSV.decode())
+    revised = CSV.replace(b"RETRACTED-1", b"OTHER-1")
+    again = work.check_retractions(kb, store, tmp_path, agent=PERSON, get=lambda *_: (200, revised))
+    assert again["retracted"] == []
+    card = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (bad,)).fetchone()[0]
+    assert "status" not in card["bib"] and card["bib"]["title"] == "One"
 
 
 NOTICE = (b'{"message": {"items": [{"DOI": "10.5555/notice-1", "update-to": [{"DOI": "10.5555/RETRACTED-1", '
@@ -108,3 +113,10 @@ def test_without_the_list_the_refusal_counts_the_dois_and_via_crossref_marks_the
     got = work.check_retractions(kb, store, tmp_path, agent=PERSON, get=crossref, via="crossref",
                                  pacer=lookup.Pacer(sleep=lambda s: None))
     assert len(sent) == 1 and got["retracted"] == [bad] and got["source"] == retractions.CROSSREF
+    # Even a list that also reports the DOI does not own the earlier Crossref mark.
+    work.check_retractions(kb, store, tmp_path, agent=PERSON, get=lambda *_: (200, CSV))
+    revised = CSV.replace(b"RETRACTED-1", b"OTHER-1")
+    again = work.check_retractions(kb, store, tmp_path, agent=PERSON, get=lambda *_: (200, revised))
+    assert again["retracted"] == [bad] and again["written"] == 0
+    card = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (bad,)).fetchone()[0]
+    assert card["bib"]["status"] == "retracted"

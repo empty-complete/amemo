@@ -643,6 +643,19 @@ def test_tree_counts_follow_the_author_and_keeper_notes_have_their_own_count(kb)
         folders.tree(kb, author="robots")
 
 
+def test_base_counts_library_rows_once_and_leaves_out_keeper_memory(kb):
+    from amemo import api
+    from versions_support import cloud_crystal, twin
+
+    cloud = cloud_crystal(kb, agent=HUMAN)
+    twin(kb, uuid.UUID(atom(kb)[4:]), cloud)
+    _remember(kb, "Вывод из личной памяти")
+    for crystal in (None, cloud):
+        library = folders.tree(kb, crystal=crystal, author="library", owner=HUMAN)
+        assert library["total"] == api.base(kb, crystal=crystal, owner=HUMAN)["counts"]["atoms"] == 1
+    assert folders.tree(kb, owner=HUMAN)["keeper"] == 1
+
+
 def test_library_membership_is_independent_of_the_writer(kb):
     from amemo import api, authorship
 

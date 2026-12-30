@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import uuid
 from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
@@ -34,7 +35,11 @@ log = logging.getLogger(__name__)
 
 PERSON_PREFIX = "person:"
 SERVICE_PREFIX = "model:amemo-"          # агенты самой программы: их пакеты — без человека
+MEMBER_MODEL = "model:member."           # программа участника без своего имени на сервере: …<имя участника>
 NAME_MAX = 200                           # знаков в имени для показа
+AGENT_MAX = 200                          # знаков в имени агента: длиннее копия кристалла не примет (sync._agent_row)
+# имя программы на сервере: за именем — точка и имя участника; в имени сайта (oauth.agent_for) есть точка адреса
+_AT_SERVER = re.compile(r"(model:cloud-.*?-[0-9a-f]{4}|model:(?!cloud-).*?)\.[a-z].*")
 
 _owner: ContextVar[str | None] = ContextVar("amemo_owner", default=None)
 
@@ -65,6 +70,29 @@ def using(owner: str | None) -> Iterator[str | None]:
         yield owner
     finally:
         _owner.reset(token)
+
+
+def on_server(agent: str, member: str) -> str:
+    """Имя программы на сервере команды: model:claude-code участника person:anna — model:claude-code.anna. Имена
+    участников на сервере разные, поэтому и имена их программ не совпадают (захваты и проверка своего привязаны к
+    имени). Агенты самой программы пишут там Каталистом участника: их собственных имён сервер не принимает."""
+    from .authorship import KEEPER_AGENT
+
+    if agent.startswith(SERVICE_PREFIX):
+        agent = KEEPER_AGENT
+    tail = "." + member.removeprefix(PERSON_PREFIX)
+    return agent if agent.endswith(tail) else (agent + tail)[:AGENT_MAX]
+
+
+def at_home(agent: str, member: str | None = None) -> str:
+    """Имя программы без участника (на экране — web/src/ui/format.ts, programOf): model:claude-code.anna →
+    model:claude-code; номер версии в имени (model:gpt-5.2) остаётся, имя человека — как есть. member — имя этого
+    человека на сервере (sync.known_member): снимается только оно; без него участник — всё после первой точки с
+    буквой, а у сайта — после первой точки за его номером (model:cloud-claude.ai-00dd)."""
+    if member is not None and agent.startswith("model:"):
+        return agent.removesuffix("." + member.removeprefix(PERSON_PREFIX))
+    found = _AT_SERVER.fullmatch(agent)
+    return found[1] if found else agent
 
 
 def default_name(agent: str) -> str:
@@ -268,6 +296,7 @@ def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
             conn.execute("DELETE FROM person WHERE uid = %s", (new,))
         conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))
         _move_read_marks(conn, mine, new)
+        _move_needs(conn, mine, new)
         _move_keys(conn, mine, new)
         from . import people
         people.moved(conn, mine, new)           # «Имя у меня» и решения о людях идут за uid (net-4)
@@ -298,6 +327,18 @@ def _move_read_marks(conn, old: uuid.UUID, new: uuid.UUID) -> None:
                  "at = CASE WHEN read_mark.at IS NULL THEN EXCLUDED.at WHEN EXCLUDED.at IS NULL THEN read_mark.at "
                  "ELSE greatest(read_mark.at, EXCLUDED.at) END", (new, old))
     conn.execute("DELETE FROM read_mark WHERE person = %s", (old,))
+
+
+def _move_needs(conn, old: uuid.UUID, new: uuid.UUID) -> None:
+    """Отметки и ответы «Нового» (0094, без внешнего ключа) идут за uid: отложенное не спрашивается снова, ответ можно
+    вернуть и после смены id."""
+    if conn.execute("SELECT to_regclass('need_mark')").fetchone()[0] is None:
+        return
+    conn.execute("INSERT INTO need_mark (person, key, seen_at, later_until, times) "
+                 "SELECT %s, key, seen_at, later_until, times FROM need_mark WHERE person = %s "
+                 "ON CONFLICT (person, key) DO NOTHING", (new, old))
+    conn.execute("DELETE FROM need_mark WHERE person = %s", (old,))
+    conn.execute("UPDATE need_answer SET person = %s WHERE person = %s", (new, old))
 
 
 def register(conn: psycopg.Connection, people: Iterable[dict | None]) -> None:

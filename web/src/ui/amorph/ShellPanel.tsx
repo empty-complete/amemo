@@ -6,9 +6,10 @@
 // Фокус: при открытии уходит в панель, при закрытии возвращается туда, откуда её открыли; Esc закрывает.
 
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { useReducedMotion } from "../motion/effects";
 import type { PanelFrame, PanelSpec } from "./engine";
 import type { Edge } from "./geometry";
-import { useReducedMotion, useShell } from "./Shell";
+import { useShell } from "./Shell";
 
 export interface ShellPanelProps {
   open: boolean;

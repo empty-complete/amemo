@@ -1,7 +1,5 @@
 type MapSelection = {
   view?: string;
-  f?: string;
-  pending?: boolean;
   center?: string;
   project?: string;
   tag?: string[];
@@ -12,13 +10,15 @@ type MapSelection = {
   atoms?: string[];
 };
 
+// Only the presence of the old key identifies a map address. Its value has no effect.
+export const legacyMap = (address: object) => "f" in address;
+
 // Existing links can open a scoped or centred map without an explicit view parameter.
 export function showsMap(s: MapSelection) {
   return (
     s.view === "map" ||
+    legacyMap(s) ||
     !!(
-      s.f ||
-      s.pending ||
       s.center ||
       s.project ||
       s.tag?.length ||

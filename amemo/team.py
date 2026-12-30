@@ -59,13 +59,13 @@ AUTHORS_MAX = 200                      # авторов без участия в
 # «Личность» и «Люди» дописывают свои. Отказы у двери новых имён не получают: join_refused с detail.what
 ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "invitation_delete", "join",
            "join_device", "join_refused", "token_revoke", "role_change", "member_remove", "sign_in_refused",
-           "ask", "ask_answer", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
+           "ask", "ask_answer", "ask_reopen", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
            "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel",
            "people_close", "people_open", "people_brought",
            # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8)
            "about_change", "link_create", "link_close", "neighbour_add", "neighbour_remove", "owner_change",
-           # новый адрес, подписанный владельцем (net-17)
-           "moved_put")
+           # новый адрес, подписанный владельцем (net-17); подпись прежнего владельца под прошедшей сменой (a20)
+           "moved_put", "owner_sign")
 
 
 class TeamError(ValueError):
@@ -81,7 +81,9 @@ class TeamError(ValueError):
         super().__init__(message)
         self.code = code
         self.status = self.STATUS.get(code, 400)
-        self.extra = extra or {}              # поля тела отказа сверх code и detail (identity_taken: reason)
+        # поля тела отказа сверх code и detail (identity_taken: reason); forbidden здесь — всегда о роли, и метка
+        # та же, что у таблицы ролей (service/access.py)
+        self.extra = {**({"reason": "role"} if code == "forbidden" else {}), **(extra or {})}
         self.person: uuid.UUID | None = None  # identity_taken: the known uid, never in the answer (net-14)
 
 
@@ -565,7 +567,7 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     db.require_autocommit(conn)
     wanted = digest(code)
     device = _device(device)
-    signed = None
+    signed = shown = None
     try:
         with conn.transaction():
             _lock(conn)
@@ -590,7 +592,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             if member is not None:
                 result = _join_device(conn, member, uid, device, name=name, readmit=_readmit_role(conn, iid))
             else:
-                signed = _signed(conn, proof, uid, server, wanted)
+                shown = _signed(conn, proof, uid, server, wanted)
+                signed = shown if shown is not None and shown["accepted"] else None
                 result = _join_new(conn, iid, role, name, uid, device, created_by, reserved, signed)
             person = uuid.UUID(result["member"]["uid"])
             authored = result.pop("as_author", None)
@@ -618,14 +621,15 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             log_refusal(conn, "join_refused", address=address)
         if e.code == "identity_taken" and e.extra.get("reason") == "known" and e.person is not None:
             from . import asks                      # net-14: the refusal waits for the administrator as a request
-            if asks.from_refusal(conn, wanted, e.person, name, signed):
+            if asks.from_refusal(conn, wanted, e.person, name, shown):
                 e.extra["asked"] = True
         raise
     return {**result, "crystal": crystal(conn)}
 
 
 def _signed(conn, proof, uid, server: str | None, code_hash: str) -> dict | None:
-    """Чей принятый здесь id подписал этот вход (key_join.by_code) или None. Подписан другой uid — proof_invalid."""
+    """Чей id подписал этот вход (key_join.by_code; accepted — принят ли он здесь) или None. Подписан другой uid —
+    proof_invalid."""
     from . import key_join
 
     signed = key_join.by_code(conn, proof, server=server, code_hash=code_hash)
@@ -633,7 +637,7 @@ def _signed(conn, proof, uid, server: str | None, code_hash: str) -> dict | None
         return None
     if uid in (None, "") or _uid(uid) != signed["uid"]:
         raise key_join._invalid("signed for another person")
-    return signed if signed["accepted"] else None
+    return signed
 
 
 def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
@@ -655,7 +659,9 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     if row is not None and hmac.compare_digest(row[0], wanted) and not row[5] and row[8]:
         held = _repeatable(conn, row[6], row[7], uid, device)
         if held is not None:
-            return {"crystal": crystal(conn), "role": held[1][0], "device": row[2] is not None,
+            seen = crystal(conn)
+            return {"crystal": seen, "role": held[1][0], "device": row[2] is not None,
+                    "record_count": crystals.get(conn, seen["id"])["atoms"] if seen["id"] else 0,
                     "expires_at": row[4].isoformat(), "format": "amem.sync/1", "repeat": True}
     if row is None or not hmac.compare_digest(row[0], wanted) or not row[5] or not _issuer_may(conn, row[3], row[1],
                                                                                                     row[2]):
@@ -677,6 +683,7 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
         "SELECT id FROM atom WHERE crystal = %s ORDER BY md5(id::text) LIMIT %s",
         (seen["id"], PREVIEW_RECORDS)).fetchall()] if seen["id"] else []
     answer = {"crystal": seen, "role": role, "device": member is not None,
+              "record_count": crystals.get(conn, seen["id"])["atoms"] if seen["id"] else 0,
               "expires_at": expires_at.isoformat(), "format": "amem.sync/1", "records": sample}
     if member is not None:                    # «Вы там: Анна» — видит только держатель кода
         name = conn.execute("SELECT name FROM person WHERE uid = %s", (member,)).fetchone()
@@ -693,7 +700,7 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     if member is None:                        # доказательство рядом с кодом: какие подписи сервер прочтёт
         from . import key_join
         answer["key_sets"] = key_join.key_sets()
-    answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать визитку»
+    answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать Pass Card»
     return answer
 
 
@@ -866,6 +873,8 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
             conn.execute("INSERT INTO agent (id) VALUES (%s)", (agent,))
         conn.execute("UPDATE person SET name = %s, agent = %s WHERE uid = %s", (name, agent, person))
     conn.execute("INSERT INTO member (person, role, invited_by) VALUES (%s, %s, %s)", (person, role, invited_by))
+    from . import news
+    news.first_mark(conn, person)
     token, tid = _issue(conn, person, device)
     return {"token": token, "token_id": str(tid), "as_author": authored, "as_author_name": before,
             "member": {"uid": str(person), "name": name, "agent": agent, "role": role}}
@@ -892,7 +901,7 @@ def _authored(conn, person: uuid.UUID) -> int:
     # каждый отчёт импорта разворачивается один раз (а не на каждую запись): тысячи записей — доли секунды
     return conn.execute(
         "SELECT count(*) FROM (SELECT e.key FROM changeset c, jsonb_each_text(c.check_report->'author_persons') e "
-        f"WHERE c.check_report->>'format' = '{authorship.IMPORT_REPORT}' AND e.value = %(t)s UNION "
+        f"WHERE c.report_format = '{authorship.IMPORT_REPORT}' AND e.value = %(t)s UNION "
         "SELECT 'atm:' || r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE c.person = %(p)s) x", {"p": person, "t": str(person)}).fetchone()[0]
 
@@ -964,10 +973,10 @@ def members(conn: psycopg.Connection, *, viewer: uuid.UUID | None = None) -> dic
     """Участники (и исключённые) с числом действующих токенов; as_author — сколько записей было у человека, когда он
     вошёл под uid, известным серверу только как автор (иначе None), as_author_name — имя, с которым эти записи
     пришли (его заменило имя вошедшего). viewer — участник, не администратор: он сам и приглашённые им.
-    invited_by_name — имя пригласившего («приглашение: Борис»)."""
+    invited_by_name — имя пригласившего («приглашение: Борис»). id — принятый сервером id человека: перед подписью
+    смены владельца его сверяют с тем, что известен своему amemo (api.crystal_owner_to)."""
     _require(conn)
-    where, params = ("WHERE m.person = %(v)s OR m.invited_by = %(v)s", {"v": viewer}) if viewer is not None \
-        else ("", {})
+    where = "WHERE m.person = %(v)s OR m.invited_by = %(v)s" if viewer is not None else ""
     rows = conn.execute(
         "SELECT m.person, p.name, p.agent, m.role, m.joined_at, m.invited_by, m.removed_at, m.removed_by, "
         "(SELECT count(*) FROM access_token t WHERE t.person = m.person AND t.revoked_at IS NULL), "
@@ -975,13 +984,15 @@ def members(conn: psycopg.Connection, *, viewer: uuid.UUID | None = None) -> dic
         "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1), "
         "(SELECT l.detail->>'as_author_name' FROM access_log l WHERE l.action = 'join' AND l.person = m.person "
         "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1), "
-        "(SELECT q.name FROM person q WHERE q.uid = m.invited_by) "
-        f"FROM member m JOIN person p ON p.uid = m.person {where} ORDER BY m.joined_at, m.person", params).fetchall()
+        "(SELECT q.name FROM person q WHERE q.uid = m.invited_by), "
+        "(SELECT k.id FROM person_key k WHERE k.person = m.person AND k.crystal = %(c)s AND k.state = 'bound') "
+        f"FROM member m JOIN person p ON p.uid = m.person {where} ORDER BY m.joined_at, m.person",
+        {"v": viewer, "c": crystals.main_id(conn)}).fetchall()
     return {"members": [{"uid": str(r[0]), "name": r[1], "agent": r[2], "role": r[3], "joined_at": r[4].isoformat(),
                          "invited_by": str(r[5]) if r[5] else None,
                          "removed_at": r[6].isoformat() if r[6] else None,
                          "removed_by": str(r[7]) if r[7] else None, "tokens": r[8], "as_author": r[9],
-                         "as_author_name": r[10], "invited_by_name": r[11]} for r in rows]}
+                         "as_author_name": r[10], "invited_by_name": r[11], "id": r[12]} for r in rows]}
 
 
 def member(conn: psycopg.Connection, uid) -> dict:
@@ -1099,7 +1110,7 @@ def authors(conn: psycopg.Connection) -> dict:
     rows = conn.execute(
         "SELECT p.uid, p.name, count(*) FROM (SELECT e.value AS person, e.key AS rec FROM changeset c, "
         "jsonb_each_text(c.check_report->'author_persons') e "
-        f"WHERE c.check_report->>'format' = '{authorship.IMPORT_REPORT}' UNION "
+        f"WHERE c.report_format = '{authorship.IMPORT_REPORT}' UNION "
         "SELECT c.person::text, 'atm:' || r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE c.person IS NOT NULL) x JOIN person p ON p.uid::text = x.person "
         "WHERE NOT EXISTS (SELECT 1 FROM member m WHERE m.person = p.uid) "
@@ -1211,13 +1222,13 @@ def revoke_token(conn: psycopg.Connection, token_id, *, actor: uuid.UUID | None,
 
 def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uuid.UUID | None,
                 address: str | None = None) -> dict:
-    """«Токен для AI»: отдельный токен агента человека (access_token.agent), один раз в ответе; не больше
+    """«Токен для агента»: отдельный токен агента человека (access_token.agent), один раз в ответе; не больше
     limits.AGENT_TOKENS действующих. Записывается как вход по приглашению своего устройства, созданному и
     использованному в этом же запросе: via у него — токен, которым его взяли; окно «Отозвать» предлагает его вместе
     с тем токеном (сервер сам по via ничего не закрывает)."""
     label = _name(name)
     if len(label) > 60:
-        raise TeamError("name: at most 60 characters", code="bad_request")
+        raise TeamError("name: at most 60 characters", code="too_long")
     db.require_autocommit(conn)
     with conn.transaction():
         _require(conn)
@@ -1227,14 +1238,14 @@ def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uui
         held = conn.execute("SELECT count(*) FROM access_token WHERE person = %s AND agent AND revoked_at IS NULL",
                             (person,)).fetchone()[0]
         if held >= limits.AGENT_TOKENS:
-            raise TeamError(f"you have {held} tokens for AI: revoke one first", code="too_many")
+            raise TeamError(f"you have {held} tokens for agents: revoke one first", code="too_many")
         made = _invite(conn, role=None, member=person, expires=timedelta(minutes=1), actor=person, by_token=token)
-        secret, tid = _issue(conn, person, f"AI · {label}", agent=True)
+        secret, tid = _issue(conn, person, f"Agent · {label}", agent=True)
         conn.execute("UPDATE invitation SET used_at = now(), used_by = %s WHERE id = %s", (person, made["id"]))
         conn.execute("UPDATE access_token SET invitation = %s WHERE id = %s", (made["id"], tid))
         _log(conn, "token_agent", actor=person, person=person, address=address,
              detail={"token": str(tid), "name": label, "invitation": made["id"]})
-    return {"token": secret, "token_id": str(tid), "name": label, "device": f"AI · {label}"}
+    return {"token": secret, "token_id": str(tid), "name": label, "device": f"Agent · {label}"}
 
 
 # --- журнал доступа ---
@@ -1264,6 +1275,12 @@ def claim_model(conn: psycopg.Connection, person: uuid.UUID, agent: str) -> uuid
         conn.execute("INSERT INTO member_model (agent, person) VALUES (%s, %s) ON CONFLICT (agent) DO NOTHING",
                      (agent, person))
         return conn.execute("SELECT person FROM member_model WHERE agent = %s", (agent,)).fetchone()[0]
+
+
+def owns_model(conn: psycopg.Connection, person: uuid.UUID, agent: str) -> bool:
+    """Пользовался ли участник именем модели agent (member_model)."""
+    return conn.execute("SELECT 1 FROM member_model WHERE agent = %s AND person = %s", (agent, person)
+                        ).fetchone() is not None
 
 
 REFUSALS = ("sign_in_refused", "join_refused")

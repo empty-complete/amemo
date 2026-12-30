@@ -31,7 +31,7 @@ from datetime import datetime
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang, link_review, records, review, search, verbatim
+from . import authorship, lang, link_review, records, review, search, verbatim, vocab
 from .ids import uuid7
 
 INACTIVE = ("rejected", "deprecated", "superseded")
@@ -214,7 +214,7 @@ def _parts(conn, payload: dict, parts) -> list[dict]:
         seen_text.add(flat)
         seen_span.add((start, end))
         kind = part.get("kind") or payload["kind"]
-        if conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s", (kind,)).fetchone() is None:
+        if not vocab.known_kind(conn, kind):
             raise Invalid("bad_kind", f"{label}: kind {kind!r}: the loaded packs have no such code")
         out.append({"position": i, "start": start, "end": end, "quote": quote, "text": child_text, "kind": kind})
     return out
@@ -362,8 +362,9 @@ def split_undo(conn: psycopg.Connection, op_id, *, agent: str, reason: str | Non
                 report["modified"].append({"ref": ref, "revision": current[0] if current else later[0],
                                            "changed_by": later[1]})
             for link_id, rel, src, dst in conn.execute(
-                    "SELECT id, rel, src_atom, dst_atom FROM link "
-                    "WHERE retired_at IS NULL AND (src_atom = %s OR dst_atom = %s) ORDER BY id", (child, child)):
+                    "SELECT l.id, l.rel, l.src_atom, l.dst_atom FROM link l WHERE l.retired_at IS NULL "
+                    f"AND (l.src_atom = %s OR l.dst_atom = %s) AND {link_review.shown_sql()} ORDER BY l.id",
+                    (child, child)):
                 other = dst if src == child else src
                 report["external_links"].append({"link_id": str(link_id), "rel": rel, "child": ref,
                                                  "other": f"atm:{other}"})
@@ -408,8 +409,8 @@ def _members(conn, molecule_id: uuid.UUID) -> list[uuid.UUID]:
 def molecule_edges(conn, ids: list[uuid.UUID]) -> list:
     """Active links and split provenance that can connect these particular atoms in a molecule."""
     return conn.execute(
-        "SELECT src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
-        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) "
+        "SELECT l.src_atom, l.dst_atom FROM link l WHERE l.retired_at IS NULL AND l.rel = ANY(%(rels)s) "
+        f"AND l.src_atom = ANY(%(ids)s::uuid[]) AND l.dst_atom = ANY(%(ids)s::uuid[]) AND {link_review.shown_sql()} "
         "UNION SELECT c.atom_id, d.atom_id FROM atom_current c JOIN atom_derived d ON d.revision_id = c.id "
         "WHERE c.atom_id = ANY(%(ids)s::uuid[]) AND d.atom_id = ANY(%(ids)s::uuid[])",
         {"rels": list(CONNECTING), "ids": ids}).fetchall()
@@ -481,10 +482,12 @@ def molecules_of(conn: psycopg.Connection, ref: str) -> list[dict]:
              "members": [_ref(a) for a in _members(conn, mid)]} for mid, name, version in rows]
 
 
-def molecule_create(conn: psycopg.Connection, *, agent: str, name, rationale, members,
+def molecule_create(conn: psycopg.Connection, *, agent: str, name, members, rationale=None,
                     client_key: str | None = None) -> dict:
     agent = _person(agent)
-    name, rationale = _text(name, "name"), _text(rationale, "rationale")
+    name = _text(name, "name")
+    # Earlier stores and bundles require a non-empty rationale.
+    rationale = _text(rationale, "rationale", required=False) or name
     client_key = _client_key(client_key)
     if not isinstance(members, list):
         raise Invalid("too_few_members", "members: a list of atom references is required")
@@ -538,9 +541,9 @@ def _change(conn, molecule_id, version, *, agent, action, detail, summary) -> di
     return {"cs": cs, "at": at}
 
 
-def molecule_add(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason) -> dict:
+def molecule_add(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason=None) -> dict:
     agent = _person(agent)
-    reason = _text(reason, "reason")
+    reason = _text(reason, "reason", required=False)
     atom_id = _atom(ref)
     records._require_autocommit(conn)
     with conn.transaction():
@@ -558,9 +561,9 @@ def molecule_add(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str,
         return {**molecule(conn, mid), "changeset_id": str(done["cs"])}
 
 
-def molecule_remove(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason) -> dict:
+def molecule_remove(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason=None) -> dict:
     agent = _person(agent)
-    reason = _text(reason, "reason")
+    reason = _text(reason, "reason", required=False)
     atom_id = _atom(ref)
     records._require_autocommit(conn)
     with conn.transaction():
@@ -607,7 +610,7 @@ def molecule_update(conn: psycopg.Connection, molecule_id, *, agent: str, versio
 
 def _set_state(conn, molecule_id, *, agent, version, reason, to: str) -> dict:
     agent = _person(agent)
-    reason = _text(reason, "reason")
+    reason = _text(reason, "reason", required=False)
     records._require_autocommit(conn)
     with conn.transaction():
         mid, _name, _rat, state, version = _locked(conn, molecule_id, version)
@@ -621,11 +624,11 @@ def _set_state(conn, molecule_id, *, agent, version, reason, to: str) -> dict:
         return {**molecule(conn, mid), "changeset_id": str(done["cs"])}
 
 
-def molecule_dissolve(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason) -> dict:
+def molecule_dissolve(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason=None) -> dict:
     """Dissolve the group; membership rows stay, so restore brings back the same members."""
     return _set_state(conn, molecule_id, agent=agent, version=version, reason=reason, to="dissolved")
 
 
-def molecule_restore(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason) -> dict:
+def molecule_restore(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason=None) -> dict:
     """Restore a dissolved group if its members are still active and connected."""
     return _set_state(conn, molecule_id, agent=agent, version=version, reason=reason, to="active")

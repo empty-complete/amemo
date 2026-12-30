@@ -154,10 +154,10 @@ def test_catalyst_rule_does_not_limit_the_person(document, pg, mode):
 
     client, v, src = document
     cite(pg, src, 0)
-    policy = "/api/v1/catalyst/policy"
-    version = client.get(policy).json()["version"]
+    chosen = "/api/v1/rights"
+    version = client.get(chosen, params={"who": "catalyst"}).json()["version"]
     main = str(crystals.main_id(pg))
-    client.put(policy, json={"version": version, "crystal": main, "mode": mode, "priority": "auto"}).raise_for_status()
+    client.put(chosen, json={"version": version, "who": "catalyst", "crystal": main, "mode": mode}).raise_for_status()
     path = f"{BASE}/{v.object_id}"
     listed = client.get(BASE).json()["items"]
     assert [item["id"] for item in listed] == [str(v.object_id)]

@@ -2,14 +2,14 @@
 
 [Русский](import.ru.md)
 
-The window: Settings → Crystals → Move notes. amemo first shows what it takes and
+The window: Settings → Crystals → Add → Move notes. amemo first shows what it takes and
 what it cannot carry. Only then does it make a new crystal or pull the changes
 into the chosen one. Nothing changes in the source program itself.
 
 ## Obsidian
 
-1. Point to an Obsidian vault (it holds `.md` files and an `.obsidian` folder).
-2. If the vault is on another computer, pack it into a `.zip` and upload it.
+1. In the desktop app, choose an Obsidian vault (it holds `.md` files and an `.obsidian` folder).
+2. In a browser or if the vault is on another computer, pack it into a `.zip` and upload it.
 3. Folders deeper than the allowed level go into the nearest allowed one;
    amemo shows where each such note went.
 4. PDFs and other documents stay in the vault: amemo records where they lie, so
@@ -54,14 +54,16 @@ Zotero is not moved into a crystal: amemo reads it when you press a button and c
 
 1. Start Zotero 10 on the same computer and allow other programs to reach it in Zotero's settings (until then amemo
    says **Allow access in Zotero.**). From WSL, Zotero on Windows is not reachable.
-2. In amemo turn on Settings → **Zotero**. Until then amemo sends Zotero no request at all.
-3. Choose **Collections** or **Whole library**, tick **Notes and highlights** if you want the highlights, and press
-   **Read**. Each item becomes a card in **Documents** with the origin Zotero; attachments become places of files.
-   No file is read at this step: a card says **In Zotero**, and **Open** or **To record** reads its file. amemo reads
-   only your own library, not group libraries.
-4. **Read files** reads the other attachments one by one; the count, **Stop** and **Continue** are on the **Documents**
-   page. **Refresh** later shows **New**, **Changed** and **Gone**.
+2. In amemo turn on **Zotero** in Settings → Documents → Bibliography. Until then amemo sends Zotero no request at all.
+3. To read your entire personal library, keep **Whole library** or click **Select all**.
+   **Select all** clears your collection choices and keeps your selected groups.
+   To read individual collections, click **Choose a part** if the **Collections** field is hidden.
+   Select the collections you want. Turn on **Highlights in PDF** if you want them, then click **Read**.
+   Each item becomes a card in **Documents** with the origin Zotero. Attachments become places of files.
+   Each selected group library is read in full. When a paper is in your library and a group, its card follows
+   your library. A change made in the group waits as a proposal.
+4. Attachments are read next, one at a time. The same row shows the count and **Stop**.
+   **Refresh** reads new and changed items and any remaining attachments.
 
-Sending back is a separate press: the Zotero icon of the chosen documents opens **Send to Zotero**: **With files**,
-**As links** or **No files**. It needs Zotero 10.0.6 or newer and asks Zotero's permission window first. amemo only adds
-items; it never changes or deletes what is already in Zotero.
+To send cards back, select them and choose **More** → **Send to Zotero…**. This sends the cards without files.
+Zotero 10.0.6 or newer asks for permission. amemo adds items to your own library and leaves existing items intact.

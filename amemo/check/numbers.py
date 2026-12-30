@@ -117,7 +117,8 @@ def text_numbers(text: str) -> set[Decimal]:
             signs = _sign_variants(text, m.start())
             for v in _values(m):
                 for s in signs:
-                    found.add(v if s > 0 else -v)
+                    # -v считает по контексту Decimal: хэш с «3e7654321» дал бы Overflow, а длинное число — округление
+                    found.add(v if s > 0 else v.copy_negate())
     return found
 
 

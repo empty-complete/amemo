@@ -52,6 +52,23 @@ def test_a_stale_edit_waits_with_a_divergence_item_and_both_texts_are_kept(diver
     assert (details["base_revision"], details["current_revision"]) == (1, 2)
 
 
+def test_a_late_edit_of_a_program_is_judged_by_the_text_it_was_made_from(server_, world, kb):
+    """Программа прочла ревизию 1 с длинным названием и правит пояснение, а человек тем временем название сократил:
+    названия она не меняла — это расхождение, а не отказ (amemo/check/writing.py)."""
+    client = server_()
+    long = "К" * 81
+    made = client.post(f"{V1}/submit", json=batch(fact(label=long)), headers=auth(world, "admin")).json()
+    record_id = made["records"][0]["record_id"]
+    edit(client, world, "member", record_id, 1, "Кронштейн")
+    late = {"target": "atom", "record_id": record_id, "base_revision": 1,
+            "payload": fact(label=long, summary_plain={"ru": "Кронштейн держит один анкер."})}
+    headers = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    response = client.post(f"{V1}/submit", json={"proposals": [late]}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["records"][0]["review_state"] == "pending"
+    assert labels(kb, record_id)[2] == ("Кронштейн", "none") and current(kb, record_id) == 2
+
+
 def shown(diverged, kb) -> dict:
     """The ids of the two texts on the screen: the main version now and the proposal of the item."""
     main = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (diverged["record_id"],)).fetchone()[0]

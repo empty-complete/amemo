@@ -25,7 +25,6 @@ class Recorder {
   stroke() {
     this.strokes.push(this.strokeStyle);
   }
-  setLineDash() {}
 }
 
 const node = (
@@ -40,8 +39,6 @@ const node = (
   kind: "note",
   family,
   status: "verified",
-  pending: false,
-  object: false,
   degree: 0,
   depth: 0,
   r: 2.6,
@@ -53,7 +50,6 @@ const node = (
 const state = (over: Partial<PaintState> = {}): PaintState => ({
   model: { neighbours: new Map() },
   selected: null,
-  dim: new Set(),
   colors: { ink: "ink", focus: "focus", fam: { source: "blue", work: "green", object: "amber" } },
   ...over,
 });
@@ -81,15 +77,16 @@ test("records outside the view and hidden records are not painted", () => {
   expect(ctx.arcs).toBe(1);
 });
 
-test("a selection fades records that are not its neighbours and rings the selected and the pending", () => {
+test("a selection fades records that are not its neighbours; only the selected one has a ring", () => {
   const nodes = [
     node("a", "work", 10, 10),
     node("b", "work", 20, 10),
-    node("c", "work", 30, 10, { pending: true }),
+    // a record that waits for a check is drawn like any other
+    node("c", "work", 30, 10, { status: "needs_review" }),
   ];
   const ctx = paint(nodes, state({ selected: "a", model: { neighbours: new Map([["a", new Set(["b"])]]) } }));
   expect(ctx.fills.sort()).toEqual(["green 0.45", "green 1"]);
-  expect(ctx.strokes).toEqual(["ink", "ink"]); // a's selection ring and c's pending ring
+  expect(ctx.strokes).toEqual(["ink"]);
 });
 
 test("a map of every crystal draws each crystal's records with its shape, one fill per shape", () => {

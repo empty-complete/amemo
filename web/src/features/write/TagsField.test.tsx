@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
+import { draftKey } from "./drafts";
 import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import { flushAll, resetQueue } from "./submitQueue";
@@ -19,6 +21,7 @@ async function tagsField() {
     <RecordEditor
       initial={emptyDraft("note")}
       draftKey="tags-field-test"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -56,7 +59,8 @@ test("a new tag typed in the field and saved with Ctrl+Enter at once is in the p
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Заметка" }}
-      draftKey="tags-field-ctrl-enter"
+      draftKey={draftKey("new", "tags")}
+      session={onPage().session}
       onQueued={onQueued}
       onCancel={vi.fn()}
     />,
@@ -70,51 +74,7 @@ test("a new tag typed in the field and saved with Ctrl+Enter at once is in the p
   resetQueue();
 });
 
-test("text typed while save waits for the tag pool is saved too, not the draft save started with", async () => {
-  const sent: { proposals: { payload: { label?: unknown; tags?: string[] } }[] }[] = [];
-  let open: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  server.use(
-    http.get("/api/v1/tags", async () => {
-      await gate;
-      return HttpResponse.json([]);
-    }),
-    http.post("/api/v1/submit", async ({ request }) => {
-      sent.push((await request.clone().json()) as (typeof sent)[number]);
-      return HttpResponse.json({
-        changeset_id: "fixture",
-        complete: true,
-        records: [{ ref: "atm:fixture" }],
-        queued: [],
-        report: {},
-      });
-    }),
-  );
-  const onQueued = vi.fn();
-  const user = userEvent.setup();
-  await renderWithApp(
-    <RecordEditor
-      initial={{ ...emptyDraft("note"), label: "Заметка" }}
-      draftKey="tags-field-late-pool"
-      onQueued={onQueued}
-      onCancel={vi.fn()}
-    />,
-  );
-  await user.type(await screen.findByRole("combobox", { name: "Теги" }), "квартал");
-  await user.keyboard("{Control>}{Enter}{/Control}");
-  await user.type(screen.getByRole("textbox", { name: "Заголовок" }), " плюс");
-  open();
-  await waitFor(() => expect(onQueued).toHaveBeenCalled());
-  flushAll();
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]?.proposals[0]?.payload.label).toEqual({ ru: "Заметка плюс" });
-  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["квартал"]);
-  resetQueue();
-});
-
-test("save asks the pool for all tags at once and Save waits disabled meanwhile", async () => {
+test("a save asks the pool for all tags at once, and the editor does not wait for it", async () => {
   let open: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
     open = resolve;
@@ -129,20 +89,20 @@ test("save asks the pool for all tags at once and Save waits disabled meanwhile"
     }),
   );
   const onQueued = vi.fn();
-  const user = userEvent.setup();
+  const { session, done } = onPage();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Заметка", values: { tags: ["альфа", "бета", "гамма"] } }}
-      draftKey="tags-parallel"
+      draftKey={draftKey("new", "tags-parallel")}
+      session={session}
       onQueued={onQueued}
       onCancel={vi.fn()}
     />,
   );
-  const button = await screen.findByRole("button", { name: "Записать" });
-  await user.click(button);
+  await screen.findByRole("textbox", { name: "Название" });
+  done();
+  expect(onQueued).toHaveBeenCalled();
   await waitFor(() => expect(asked).toEqual(new Set(["альфа", "бета", "гамма"])));
-  expect(button).toBeDisabled();
   open();
-  await waitFor(() => expect(onQueued).toHaveBeenCalled());
   resetQueue();
 });

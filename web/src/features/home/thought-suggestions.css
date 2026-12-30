@@ -51,30 +51,40 @@
 .thought-suggestions p {
   color: var(--ink-2);
 }
-.thought-suggestions time {
-  margin-inline-start: auto;
-  flex: none;
-  font-size: 0.78rem;
-}
 .thought-suggestions p {
   margin: 0;
   padding-block: 0.65rem;
   font-size: 0.88rem;
 }
 
-/* title and, with every crystal shown, its crystal before the time; on a phone the crystal goes under the title */
+/* the title, then its crystal (with every crystal shown), its first line and the time: equal titles differ by them */
 .thought-suggestions__main {
-  display: flex;
+  display: grid;
   flex: 1;
-  align-items: center;
-  gap: var(--s-sm);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
-.thought-suggestions__main .thought-suggestions__title {
-  flex: 1 1 auto;
+.thought-suggestions__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-meta);
 }
-.thought-suggestions__main .crylabel {
+.thought-suggestions__sub > * {
   flex: 0 1 auto;
+}
+.thought-suggestions__sub > time {
+  flex: none;
+  margin-inline-start: auto;
+}
+/* the first line gives way, not the name of the crystal */
+.thought-suggestions__sub > .crylabel {
+  flex: none;
+  max-width: 45%;
+}
+.thought-suggestions__sub .firstline {
+  font-size: inherit;
 }
 .thought-suggestions .crylabel svg,
 .thought-suggestions .crysel svg {
@@ -83,13 +93,45 @@
 .thought-suggestions .crysel .crysel__chev {
   color: var(--muted);
 }
-@media (max-width: 40rem) {
-  .thought-suggestions__main {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
+.thought-suggestions__all {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  width: max-content;
+  height: 2rem;
+  margin: var(--s-2xs) 0 0 calc(var(--s-md) + var(--s-2xs));
+  padding: 0 calc(var(--s-xs) - var(--s-3xs)) 0 var(--s-xs);
+  border-radius: var(--radius);
+  color: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.thought-suggestions__all svg {
+  color: var(--muted);
+}
+.thought-suggestions__all:focus-visible {
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .thought-suggestions__all:hover {
+    background: var(--quiet);
+    color: var(--foreground);
   }
-  .thought-suggestions__main .thought-suggestions__title {
-    max-width: 100%;
+  .thought-suggestions__all:hover svg {
+    color: inherit;
+  }
+}
+[data-w="slim"] .thought-suggestions__all {
+  height: 2.75rem;
+}
+@media (max-width: 40rem) {
+  .thought-suggestions__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 }

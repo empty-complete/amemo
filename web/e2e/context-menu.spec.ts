@@ -1,4 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { openSearch } from "./find";
 
 // dispatchEvent returns false only when a handler cancels the browser's default menu.
 function allowsNativeMenu(target: Locator, point?: { x: number; y: number }) {
@@ -15,6 +16,19 @@ function allowsNativeMenu(target: Locator, point?: { x: number; y: number }) {
     );
   }, point);
 }
+
+test("record menus share the size of folder menus and omit tabs on a phone", async ({ page }) => {
+  await page.goto("./records");
+  await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Скопировать ссылку" })).toBeVisible();
+  await expect(page.locator(".stepmenu")).toHaveCSS("width", "272px");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+  await expect(menu.getByRole("menuitem", { name: "Скопировать ссылку" })).toHaveCSS("min-height", "44px");
+  await expect(menu.getByRole("menuitem", { name: "Открыть в новой вкладке" })).toHaveCount(0);
+});
 
 for (const desktopShell of [true, false]) {
   test(`context menus in the ${desktopShell ? "desktop shell" : "web browser"}`, async ({
@@ -44,7 +58,7 @@ for (const desktopShell of [true, false]) {
     ]);
     expect(canvasMenu).toBe(!desktopShell);
     expect(await allowsNativeMenu(bar)).toBe(!desktopShell);
-    expect(await allowsNativeMenu(bar.getByRole("combobox"))).toBe(true);
+    expect(await allowsNativeMenu(await openSearch(page))).toBe(true);
 
     await page.goto("./records");
     const heading = page.getByRole("heading", { name: "Все записи", level: 1 });
@@ -70,16 +84,16 @@ for (const desktopShell of [true, false]) {
     expect(await allowsNativeMenu(heading)).toBe(true);
 
     const tree = page.getByRole("navigation", { name: "Разделы" });
-    await tree.getByRole("link", { name: "Архив 2", exact: true }).click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Открыть списком" })).toBeVisible();
+    await tree.getByRole("link", { name: "Архив 1", exact: true }).click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Открыть в новой вкладке" })).toBeVisible();
     await page.keyboard.press("Escape");
     await tree
       .getByRole("link", { name: "Проверить крепление мачты после ветра" })
       .click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Перенести в папку…" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Перенести в папку" })).toBeVisible();
 
     await page.goto("./new");
-    expect(await allowsNativeMenu(page.getByRole("textbox", { name: "Заголовок" }))).toBe(true);
+    expect(await allowsNativeMenu(page.getByRole("textbox", { name: "Название" }))).toBe(true);
     expect(await allowsNativeMenu(page.locator(".cm-editor").first())).toBe(true);
     await page.getByRole("textbox", { name: "Текст записи" }).click({ button: "right" });
     await expect(page.getByRole("menu", { name: "Оформление" })).toBeVisible();

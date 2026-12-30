@@ -3,7 +3,7 @@
   "nodes": [
     {
       "ref": "atm:big-08",
-      "label": "Объект 9",
+      "label": "Датчик 9",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -12,7 +12,7 @@
     },
     {
       "ref": "atm:big-03",
-      "label": "Объект 4",
+      "label": "Датчик 4",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -21,7 +21,7 @@
     },
     {
       "ref": "atm:big-04",
-      "label": "Объект 5",
+      "label": "Датчик 5",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -30,7 +30,7 @@
     },
     {
       "ref": "atm:big-02",
-      "label": "Объект 3",
+      "label": "Датчик 3",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -39,7 +39,7 @@
     },
     {
       "ref": "atm:big-00",
-      "label": "Объект 1",
+      "label": "Датчик 1",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -48,7 +48,7 @@
     },
     {
       "ref": "atm:big-01",
-      "label": "Объект 2",
+      "label": "Датчик 2",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -57,7 +57,7 @@
     },
     {
       "ref": "atm:big-11",
-      "label": "Объект 12",
+      "label": "Датчик 12",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -66,7 +66,7 @@
     },
     {
       "ref": "atm:big-10",
-      "label": "Объект 11",
+      "label": "Датчик 11",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -75,7 +75,7 @@
     },
     {
       "ref": "atm:big-07",
-      "label": "Объект 8",
+      "label": "Датчик 8",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -84,7 +84,7 @@
     },
     {
       "ref": "atm:big-05",
-      "label": "Объект 6",
+      "label": "Датчик 6",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -93,7 +93,7 @@
     },
     {
       "ref": "atm:big-09",
-      "label": "Объект 10",
+      "label": "Датчик 10",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",
@@ -102,7 +102,7 @@
     },
     {
       "ref": "atm:big-06",
-      "label": "Объект 7",
+      "label": "Датчик 7",
       "kind_or_class": "artifact",
       "family": "object",
       "status": "verified",

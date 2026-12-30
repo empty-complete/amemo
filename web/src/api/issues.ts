@@ -1,9 +1,9 @@
 import { i18n } from "../app/i18n";
 
-type IssueLike = { code?: string; message?: string };
+type IssueLike = { code?: string; message?: string; severity?: string };
 
 /** Коды, у которых после «: » в тексте службы стоят данные (числа, путь, цитата) — их оставляем как есть. */
-const TAIL = new Set([
+export const TAIL = new Set([
   "schema",
   "record_error",
   "source_unresolved",
@@ -32,7 +32,9 @@ export function issueText(issue: IssueLike): string {
   return at < 0 ? own : `${own}: ${message.slice(at + 2)}`;
 }
 
-/** Одна строка об отказе проверки: первое замечание — туда, где полей с подсветкой нет (окно быстрой записи). */
+/** Одна строка об отказе проверки — туда, где полей с подсветкой нет (окно быстрой записи): первое нарушение.
+ * Предупреждения приходят в том же списке, и раньше него тоже, но отклоняют не они. */
 export function rejectedText(issues: IssueLike[]): string {
-  return i18n.t("issue.rejected", { first: issues[0] ? issueText(issues[0]) : "" });
+  const cause = issues.find((i) => i.severity === "violation") ?? issues[0];
+  return i18n.t("issue.rejected", { first: cause ? issueText(cause) : "" });
 }

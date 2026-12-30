@@ -110,13 +110,13 @@ def edit_many(conn: psycopg.Connection, changes: dict, *, agent: str = OTHER, ch
 
 
 def twins(conn: psycopg.Connection, mine: list[uuid.UUID], crystal: uuid.UUID, *, agent: str = SERVER,
-          chunk: int = 500) -> list[uuid.UUID]:
+          chunk: int = 500, check_report=None) -> list[uuid.UUID]:
     """The cloud rows of many own records at once, with their texts, as an exchange leaves them (origin = my id);
     the pairs are found by store.discover, the real path."""
     bodies = [r[0] for r in conn.execute(
         "SELECT c.payload FROM unnest(%s::uuid[]) WITH ORDINALITY m(id, i) JOIN atom_current c ON c.atom_id = m.id "
         "ORDER BY m.i", (mine,))]
-    clouds = many(conn, bodies, crystal=crystal, agent=agent, chunk=chunk)
+    clouds = many(conn, bodies, crystal=crystal, agent=agent, chunk=chunk, check_report=check_report)
     conn.execute("UPDATE atom a SET origin = m.mine FROM unnest(%s::uuid[], %s::uuid[]) m(mine, cloud) "
                  "WHERE a.id = m.cloud", (mine, clouds))
     return clouds

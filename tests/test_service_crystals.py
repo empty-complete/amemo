@@ -3,7 +3,9 @@
 import contract
 from amemo import crystals, ids, records
 from amemo.records import Item
+from ontology_support import schema, uploaded
 from test_cli import js
+from test_crystal_ontology import install
 from test_service_write import BOT, V1, batch, fact, post_submit, problem
 
 pytest_plugins = ["test_service_write", "test_cli"]     # фикстуры kb, start, run
@@ -63,6 +65,21 @@ def test_crystal_refusals(start, kb):
             (model.post(f"{V1}/crystals/{main}/merge", json={"into": work}), "/crystals/{id}/merge", "post")):
         assert "only a person" in problem(response, 403, "forbidden", path, method)["detail"]
     contract.check(model.get(f"{V1}/crystals"), "/crystals")                       # читает любой
+
+
+def test_a_missing_kind_is_named_in_the_refusal(start, kb):
+    client = start(person=True)
+    work = client.post(f"{V1}/crystals", json={"name": "Работа"}).json()["id"]
+    main = crystals.main_id(kb)
+    doc = schema(kb, main)
+    doc["concepts"].append({"scheme": "kind", "code": "round", "family": "work", "label": {"ru": "обход"}})
+    install(kb, main, uploaded(doc))
+    done = records.commit(kb, [Item("atom", {"kind": "round", "label": {"ru": "Обход мачты"}})], agent=BOT)
+    refused = problem(client.post(f"{V1}/crystals/{work}/atoms",
+                                  json={"refs": [f"atm:{done.revisions[0].record_id}"]}),
+                      409, "kind_missing", "/crystals/{id}/atoms", "post")
+    assert {k: refused[k] for k in ("crystal", "kind", "kind_label", "own")} == {
+        "crystal": "Работа", "kind": "round", "kind_label": {"ru": "обход"}, "own": True}
 
 
 def test_filter_and_capture_over_http(start, kb):

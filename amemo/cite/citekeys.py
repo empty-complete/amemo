@@ -60,9 +60,22 @@ def make(bib: dict, taken) -> str:
     busy = taken if callable(taken) else (lambda k: k in taken)
     base = _base(bib)
     n = 0
-    while busy(base + _tail(n)):
+    while n < 27 and busy(base + _tail(n)):
         n += 1
-    return base + _tail(n)
+    if n < 27:
+        return base + _tail(n)
+    # за буквами имена идут подряд (занятое не освобождается), и конец ряда ищется делением пополам: у тысяч
+    # «Отчёт N» перебор спрашивал базу о каждом прежнем имени
+    low, high = 26, 52
+    while busy(base + _tail(high)):
+        low, high = high, high * 2
+    while high - low > 1:
+        mid = (low + high) // 2
+        if busy(base + _tail(mid)):
+            low = mid
+        else:
+            high = mid
+    return base + _tail(high)
 
 
 def valid(key) -> bool:
@@ -157,16 +170,25 @@ def uncarry(conn, survivor: uuid.UUID, retired: uuid.UUID) -> None:
                  "(SELECT key FROM cite_key WHERE atom_id = %s)", (survivor, retired))
 
 
+def resolve_many(conn, keys: list[str]) -> dict[str, uuid.UUID]:
+    """{имя: карточка} одним запросом: имя, которое есть ровно у одной действующей карточки; других имён в ответе
+    нет."""
+    # a card hidden from the call answers like an unknown label; the count of two still holds across hidden cards
+    found: dict[str, list] = {}
+    if keys:
+        for key, atom_id, seen in conn.execute(
+                f"SELECT k.key, k.atom_id, {visibility.sql('a')} FROM cite_key k JOIN atom a ON a.id = k.atom_id "
+                "WHERE k.key = ANY(%s) AND a.status <> ALL(%s)", (list(keys), list(RETIRED))).fetchall():
+            found.setdefault(key, []).append((atom_id, seen))
+    return {key: rows[0][0] for key, rows in found.items() if len(rows) == 1 and rows[0][1]}
+
+
 def resolve(conn, key: str) -> uuid.UUID | None:
     """Карточка с этим именем, если она одна среди действующих; иначе None — источник остаётся внешним."""
-    # a card hidden from the call answers like an unknown label; the count of two still holds across hidden cards
-    rows = conn.execute(
-        f"SELECT DISTINCT k.atom_id, {visibility.sql('a')} FROM cite_key k JOIN atom a ON a.id = k.atom_id "
-        "WHERE k.key = %s AND a.status <> ALL(%s) LIMIT 2", (key, list(RETIRED))).fetchall()
-    return rows[0][0] if len(rows) == 1 and rows[0][1] else None
+    return resolve_many(conn, [key]).get(key)
 
 
-# --- «Из текста» (литература, 8.3): метки из текста статьи ---
+# --- метки из текста статьи (литература, 8.3) ---
 
 _PANDOC = re.compile(r"\[([^\[\]]*@[^\[\]]*)\]")
 _PANDOC_KEY = re.compile(r"(?:^|[\s;,\-])-?@([A-Za-z0-9_][\w:.#$%&+?<>~/\-]*)")
@@ -186,8 +208,4 @@ def scan(text: str) -> list[str]:
             key = part.strip()
             if key:
                 found.append((offset + m.group(1).find(part), key))
-    out: list[str] = []
-    for _, key in sorted(found):
-        if key not in out:
-            out.append(key)
-    return out
+    return list(dict.fromkeys(key for _, key in sorted(found)))

@@ -1,7 +1,7 @@
 """«Отправить» в Zotero (литература, lit-37; спецификация 9.6). Только создание: amemo не правит и не удаляет ничего,
 что в Zotero есть, и не заменяет файл (If-None-Match: *). Запрос записи уходит только по нажатию человека.
 
-  preview(conn, store, records=…, library=…) — «Создать 28» и «Уже есть: 12», число и размер файлов.
+  preview(conn, store, records=…, library=…) — «Отправить 28» и «Уже есть: 12», число и размер файлов.
   send(conn, store, records=…, files=…, library=…) — элементы (и файлы, когда Zotero запомнил разрешение); files:
     stored («С файлами»), linked («Ссылками», только личная библиотека и путь Windows), none («Без файлов»).
   files(conn, store, mode=…, library=…) — «Передать файлы» (stored) и выходы «Ссылками» и «Без файлов» для файлов,
@@ -158,15 +158,18 @@ def _linked_in_zotero(conn, atom, library: str) -> bool:
 
 
 def _own_file(conn, atom) -> tuple | None:
-    """Собственный файл карточки: (object_id, n, digest, size, имя) первого источника-файла без цитаты."""
+    """Собственный файл карточки, каким он лежит сейчас (cards.present): (object_id, n, digest, size, имя) первого
+    источника-файла без цитаты."""
     payload = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()[0]
     for s in payload.get("sources") or []:
         ref = s.get("object")
         if not (isinstance(ref, str) and ref.startswith("obj:")) or s.get("quote"):
             continue
+        oid = objects.object_uuid(ref)
+        n, _ = cards.present(conn, oid, s.get("object_version"))
         row = conn.execute("SELECT v.object_id, v.n, v.digest, v.size, o.original_name FROM object_version v JOIN "
                            "object o ON o.id = v.object_id WHERE v.object_id = %s AND v.n = %s AND v.digest IS NOT "
-                           "NULL", (objects.object_uuid(ref), s.get("object_version"))).fetchone()
+                           "NULL", (oid, n)).fetchone()
         if row is not None:
             return row
     return None
@@ -218,10 +221,10 @@ def preview(conn: psycopg.Connection, store, *, records: list | None = None, lib
 
 
 def _windows_path(conn, digest: str) -> str | None:
-    """Путь Windows живого места файла, который виден Zotero (для «Ссылками»)."""
+    """Путь Windows живого места файла, который виден Zotero (для «Ссылками»): место хранит прямые косые."""
     for place in places.live(conn, digest):
-        if place.host == "windows":
-            return place.value
+        if place.host == "win":
+            return place.value.replace("/", "\\")
     return None
 
 
@@ -273,7 +276,7 @@ def _stop(e: WriteError) -> ReadError:
 
 def send(conn: psycopg.Connection, store, *, records: list | None = None, files: str = "stored",
          library: str = "user", base: str | None = None) -> dict:
-    """«Создать 28»: элементы и, когда можно, их файлы. Ответ: {created, there, not_sent, not_linked, remember}."""
+    """«Отправить 28»: элементы и, когда можно, их файлы. Ответ: {created, there, not_sent, not_linked, remember}."""
     if files not in MODES:
         raise ReadError("bad_request", f"files: one of {', '.join(MODES)}", 400)
     if library != "user" and files == "linked":
@@ -286,7 +289,7 @@ def send(conn: psycopg.Connection, store, *, records: list | None = None, files:
 
 @contextmanager
 def _alone(conn):
-    """Одна отправка за раз (repairs-docs-0): окно разрешения ждёт до 5 минут, и вторая «Создать» с той же старой
+    """Одна отправка за раз (repairs-docs-0): окно разрешения ждёт до 5 минут, и вторая «Отправить» с той же старой
     картиной сделала бы каждый элемент дважды. Занято — zotero_sending."""
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (SEND_LOCK,)).fetchone()[0]:
         raise ReadError("zotero_sending", "a sending to Zotero runs already")
@@ -460,15 +463,15 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
           base: str | None = None, records: list | None = None) -> dict:
     """Файлы, которые не ушли (zotero_sent: asked или failed). stored — «Передать файлы»: окно разрешения; ключ на один
     раз — amemo не пишет ничего, счёт прежний (remember false); linked — «Ссылками»; none — «Без файлов»: строка
-    уходит. records — только файлы этих карточек (окно одной карточки), без него — все. Ответ: {not_sent, not_linked,
-    remember}."""
+    уходит. records — только файлы этих карточек (окно одной карточки), без него — все. Ответ: {files — сколько ушло,
+    привязано или снято, not_sent, not_linked, remember}."""
     if mode not in MODES:
         raise ReadError("bad_request", f"mode: one of {', '.join(MODES)}", 400)
     chosen = _chosen(conn, records)
     if mode == "none":
-        conn.execute("UPDATE zotero_sent SET file = 'none' WHERE " + _waiting_sql(chosen),
-                     (library, *([chosen] if chosen is not None else [])))
-        return {"not_sent": 0, "not_linked": 0, "remember": False}
+        gone = conn.execute("UPDATE zotero_sent SET file = 'none' WHERE " + _waiting_sql(chosen),
+                            (library, *([chosen] if chosen is not None else []))).rowcount
+        return {"files": gone, "not_sent": 0, "not_linked": 0, "remember": False}
     if library != "user" and mode == "linked":
         raise ReadError("bad_request", "a group keeps no links to files", 400)
     base = base or zfiles._base()
@@ -479,7 +482,7 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
 
 def _files(conn, store, mode: str, library: str, base: str, state, chosen: list | None = None) -> dict:
     writer = _Writer(library, base, state.server_id, None, conn)
-    result = {"not_sent": 0, "not_linked": 0, "remember": False}
+    result = {"files": 0, "not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()
         rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE "
@@ -493,7 +496,8 @@ def _files(conn, store, mode: str, library: str, base: str, state, chosen: list 
         jobs = []
         for atom, item_key, attachment, state in rows:
             own = _own_file(conn, atom)
-            if own is None:
+            if own is None:                         # the card lost its file: the row waits until «Без файлов»
+                result["not_linked" if mode == "linked" else "not_sent"] += 1
                 continue
             # Zotero is asked whether the attachment is there (repairs-docs-3): a failed upload and an interrupted
             # sending both leave one, whatever the row says
@@ -525,6 +529,7 @@ def _files(conn, store, mode: str, library: str, base: str, state, chosen: list 
                 if job.get("attached"):
                     conn.execute("UPDATE zotero_sent SET file = 'linked' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
+                    result["files"] += 1
                 elif job.get("no_link"):
                     conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
@@ -532,8 +537,11 @@ def _files(conn, store, mode: str, library: str, base: str, state, chosen: list 
                 else:
                     result["not_linked"] += 1       # Zotero refused the link: the file is offered again
         else:
-            _upload_files(conn, store, writer, [j for j in jobs if j.get("attached")], library, result)
-            result["not_sent"] += sum(1 for j in jobs if not j.get("attached"))
+            ready = [j for j in jobs if j.get("attached")]
+            missed = result["not_sent"]
+            _upload_files(conn, store, writer, ready, library, result)
+            result["files"] = len(ready) - (result["not_sent"] - missed)
+            result["not_sent"] += len(jobs) - len(ready)
     except WriteError as e:
         raise _stop(e) from None
     return result

@@ -1,5 +1,5 @@
 """Personal write destinations. Owner and operation origin come from the service session."""
-from .. import api, crystals, ids, team, visibility
+from .. import api, crystals, ids, rights, team, visibility
 
 NAMES = {p: crystals.DEFAULT_NAMES[p]["ru"] for p in ("inbox", "agent_inbox", "catalyst")}
 
@@ -44,7 +44,7 @@ def listing(conn, owner):
 
 def assign(conn, owner, purpose, crystal):
     """Point the inbox or the agent inbox at another active crystal of this computer. A crystal serves one purpose;
-    a connected team crystal is never a personal destination. Catalyst's memory stays in its own crystal: moving it
+    a connected cloud crystal is never a personal destination. Catalyst's memory stays in its own crystal: moving it
     would change what every earlier chat and unfinished job may read (deviation from plan 01, see the PR)."""
     if not isinstance(purpose, str) or purpose not in NAMES:
         raise api.BadRequest("purpose: inbox, agent_inbox or catalyst")
@@ -63,7 +63,7 @@ def assign(conn, owner, purpose, crystal):
         crystals.require_active(conn, target, lock="FOR UPDATE")
         if conn.execute("SELECT to_regclass('remote') IS NOT NULL").fetchone()[0] and conn.execute(
                 "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
-            raise api.Forbidden("a team crystal cannot be a personal destination")
+            raise api.Forbidden("a cloud crystal cannot be a personal destination")
         if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal=%s AND NOT (owner=%s AND purpose=%s)",
                         (target, owner, purpose)).fetchone():
             raise api.Conflict("destination taken", code="destination_taken")
@@ -76,9 +76,12 @@ def destination(explicit, bound, *, external, defaults, allowed):
     target = explicit if explicit is not None else bound
     if target is None:
         target = defaults.get("agent_inbox" if external else "inbox")
-    if target is None or target not in allowed:
-        raise api.Forbidden("destination unavailable")
-    return target
+    if target is not None and target in allowed:
+        return target
+    if external and explicit is None and bound is None:
+        raise api.Forbidden("the crystal for new records of agents is closed here: name another one in crystal, or "
+                            "ask the person to open it in the amemo settings")
+    raise api.Forbidden("destination unavailable")
 
 
 def for_submit(conn, proposals, explicit, *, bound=None, external, owner):
@@ -90,14 +93,19 @@ def for_submit(conn, proposals, explicit, *, bound=None, external, owner):
         return explicit
     roles = ensure(conn, owner)
     active = {r[0] for r in conn.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
-    granted = visibility.current()
-    if granted is not None:
-        active.intersection_update(granted)
+    granted, writable = visibility.current(), rights.writable()
     if explicit is not None:
         explicit = crystals.as_id(explicit)
         if granted is not None and explicit not in granted:
-            raise api.Forbidden("destination unavailable")
+            raise api.Missing("no such crystal")
         crystals.require_active(conn, explicit)
+    named = explicit if explicit is not None else bound
+    if named in active and (granted is None or named in granted):
+        rights.require(conn, [named])                 # only read: said in words, not «destination unavailable»
+    if granted is not None:
+        active.intersection_update(granted)
+    if writable is not None:
+        active.intersection_update(writable)
     target = destination(explicit, bound, external=external, defaults=roles, allowed=active)
     if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal=%s AND purpose='catalyst'", (target,)).fetchone():
         raise api.Forbidden("use the personal memory action")

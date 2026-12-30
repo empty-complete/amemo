@@ -1,4 +1,5 @@
-"""Specialist identities and owner-local eligibility. Definitions never contain grants."""
+"""Specialist identities and owner-local eligibility. Definitions never contain grants. The person rewrites the task of
+a built-in one in their own words (tasks of the settings); its factory instruction stays under them."""
 
 import json
 import re
@@ -26,17 +27,20 @@ def identifier(value):
     return value
 
 
-def english(value):
+TASK = 600                  # characters of a rewritten task
+
+
+def words(value, most=2400):
+    """The words of the person, in any language. They may leave the computer in a file: no key, address or path."""
     if (
         not isinstance(value, str)
-        or not 1 <= len(value.strip()) <= 2400
-        or not value.isascii()
+        or not 1 <= len(value.strip()) <= most
         or any(not c.isprintable() and c != "\n" for c in value)
         or PRIVATE.search(value)
         or private.marked(value)
         or private.secret_like(value)
     ):
-        raise Refused("portable_english_text_required")
+        raise Refused("helper_text_refused")
     return value
 
 
@@ -46,7 +50,7 @@ def validate_role(value):
     if identifier(value["id"]) in ROLES:
         raise Refused("reserved_role")
     for field in TEXT_KEYS:
-        english(value[field])
+        words(value[field])
     for key, allowed in (("tools", ("open_sources",)), ("sources", ("selection", "draft", "document"))):
         items = value[key]
         if (
@@ -89,6 +93,27 @@ def factory():
             else purpose[key] + ". Use only the selected evidence.",
         )
     return roles
+
+
+def task(conn, owner, key) -> str | None:
+    """What the person wrote instead of the task of this built-in helper."""
+    return config_for(conn, owner).get("tasks", {}).get(key)
+
+
+def told(text) -> str:
+    """The part of an instruction for a rewritten task; nothing for one that stands as it came."""
+    return "" if not text else (
+        "\nThe owner rewrote the task of this helper. Where it differs from the above, follow it, and keep the "
+        "required form of the answer and the tools. The task: " + json.dumps(text, ensure_ascii=False)
+    )
+
+
+def works(conn, owner, key) -> bool:
+    """The switch «Работает» of a helper."""
+    row = conn.execute(
+        "SELECT archived FROM catalyst_role_state WHERE owner=%s AND role_id=%s", (owner, key)
+    ).fetchone()
+    return not (row and row[0])
 
 
 def archive_candidate(idle_days, *, pinned, running):
@@ -146,7 +171,8 @@ def catalog(conn, owner, registry):
         {
             **role,
             "builtin": key in ROLES,
-            "available": key in implemented or (key not in ROLES and bool(states.get(key, {}).get("connection_id"))),
+            "task": config.get("tasks", {}).get(key),
+            "available": key in implemented or key not in ROLES,
             **(
                 {
                     "archived": False,

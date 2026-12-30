@@ -4,11 +4,12 @@ import uuid
 
 import pytest
 
-from amemo import db, embed, records
+from amemo import db, duplicates, embed, records, search
 from amemo.check import Proposal, level1, level4
 from amemo.check.report import Report
 from check_support import atom, entity
 from conftest import FakeProvider
+from test_visibility_sets import _whole_scans
 
 AGENT = "model:tester"
 WIND = "Ветровое давление для района II равно 0,30 кПа"
@@ -100,6 +101,49 @@ def test_stop_words_only_label_has_no_text_candidates(kb):
     stored(kb, atom("@old", label=lab("и в на")))
     issues, _ = run(kb, atom("@a1", label=lab("и в на")))
     assert issues == []
+
+
+def test_a_waiting_edit_is_not_compared(kb):
+    ids = stored(kb, atom("@old", label=lab(WIND)))
+    waiting = {k: v for k, v in atom("@old", label=lab("Совсем другая подпись")).items() if k not in ("ref", "sources")}
+    records.commit(kb, [records.Item("atom", waiting, ids["@old"], review_state="pending")], agent=AGENT)
+    issues, _ = run(kb, atom("@a1", label=lab(WIND_NEW)))
+    assert codes(issues) == [("duplicate", "warning", "@a1")]
+
+
+# --- сколько читает проверка ---
+
+def bodies_read(kb, monkeypatch, call) -> list[list[str]]:
+    """Полные чтения atom_revision в плане каждого запроса call, который берёт тела записей."""
+    asked, plain = [], kb.execute
+    with monkeypatch.context() as watched:
+        watched.setattr(kb, "execute", lambda q, *args, **kw: (asked.append((q, args)), plain(q, *args, **kw))[1])
+        call()
+    with kb.transaction():
+        # на малой базе планировщик и сам читает всё подряд: запретить то, без чего можно обойтись
+        for setting in ("enable_seqscan", "enable_hashjoin", "enable_mergejoin"):
+            kb.execute(f"SET LOCAL {setting} = off")
+        plans = [kb.execute("EXPLAIN (FORMAT JSON) " + q, *args).fetchone()[0][0]["Plan"] for q, args in asked
+                 if "payload" in q and ("atom_revision" in q or "atom_current" in q)]
+    return [_whole_scans(plan, {"atom_revision"}) for plan in plans]
+
+
+def test_only_the_records_in_question_are_read(kb, monkeypatch):
+    """Сначала — какие это записи, потом их тела: соединённое с atom_current, каждое из этих мест читало и сортировало
+    ревизии всей базы ради нескольких записей."""
+    ids = stored(kb, atom("@old", label=lab(WIND)), entity("@p", cls="person", label=lab("Соколов Иван Петрович")),
+                 entity("@q", cls="person", label=lab("Соколов И. П.")))
+    pair = duplicates.ordered(ids["@p"], ids["@q"])
+    batch = level1.check(kb, [prop(atom("@a1", label=lab(WIND_NEW)))], [], Report())
+    person = {"kind": "person", "label": lab("Соколов И. П.")}
+    found = {name: bodies_read(kb, monkeypatch, call) for name, call in {
+        "text": lambda: level4._text_rows(kb, batch.items[0]),
+        "names": lambda: duplicates.search_candidates(kb, person),
+        "pairs": lambda: duplicates._ruled(kb, [pair], {}),
+        "clear pair": lambda: duplicates.clear_blocker(kb, *pair),
+        "found": lambda: search._enrich(kb, [{"target": "atom", "record_id": str(pair[0]), "ref": f"atm:{pair[0]}"}]),
+    }.items()}
+    assert found == {"text": [[]], "names": [[], []], "pairs": [[]], "clear pair": [[]], "found": [[]]}
 
 
 # --- атомы, вектор ---

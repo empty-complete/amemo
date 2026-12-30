@@ -57,7 +57,7 @@ def run_bind(ctx, args) -> int:
         raise api.Forbidden("Catalyst's memory crystal takes no project records")
     why = binding.refusal(conn, crystals.as_id(found["id"]))
     if why is not None:
-        raise api.Forbidden(why)
+        raise why
     root = _root(args)
     try:
         path = binding.write(root, crystals.as_id(found["id"]), args.name or found["name"], force=args.force)
@@ -87,7 +87,7 @@ def run_show(ctx, args) -> int:
     data = {"root": str(root), "crystal": str(found.crystal), "name": found.name, "state": found.state,
             "personal": str(found.personal) if found.personal else None,
             "rules": binding.rules_text(found, remembered=False)}
-    ctx.emit(data, lambda d: f"{d['root']}: {d['state']}\n\n{d['rules']}")
+    ctx.emit(data, lambda d: f"{d['root']}: {d['state']}\n\n{d['rules']}", clean=False)
     return 0
 
 
@@ -122,7 +122,7 @@ def run_trust(ctx, args) -> int:
         webbrowser.open(url)
     ctx.emit({"root": str(root), "crystal": str(found.crystal), "trusted": False, "confirm_at": url},
              lambda d: f"Confirm this project in the amemo app: Settings, Crystals, Projects ({d['confirm_at']}). "
-                       "Only you can confirm it there; a command cannot.")
+                       "Only you can confirm it there; a command cannot.", clean=False)
     return 0
 
 
@@ -143,5 +143,5 @@ def run_untrust(ctx, args) -> int:
     ctx.emit({"root": str(root), "crystal": str(found.crystal), "all": args.all, "removed": removed},
              lambda d: (f"The crystal {d['crystal']} is no longer trusted for any repository on this device"
                         if d["all"] else f"{d['root']} is no longer trusted on this device")
-             + f" ({d['removed']} withdrawn)")
+             + f" ({d['removed']} withdrawn)", clean=False)
     return 0

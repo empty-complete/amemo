@@ -1,6 +1,7 @@
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { CaptureFile } from "./captureFileStore";
+import { pastedField } from "./pasted";
 import { deliveryKey } from "./quickDrafts";
 import { uploadObject } from "./uploadObject";
 
@@ -49,6 +50,7 @@ function submitAtom(
   headers?: Record<string, string>,
   links: CaptureLink[] = [],
   crystal?: string | null,
+  pasted?: { pasted?: number[][] },
 ) {
   const proposal = {
     target: "atom" as const,
@@ -57,7 +59,7 @@ function submitAtom(
   };
   return api
     .POST("/submit", {
-      body: { proposals: [proposal], links, client_key: key, ...(crystal ? { crystal } : {}) },
+      body: { proposals: [proposal], links, client_key: key, ...pasted, ...(crystal ? { crystal } : {}) },
       headers,
     })
     .then(data);
@@ -73,6 +75,8 @@ export async function submitCapture(
   links: CaptureLink[] = [],
   /** The chosen crystal of the new note; null — the main one. */
   crystal?: string | null,
+  /** The pieces of the text that were pasted, not typed (pasted.ts). */
+  pieces?: string[],
 ) {
   const sources = files.filter(cited).map((file) => ({
     ...file.uploaded,
@@ -94,21 +98,22 @@ export async function submitCapture(
   const headers = phases && {
     [PHASES_HEADER]: `device=${ms(phases.device)};session=${ms(phases.session)};key=${ms(performance.now() - keyStart)}`,
   };
+  const pasted = pastedField(text, pieces);
   checkSession();
   try {
-    return await submitAtom(payload, key, undefined, headers, links, crystal);
+    return await submitAtom(payload, key, undefined, headers, links, crystal, pasted);
   } catch (error) {
     if (!(files.length && text.trim() && error instanceof ApiError && error.code === "client_key_reused"))
       throw error;
     // Startup delivery may already have published the text while the browser was closed. Only
     // attach to the same owner's exact creation receipt, and only over that creation's revision.
     checkSession();
-    const previous = await submitAtom(plain, key, undefined, undefined, links, crystal);
+    const previous = await submitAtom(plain, key, undefined, undefined, links, crystal, pasted);
     const record = previous.records[0] as { created?: boolean; record_id?: string } | undefined;
     if (!previous.replayed || !record?.created || !record.record_id) throw error;
     delete payload.ref; // the links came with the creation; the update only adds the files
     const updateKey = await deliveryKey(id, text, files);
     checkSession();
-    return submitAtom(payload, updateKey, record.record_id);
+    return submitAtom(payload, updateKey, record.record_id, undefined, [], null, pasted);
   }
 }

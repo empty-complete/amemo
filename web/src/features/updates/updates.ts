@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
-import { ApiError } from "../../api/errors";
+import { ApiError, backupText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 
@@ -72,6 +72,10 @@ export function useUpdateActions() {
       mutationFn: async () => data(await api.POST("/updates/install")),
       onSuccess: put,
     }),
+    restart: useMutation({
+      mutationFn: async () => data(await api.POST("/updates/restart")),
+      onSuccess: put,
+    }),
     retry: useMutation({
       mutationFn: async () => data(await api.POST("/updates/retry")),
       onSuccess: put,
@@ -79,36 +83,51 @@ export function useUpdateActions() {
   };
 }
 
-// Known lines of the service's English status message (amemo/updates.py) → i18n keys; "" — the line repeats
-// the state already shown above it. Any other line stays as is, under «Service details», for diagnostics.
-const KNOWN: [RegExp, string][] = [
-  [/^No updates available\.$/, "updates.msg.none"],
-  [/^Updates have not been checked yet\.$/, "updates.never"],
+// The row uses these marks to choose its state. An empty mark needs no other words.
+export type UpdateMark = "none" | "installed_restart" | "check_limited" | "check_failed";
+const KNOWN: [RegExp, UpdateMark | ""][] = [
+  [/^No updates available\.$/, "none"],
+  [/^Updates have not been checked yet\.$/, ""],
   [
     /^(Checking for releases|Installing the update|Update installed|Restarting the service|Update failed)\.$/,
     "",
   ],
   // shown from the status field rolled_back, with the button to try again
-  [/^The update to (\S+) was rolled back: .+$/, ""],
-  [/^Installing (\S+)\.$/, "updates.msg.installing"],
-  [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
-  [/^Version (\S+) is available and the service will install it automatically\.$/, "updates.msg.auto"],
-  [/^Version (\S+) is available\. Select Update now or run amemo update install\.$/, "updates.msg.manual"],
-  [/^Update (\S+) installed\. The service will restart when idle\.$/, "updates.msg.installed"],
-  [/^Update (\S+) installed\. Restart the service\.$/, "updates.msg.installed_restart"],
-  [/^amemo was updated to (\S+)$/, "updates.msg.updated"],
-  [/^Restarting into (\S+)\.$/, "updates.msg.restarting"],
-  // the reason after the colon is the service's own diagnostic (HTTP status, network error) and stays as is
-  [/^Update check failed: (.+)\. Will retry at the next scheduled check\.$/, "updates.msg.check_failed"],
+  [/^The update to (\S+) failed: .+$/, ""],
+  [/^Installing (\S+)\.$/, ""],
+  [/^Another amemo process is installing the update\.$/, ""],
+  [/^Version (\S+) is available and the service will install it automatically\.$/, ""],
+  [/^Version (\S+) is available\. Select Update(?: now)? or run amemo update install\.$/, ""],
+  [/^Update (\S+) installed\. The service will restart when idle\.$/, ""],
+  [/^Update (\S+) installed\. Restart the service\.$/, "installed_restart"],
+  [/^amemo was updated to (\S+)$/, ""],
+  [/^Restarting into (\S+)\.$/, ""],
+  // The HTTP status or network error stays in the service log and amemo update check.
+  [/^Update check failed: GitHub: HTTP (?:403|429)\b.*$/, "check_limited"],
+  [/^Update check failed: .+$/, "check_failed"],
 ];
 
-/** Splits the service message into translatable lines ({key, v}) and the rest, shown raw. */
-export function readMessage(message: string | null | undefined) {
-  const known: { key: string; v?: string }[] = [];
+/** _install leaves the release available. Keep the raw reason for the row and the status bar. */
+export function postponed(raw: string, version: string) {
+  return (
+    raw.startsWith(`Update to ${version} postponed:`) ||
+    raw.startsWith(`Check of ${version} postponed:`) ||
+    raw.startsWith(`Update to ${version} was not installed:`)
+  );
+}
+
+const BACKUP = /^Version \S+ is available, but a backup is required\b/;
+/** A backup refusal uses the same local words as the install button; the other lines stay as they are. */
+export function readMessage(message: string | null | undefined, backupIssue?: string) {
+  const known: { key: UpdateMark; v?: string }[] = [];
   const raw: string[] = [];
   for (const line of (message ?? "").split("\n")) {
     const text = line.trim();
     if (!text) continue;
+    if (BACKUP.test(text)) {
+      raw.push(backupText(backupIssue));
+      continue;
+    }
     const hit = KNOWN.find(([re]) => re.test(text));
     if (!hit) raw.push(text);
     else if (hit[1]) known.push({ key: hit[1], v: text.match(hit[0])?.[1] });

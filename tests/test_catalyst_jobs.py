@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from amemo import crystals, db, visibility
+from amemo import crystals, db, rights, visibility
 from amemo.catalyst import dispatch, jobs, recovery, resources, scope
 
 URL = "/api/v1/catalyst/jobs"
@@ -65,7 +65,7 @@ def test_unknown_dispatch_is_visible_and_can_be_stopped_without_resending(serve,
     ticket = jobs.claim(pg, registry, owner, job, lambda: True)
     pg.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true,lease_until=now() WHERE attempt_id=%s",
                (ticket["attempt"],))
-    recovery.expired(pg, registry, owner, lambda: True)
+    recovery.expired(pg, registry, owner)
 
     pending, = client.get(URL).json()["jobs"]
     assert pending["id"] == job and pending["proposal"] is None
@@ -74,6 +74,8 @@ def test_unknown_dispatch_is_visible_and_can_be_stopped_without_resending(serve,
     action = {"action_key": "stop", "expected_version": pending["version"]}
     assert client.post(url, json={**action, "action": "confirm"}).status_code == 409
     assert client.post(url, json={**action, "action": "resume"}).status_code == 409
+    action["expected_version"] = pending["version"] - 1        # the last version an older page saw
+    assert client.post(url, json={**action, "action": "pause"}).json()["code"] == "state_conflict"
     receipt = client.post(url, json={**action, "action": "cancel"}).json()
     assert receipt["state"] == "cancelled"
     assert client.post(url, json={**action, "action": "cancel"}).json() == receipt
@@ -129,14 +131,14 @@ def test_priority_preserves_a_job_but_restoring_access_does_not_revive_it(pg, ds
         return {"scope": context["scope"], "revision": "probe/1", "inputs": {}, "tools": ["usage"]}
 
     def change(mode):
-        scope.update(pg, principal, {"version": scope.settings(pg, principal)["version"],
-                                     "crystal": str(crystal), "mode": mode, "priority": "high"})
+        rights.choose(pg, principal, "catalyst", seen=rights.version(pg, principal), crystal=crystal, mode=mode)
 
     reg.register_intent("scoped_usage", lambda snapshot: [dispatch.Step("summary", "usage")], resolve=resolve)
     body = {**BODY, "intent": "scoped_usage", "context": {"scope": {"crystals": [str(crystal)], "atoms": None}}}
     job = jobs.create(pg, reg, owner, body)["id"]
     assert recovery.tick(lambda: db.connect(dsn), reg, owner, lambda: True)
-    change("service")
+    scope.update(pg, principal, {"version": rights.version(pg, principal), "crystal": str(crystal),
+                                 "priority": "high"})
     assert jobs.inspect(pg, reg, owner, job)["state"] == "completed"
     for mode in ("deny", "service"):
         change(mode)
@@ -159,7 +161,9 @@ def test_stopping_after_one_completed_step_preserves_partial_result(pg, dsn, sto
         assert jobs.claim(pg, reg, owner, job, lambda: True) is None
     else:
         version = jobs.inspect(pg, reg, owner, job)["version"]
-        jobs.action(pg, reg, owner, job, {"action_key": "stop", "action": "cancel", "expected_version": version})
+        stop = {"action_key": "stop", "action": "cancel", "expected_version": version}
+        assert jobs.action(pg, reg, owner, job, stop)["stopped"] is True
+        assert "stopped" not in jobs.action(pg, reg, owner, job, {**stop, "action_key": "again"})
     result = jobs.inspect(pg, reg, owner, job)
     assert result["state"] == "partial"
     assert [(s["step"], s["state"]) for s in result["steps"]] == [("a", "completed")]

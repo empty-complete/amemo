@@ -1,0 +1,24 @@
+{
+  "team": {
+    "record": {
+      "server_missing": "The server does not have this version",
+      "fix": "Fix"
+    },
+    "refused": {
+      "id_taken": "The record is there already",
+      "version_there": "The record is there already",
+      "card_exists": "A card of this work is there already",
+      "cross_crystal": "It refers to a record outside this crystal",
+      "personal_reference": "It refers to a personal record",
+      "private_record": "It is a personal record",
+      "person_record": "It is a record about a person",
+      "private_mark": "It has a hidden part",
+      "object_missing": "The source file did not arrive",
+      "object_conflict": "The source file there is another one",
+      "payload_too_large": "It is too large",
+      "too_large": "It is too large",
+      "forbidden": "Your role does not allow this",
+      "client_too_old": "Update amemo"
+    }
+  }
+}

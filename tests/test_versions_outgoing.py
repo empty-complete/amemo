@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from amemo import outgoing, records, sync
+from amemo import link_review, outgoing, records, sync
 from amemo.ids import uuid7
 from sync_support import doc, publish, upload
 from sync_support import outgoing as traffic
@@ -109,6 +109,39 @@ def test_there_and_back_changes_nothing_here(two):
                                               (rid,)).fetchone()[0]
 
 
+def test_a_note_catalyst_corrected_or_split_is_published_as_the_word_of_its_person(two, monkeypatch):
+    """The server takes the basis «author» only from a person (basis_author_model): a request Catalyst carried out, a
+    letter he corrected, a kind he changed and a part he cut out do not close the way out. A text of a program leaves
+    as the program's."""
+    from amemo import authorship, derived
+    a, server = two["a"], two["server"]
+    body = {"kind": "note", "label": {"ru": "Насос"}, "summary_plain": {"ru": "О насосе"}, "basis": "author",
+            "body": {"ru": "Насос шмит ночью. Клапан течёт утром."}}
+    note = personal(a, {**body, "body": {"ru": body["body"]["ru"] + " Каталист, найди похожее."}})
+    records.commit(a.conn, [records.Item("atom", body, note)], agent=authorship.KEEPER_AGENT,
+                   check_report={"format": authorship.REQUEST_REPORT})
+    right = {**body, "body": {"ru": "Насос шумит ночью. Клапан течёт утром."}}
+    records.commit(a.conn, [records.Item("atom", right, note)], agent="model:claude-opus-5-5")
+    records.commit(a.conn, [records.Item("atom", {**right, "kind": "question"}, note)], agent="model:amemo-enrichment")
+    text = link_review.revision_text(right)
+    parts = [{"start": text.index(said), "end": text.index(said) + len(said)}
+             for said in ("Насос шумит ночью.", "Клапан течёт утром.")]
+    monkeypatch.setattr(derived, "_person", lambda agent: agent)         # as enrichment._apply_split writes the parts
+    derived.split_apply(a.conn, f"atm:{note}", parts, agent="model:amemo-enrichment", revision=4)
+    cut = [r[0] for r in a.conn.execute("SELECT atom_id FROM derived_part ORDER BY position").fetchall()]
+    program = personal(a, {**body, "label": {"ru": "Кабель"}, "body": {"ru": "Кабель лежит в лотке."},
+                           "basis": "assumed"}, agent="model:claude")
+    publish(a, [note, *cut, program])
+    a.exchange()
+    assert sync.summary(a.conn, a.crystal)["rejected"] == 0
+    wrote = dict(server.execute("SELECT r.atom_id, c.agent FROM atom_current r JOIN changeset c "
+                                "ON c.id = r.changeset_id WHERE r.atom_id = ANY(%s)",
+                                ([note, *cut, program],)).fetchall())
+    assert wrote == {**dict.fromkeys([note, *cut], a.agent), program: "model:claude.alex"}
+    assert server.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (note,)).fetchone()[0] == right["body"]["ru"]
+
+
 def test_publishing_an_imported_note_then_importing_again_writes_no_second_record(two, tmp_path):
     """Review outgoing-1: the repeated import of the same folder finds the published note as «away», also after a
     member's edit has come back without import fields."""
@@ -161,6 +194,28 @@ def test_publishing_keeps_the_links_and_sends_them_as_shown(two, monkeypatch):
     assert {k: link[k] for k in ("rel", "note", "qualifiers", "confidence")} == \
         {k: shown[k] for k in ("rel", "note", "qualifiers", "confidence")}
     assert link["dst"] == shown["target"]
+
+
+@pytest.mark.parametrize("status", ["deprecated", "rejected"])
+def test_a_machine_link_that_rests_takes_nothing_along(two, status):
+    """A link found by review rests while its end is put away or refuted: no screen shows it, so a publication neither
+    asks about that end nor sends the link, also when the end is back later."""
+    a = two["a"]
+    target, source = personal(a, doc("Цель")), personal(a, doc("Источник"))
+    link = records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{source}", "dst": f"atm:{target}"}],
+                          agent=link_review.PUBLISHER).links[0]
+    assert [m["ref"] for m in sync.publish_preview(a.conn, "team", [f"atm:{source}"])["missing"]] == [f"atm:{target}"]
+    records.set_status(a.conn, "atom", target, status, agent=a.agent)
+    preview = sync.publish_preview(a.conn, "team", [f"atm:{source}"])
+    assert (preview["missing"], preview["chain"], preview["home_links"]) == ([], [], [])
+    assert [i["links"] for i in preview["outgoing"]] == [[]]
+    publish(a, [source])
+    assert crystal_of(a.conn, source) == a.crystal and crystal_of(a.conn, target) != a.crystal
+    assert sync.links_home(a.conn, a.crystal) == {link}
+    a.exchange()
+    records.set_status(a.conn, "atom", target, "needs_review", agent=a.agent)
+    a.exchange()
+    assert two["server"].execute("SELECT count(*) FROM link WHERE src_atom = %s", (source,)).fetchone()[0] == 0
 
 
 def test_publishing_keeps_the_author_of_the_text(two):

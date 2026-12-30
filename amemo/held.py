@@ -9,7 +9,8 @@
 
   configure(state) — папка состояния службы или команды (держит held/ и held-folders.json).
   take(conn, store, file, name, source=…, agent=…) — байты временного файла file → объект и версия, место или
-    придержанные байты; временный файл забирается (переносится или удаляется).
+    придержанные байты; временный файл забирается (переносится или удаляется). cut в ответе — искали не везде: папка
+    больше SEARCH_MAX записей или папок больше FOLDERS_MAX.
   file_of(digest) — придержанные байты этого отпечатка или None (objects.locate смотрит и их).
   bind_folder(conn, store, folder, agent=…) — «Указать папку»: каждый придержанный файл, найденный там, получает место
     и отпускается; папка запоминается.
@@ -25,17 +26,18 @@ import json
 import os
 import shutil
 import unicodedata
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
 
-from . import objects, places
+from . import cards, objects, places
 from .ocfl_store import ObjectStore
 
 _ROOT: list[Path] = []
 SEARCH_MAX = 20_000           # записей папки на один поиск: поиск не обходит весь диск
-FOLDERS_MAX = 20              # запомненных папок «Указать папку»
+FOLDERS_MAX = 200             # папок одного поиска; столько же папок помнит «Указать папку»
 
 
 class HeldError(ValueError):
@@ -97,25 +99,40 @@ def _remember(folder: Path) -> None:
         pass
 
 
-def _folders(conn, docs: Path | None) -> list[Path]:
-    """Где искать: папка документов, папки известных мест, запомненные папки — без повторов."""
-    out: list[Path] = []
-    if docs is not None:
-        out.append(Path(docs))
+def _inside(folder: Path, known: dict[str, Path]) -> bool:
+    """Папка лежит в одной из known, и обход той читает и её: скрытую папку по дороге _files пропускает."""
+    for name, outer in zip(reversed(folder.parts), folder.parents):
+        if name.startswith("."):
+            return False
+        if os.path.normcase(str(outer)) in known:
+            return True
+    return False
+
+
+def _folders(conn, docs: Path | None, *, cut: list | None = None) -> list[Path]:
+    """Где искать: папка документов, запомненные папки, папки известных мест (сначала последние) — без повторов и не
+    больше FOLDERS_MAX. Папок больше — сначала те, что не лежат внутри другой. Осталась папка, которую обход взятых
+    не прочтёт, — отметка в cut (True)."""
+    out = ([Path(docs)] if docs is not None else []) + [Path(p) for p in _remembered()]
     if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is not None:
-        for host, value in conn.execute("SELECT DISTINCT host, value FROM object_place WHERE kind = 'path' AND "
-                                        "gone_at IS NULL LIMIT 200").fetchall():
+        for host, value in conn.execute(
+                "SELECT host, regexp_replace(value, '[^/]*$', '') FROM object_place WHERE kind = 'path' "
+                "AND gone_at IS NULL GROUP BY 1, 2 ORDER BY max(added_at) DESC").fetchall():
             path = places.path_of(host, value)
             if path is not None:
-                out.append(Path(path).parent)
-    out.extend(Path(p) for p in _remembered())
-    seen, unique = set(), []
+                out.append(Path(path))
+    unique: dict[str, Path] = {}
     for folder in out:
-        key = os.path.normcase(str(folder))
-        if key not in seen and folder.is_dir():
-            seen.add(key)
-            unique.append(folder)
-    return unique
+        unique.setdefault(os.path.normcase(str(folder)), folder)
+    order = list(unique)
+    if len(order) > FOLDERS_MAX:
+        # the walk of an outer folder reads the folders inside it: these get only the slots that are left
+        order.sort(key=lambda key: _inside(unique[key], unique))
+    # gone folders count too: on a share that does not answer each is_dir waits, so their number is limited
+    taken = {key: unique[key] for key in order[:FOLDERS_MAX]}
+    if cut is not None and not all(_inside(unique[key], taken) for key in order[FOLDERS_MAX:]):
+        cut.append(True)
+    return [folder for folder in taken.values() if folder.is_dir()]
 
 
 def _sha(file: Path) -> str | None:
@@ -126,47 +143,109 @@ def _sha(file: Path) -> str | None:
         return None
 
 
-def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int = SEARCH_MAX,
-            cut: list | None = None) -> Path | None:
-    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток. limit — записей одной
-    папки; поиск, остановленный на нём, отмечается в cut (True)."""
-    want = _nfc(name)
-    same_size: list[Path] = []
+PAUSE = 200                   # записей папки между паузами поиска: работа со «Стоп» идёт короткими шагами
+
+
+def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tuple[Path, int] | None]:
+    """(файл, размер) — файлы папок с размером из sizes; None — место для паузы. limit — записей одной папки: дальше
+    её подпапки не читаются, и это отмечается в cut (True). Папки автобэкапа не читаются (places.in_backup): файл
+    бэкапа стал бы местом документа, придержанные байты ушли бы, а ротация удалила бы и его."""
+    walked: set[str] = set()
     for folder in folders:
+        if places.in_backup(folder):
+            continue
         seen = 0
         for here, dirs, files in os.walk(folder):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not places.in_backup(d)]
+            key = os.path.normcase(here)
+            if key in walked:                    # a folder inside one of the former
+                continue
+            if seen > limit:
+                cut.append(True)
+                break
+            walked.add(key)
+            yield None
             for entry in files:
                 seen += 1
+                if seen % PAUSE == 0:
+                    yield None
                 file = Path(here) / entry
                 try:
                     st = file.stat()
                 except OSError:
                     continue
                 # a file that is only online is not read: the search would make the cloud drive download it
-                if st.st_size != size or file.is_symlink() or places.online_only(file, st):
-                    continue
-                if _nfc(entry) == want and _sha(file) == digest:
-                    return file
-                same_size.append(file)
-            if seen > limit:
-                if cut is not None:
-                    cut.append(True)
-                break
-    return next((f for f in same_size if _sha(f) == digest), None)
+                if st.st_size in sizes and not file.is_symlink() and not places.online_only(file, st):
+                    yield file, st.st_size
+
+
+def search(folders: list[Path], wanted: list[tuple[str, str, int]], *, limit: int,
+           cut: list | None = None) -> Iterator[tuple[str, Path] | None]:
+    """Файлы для wanted (отпечаток, имя, размер), все за один обход папок: сначала то же имя и размер, потом тот же
+    размер и отпечаток. Находка — (отпечаток, файл), каждый отпечаток один раз; None — место для паузы. limit —
+    записей одной папки; кто-то не нашёлся, а папка пройдена не до конца, — отметка в cut (True)."""
+    named: dict[tuple[str, int], set[str]] = {}
+    sized: dict[int, set[str]] = {}
+    for digest, name, size in wanted:
+        named.setdefault((_nfc(name), size), set()).add(digest)
+        sized.setdefault(size, set()).add(digest)
+    every = {digest for digest, _, _ in wanted}
+    found: set[str] = set()
+    hashed: dict[Path, str | None] = {}
+    others: list[tuple[Path, int]] = []
+    stopped: list = []
+    for entry in _files(folders, sized, limit=limit, cut=stopped) if wanted else ():
+        if entry is None:
+            yield None
+            continue
+        file, size = entry
+        same = named.get((_nfc(file.name), size))
+        if same:
+            sha = hashed[file] = _sha(file)
+            if sha is not None and sha in same and sha not in found:
+                found.add(sha)
+                yield sha, file
+                if len(found) == len(every):
+                    return
+        others.append((file, size))
+    for file, size in others:
+        if sized[size] <= found:
+            continue
+        sha = hashed[file] if file in hashed else _sha(file)
+        if sha is not None and sha in sized[size] and sha not in found:
+            found.add(sha)
+            yield sha, file
+        else:
+            yield None
+    if stopped and cut is not None and len(found) < len(every):
+        cut.append(True)
+
+
+def _search_all(folders: list[Path], wanted: list[tuple[str, str, int]], *, limit: int,
+                cut: list | None = None) -> dict[str, Path]:
+    """{отпечаток: файл} — search без пауз."""
+    return dict(got for got in search(folders, wanted, limit=limit, cut=cut) if got is not None)
+
+
+def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int | None = None,
+            cut: list | None = None) -> Path | None:
+    """Файл с теми же байтами (_search_all); предел папки без limit — SEARCH_MAX."""
+    return _search_all(folders, [(digest, name, size)], limit=SEARCH_MAX if limit is None else limit,
+                       cut=cut).get(digest)
 
 
 def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, source: str,
          agent: str) -> dict:
     """Байты без пути → объект и версия (описание модуля). Ответ: id, version, name, created, state (in_place или
-    no_place). Из поля записи (capture) читаются страницы карточки: «Запомнить» ждёт этого ответа, остальные страницы
-    прочтёт сверка цитаты."""
+    no_place) и у no_place — cut, если искали не везде. Из поля записи (capture) читаются страницы карточки:
+    «Запомнить» ждёт этого ответа, остальные страницы прочтёт сверка цитаты."""
     only = objects.COVER_PAGES if source == "capture" else None
     name = _nfc(Path(name.replace("\\", "/")).name) or "file"
     size = file.stat().st_size
     with open(file, "rb") as f:
         digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
-    found = _search(_folders(conn, store.docs), name, size, digest)
+    cut: list = []
+    found = _search(_folders(conn, store.docs, cut=cut), name, size, digest, cut=cut)
     if found is not None and places.counts(found):
         got = objects.add_file(conn, store, found, agent=agent, only=only)
         file.unlink(missing_ok=True)
@@ -185,8 +264,11 @@ def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *,
     with conn.transaction():
         conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, %s, %s) "
                      "ON CONFLICT (digest) DO NOTHING", (digest, name, size, source, _now()))
+    from . import moved
+    moved.arrived(conn, store, digest)
     return {"id": str(got.version.object_id), "version": got.version.n, "name": name,
-            "created": got.version.created, "state": "no_place"}
+            "created": got.version.created, "state": "no_place",
+            **({"cut": True} if cut and found is None else {})}
 
 
 def release(conn, digest: str) -> None:
@@ -205,9 +287,14 @@ def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None
         if conn.execute("SELECT 1 FROM object_held WHERE digest = %s", (digest,)).fetchone():
             release(conn, digest)
         return
+    hold_copy(conn, file, digest, name)
+
+
+def hold_copy(conn: psycopg.Connection, file: Path, digest: str, name: str) -> bool:
+    """Придержать проверенную копию, в том числе перед отменой привязки к папке."""
     base = root()
     if base is None:
-        return
+        return False
     target = base / _name(digest)
     try:
         base.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -216,13 +303,14 @@ def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None
             shutil.copyfile(file, part)
             if _sha(part) != digest:             # the file changed while it was copied: nothing is held
                 part.unlink(missing_ok=True)
-                return
+                return False
             os.replace(part, target)
     except OSError:
-        return                                   # the file stays added with its place, as before
+        return False
     with conn.transaction():
         conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, 'picker', %s) "
                      "ON CONFLICT (digest) DO NOTHING", (digest, _nfc(name), target.stat().st_size, _now()))
+    return True
 
 
 def _held(conn, digests: list[str] | None = None) -> list[tuple[str, str, int]]:
@@ -240,15 +328,22 @@ def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
     from .doc_jobs import FOLDER_MAX
     _remember(folder)
     bound = 0
-    for digest, name, size in _held(conn):
-        found = _search([folder], name, size, digest, limit=FOLDER_MAX, cut=cut)
-        if found is None:
-            continue
-        objects.add_file(conn, store, found, agent=agent)
-        if places.counts(found):
-            release(conn, digest)
-            bound += 1
+    files = _held(conn)
+    there = _search_all([folder], files, limit=FOLDER_MAX, cut=cut)
+    for digest, _, _ in files:
+        found = there.get(digest)
+        bound += found is not None and bind(conn, store, digest, found, agent=agent)
     return bound
+
+
+def bind(conn: psycopg.Connection, store: ObjectStore, digest: str, file: Path, *, agent: str) -> bool:
+    """Придержанные байты нашлись файлом file: он получает место, байты отпускаются. False — место не считается
+    (временная папка, корзина): байты остаются."""
+    objects.add_file(conn, store, file, agent=agent)
+    if not places.counts(file):
+        return False
+    release(conn, digest)
+    return True
 
 
 def save(conn: psycopg.Connection, store: ObjectStore, digests: list[str] | None = None) -> int:
@@ -270,19 +365,23 @@ def save(conn: psycopg.Connection, store: ObjectStore, digests: list[str] | None
     return saved
 
 
+# SQL: сколько текущих записей цитируют файл с отпечатком {digest} или держат его вложением — по индексам источников
+# и вложений. The card of the file holds it as a source without a quote (lit-15): it is not a record that cites the file
+CITED = ("(SELECT count(*) FROM (SELECT r.atom_id FROM object_version cv JOIN source s ON s.object_id = cv.object_id "
+         "JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id WHERE cv.digest = {digest} "
+         "AND NOT (s.quote IS NULL AND a.kind IN ('document', 'edition')) AND r.id = " + cards.current_sql("a.id")
+         + " UNION SELECT ar.atom_id FROM object_version cv JOIN atom_revision ar ON ar.payload->'attachments' @> "
+         "jsonb_build_array(jsonb_build_object('object', 'obj:' || cv.object_id::text)) WHERE cv.digest = {digest} "
+         "AND ar.id = " + cards.current_sql("ar.atom_id") + ") cited)")
+
+
 def drop(conn: psycopg.Connection, digests: list[str]) -> int:
     """«Удалить»: стереть придержанные байты. Файл, который цитируют записи, не удаляется: HeldError records с числом
     записей. Строки, которые не «Без места», не трогаются."""
     rows = _held(conn, digests)
     for digest, _, _ in rows:
-        # the card of the file holds it as a source without a quote (lit-15): it is not a record that cites the file
-        cited = conn.execute(
-            "SELECT count(DISTINCT r.atom_id) FROM atom_current r JOIN atom a ON a.id = r.atom_id "
-            "JOIN object_version v ON v.digest = %s WHERE "
-            "EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = v.object_id AND "
-            "  NOT (s.quote IS NULL AND a.kind IN ('document', 'edition'))) OR "
-            "r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || v.object_id::text))",
-            (digest,)).fetchone()[0]
+        cited = conn.execute("SELECT " + CITED.format(digest="d.digest") + " FROM (SELECT %s::text AS digest) d",
+                             (digest,)).fetchone()[0]
         if cited:
             raise HeldError(f"{cited} records cite the file", "records", cited)
     for digest, _, _ in rows:
@@ -295,3 +394,10 @@ def waiting(conn: psycopg.Connection) -> tuple[int, int]:
         return 0, 0
     count, size = conn.execute("SELECT count(*), coalesce(sum(size), 0) FROM object_held").fetchone()
     return int(count), int(size)
+
+
+def files(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
+    """Файлы, которые ждут места, для «Сохранить» и «Удалить»; cited — сколько записей держит файл: не удаляется."""
+    rows = conn.execute("SELECT h.digest, h.name, h.size, " + CITED.format(digest="h.digest") + " FROM object_held h "
+                        "ORDER BY h.held_at, h.digest LIMIT %s", (limit,)).fetchall()
+    return [{"digest": digest, "name": name, "size": size, "cited": cited} for digest, name, size, cited in rows]

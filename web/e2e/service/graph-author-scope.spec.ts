@@ -1,14 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
-
-/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
-async function pickAuthor(page: import("@playwright/test").Page, name: string) {
-  await page
-    .locator("main")
-    .getByRole("button", { name: /Чьи записи/ })
-    .click();
-  await page.getByRole("option", { name, exact: true }).click();
-}
+import { pickAuthor } from "../select";
 
 // The author scope (All / Mine / Agents / Keeper) on the real service and sample filters by current writer. Hidden records and
 // their links are neither drawn, picked nor reached from the keyboard; every record keeps its place in the layout, and
@@ -184,7 +176,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     // Arrow navigation can pan the camera to a neighbour; another author scope fits its own records again.
     await map.press("Escape");
-    await pickAuthor(page, "AI");
+    await pickAuthor(page, "Агенты");
     await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
       nodes
@@ -225,16 +217,16 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
 });
 
 for (const width of [390, 412]) {
-  test(`${width}px: the heading stays on one line, apart from the author switch, and the map keeps its height`, async ({
+  test(`${width}px: the heading stays on one line, apart from the filters, and the map keeps its height`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("./?author=mine");
     const name = page.locator(".home__intro h1");
-    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
-    await expect(author).toBeVisible();
+    const filters = page.getByRole("button", { name: /^Фильтры/ });
+    await expect(filters).toBeVisible();
     const n = await name.boundingBox();
-    const a = await author.boundingBox();
+    const a = await filters.boundingBox();
     if (!n || !a) throw new Error("no header boxes");
     const line = await name.evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight) || 40);
     expect(n.height).toBeLessThanOrEqual(line + 1); // one line

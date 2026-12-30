@@ -1,13 +1,35 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
+import { SettingsMessage } from "./Message";
 import { settingsWindow } from "./store";
 import { TagsSection } from "./TagsSection";
+
+const Page = () => (
+  <>
+    <TagsSection />
+    <SettingsMessage />
+  </>
+);
+
+afterEach(() => {
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+});
+
+async function choose(user: ReturnType<typeof userEvent.setup>, tag: string, name = "Переименовать") {
+  const button = await screen.findByRole("button", { name: `Ещё, #${tag}` });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
 
 const TEAM = "0190a000-0000-7000-8000-00000000c0de";
 
@@ -34,9 +56,9 @@ beforeEach(() => {
 
 test("every tag by name with its count; the search narrows by any part, # and case aside", async () => {
   tagged(["метрология", "зима"], ["метрология"], ["Зима2"], ["зима10"], ["авиа"]);
-  await renderWithApp(<TagsSection />);
+  await renderWithApp(<Page />);
   await waitFor(() => expect(rows()).toHaveLength(5));
-  expect(rows().map((r) => r.querySelector(".cryrow__name")?.textContent)).toEqual([
+  expect(rows().map((r) => r.querySelector(".setitem__name")?.textContent)).toEqual([
     "#авиа",
     "#зима",
     "#Зима2",
@@ -49,17 +71,21 @@ test("every tag by name with its count; the search narrows by any part, # and ca
   await user.type(search, "#МЕТ");
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent("#метрология");
-  await user.clear(search);
+  await user.click(screen.getByRole("button", { name: "Очистить" }));
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
   await user.type(search, "олог");
   expect(rows()).toHaveLength(1);
   await user.type(search, "x");
-  expect(screen.getByText("Такого тега нет")).toBeInTheDocument();
+  expect(screen.getByText("Ничего не нашлось")).toBeInTheDocument();
 });
 
 test("no tags at all says how to make one", async () => {
-  await renderWithApp(<TagsSection />);
-  expect(await screen.findByText("Тегов пока нет. Напишите #тег в заметке.")).toBeInTheDocument();
+  const { router } = await renderWithApp(<Page />);
+  expect(await screen.findByText("Тегов пока нет. Напишите #тег в записи")).toBeInTheDocument();
   expect(screen.queryByRole("searchbox")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/new"));
 });
 
 test("past 500 rows the list stops and says so", async () => {
@@ -68,25 +94,54 @@ test("past 500 rows the list stops and says so", async () => {
       HttpResponse.json(Array.from({ length: 600 }, (_, i) => ({ tag: `t${i}`, count: 1 }))),
     ),
   );
-  await renderWithApp(<TagsSection />);
+  await renderWithApp(<Page />);
   await waitFor(() => expect(rows()).toHaveLength(500));
   expect(screen.getByText("Показаны первые 500 из 600. Уточните поиск.")).toBeInTheDocument();
 });
 
 test("a failed load offers a retry", async () => {
   server.use(http.get("*/api/v1/tags", () => problem(500, "internal")));
-  await renderWithApp(<TagsSection />);
+  await renderWithApp(<Page />);
   expect(await screen.findByRole("button", { name: "Повторить" })).toBeInTheDocument();
 });
 
-test("the pencil is there only for the person of the app on this machine", async () => {
+test("«Переименовать» is there only for the person of the app on this machine", async () => {
   tagged(["метрология"]);
-  await renderWithApp(<TagsSection />);
-  await waitFor(() => expect(rows()).toHaveLength(1));
-  expect(screen.queryByRole("button", { name: "Переименовать #метрология" })).toBeNull();
+  const { router } = await renderWithApp(<Page />);
+  const user = userEvent.setup();
+  const more = await screen.findByRole("button", { name: "Ещё, #метрология" });
+  await waitFor(() => expect(more).toBeEnabled());
+  await user.click(more);
+  expect(await screen.findAllByRole("menuitem")).toHaveLength(1);
+  await user.click(screen.getByRole("menuitem", { name: "Показать записи" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+  expect(router.state.location.search).toMatchObject({ tag: ["метрология"] });
 });
 
-test("rename in the row: Esc cancels and keeps Settings open, the same name sends nothing", async () => {
+test("tag rows split cards from records and open the matching list", async () => {
+  tagged(["зима"], ["зима"]);
+  const card = db.records.find((r) => r.kind_or_class === "document");
+  if (!card) throw new Error("Missing sample document");
+  card.tags = ["зима", "отчёт"];
+  db.views[card.ref] = { payload: { kind: "document", bib: { type: "report" } } } as never;
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Page />);
+  expect(await screen.findByText("2 записи, 1 документ")).toBeVisible();
+  expect(screen.getByText("1 документ")).toBeVisible();
+  const mixed = screen.getByRole("button", { name: "Ещё, #зима" });
+  await waitFor(() => expect(mixed).toBeEnabled());
+  await user.click(mixed);
+  expect(await screen.findByRole("menuitem", { name: "Показать записи" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Показать документы" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Ещё, #отчёт" }));
+  expect(await screen.findAllByRole("menuitem")).toHaveLength(1);
+  await user.click(screen.getByRole("menuitem", { name: "Показать документы" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+  expect(router.state.location.search).toMatchObject({ tag: ["отчёт"], kind: ["document"] });
+});
+
+test("rename window: Esc cancels and keeps Settings open, the same name sends nothing", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   const sent = vi.fn();
@@ -94,40 +149,63 @@ test("rename in the row: Esc cancels and keeps Settings open, the same name send
     if (request.method === "POST") sent(request.url);
   });
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  const pencil = await screen.findByRole("button", { name: "Переименовать #метрология" });
-  await user.click(pencil);
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  expect(screen.getByRole("dialog", { name: "Переименовать #метрология" })).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
+  expect(field.closest(".settings__row")).toHaveTextContent("Имя");
   expect(field).toHaveFocus();
   expect(field).toHaveValue("метрология");
-  const outer = vi.fn();
-  document.addEventListener("keydown", outer);
   await user.keyboard("{Escape}");
-  document.removeEventListener("keydown", outer);
-  expect(outer).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox")).toBeNull();
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Переименовать #метрология" })).toHaveFocus(),
-  );
-  await user.click(screen.getByRole("button", { name: "Переименовать #метрология" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Ещё, #метрология" })).toHaveFocus());
+  await choose(user, "метрология");
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(sent).not.toHaveBeenCalled();
   server.events.removeAllListeners("request:start");
 });
 
-test("a name the editor would not read as a tag is said under the row; an existing tag passes", async () => {
+test("closing a changed tag asks first and Back keeps the typed name", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  const user = userEvent.setup();
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  const field = screen.getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "metrology");
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(screen.getByText("Набранное пропадёт.").closest(".modal__foot")).toBeTruthy();
+  expect(field).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Назад" }));
+  expect(field).toHaveValue("metrology");
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await user.click(screen.getByText("Закрыть"));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(db.records[0]?.tags).toEqual(["метрология"]);
+});
+
+test("an invalid new name shows an error under the field, an existing tag passes", async () => {
   asLocalPerson();
   tagged(["метрология"], ["проект/кампус"]);
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
   await user.clear(field);
   await user.type(field, "два слова");
   expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  for (const name of ["#123", "2026-12", "12_5"]) {
+    await user.clear(field);
+    await user.type(field, name);
+    expect(field).toHaveAccessibleDescription("Нужна хотя бы одна буква");
+    expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  }
   await user.clear(field);
   await user.type(field, "проект/кампус");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -138,21 +216,40 @@ test("Enter renames: the line of what changed, the search cleared, the focus on 
   asLocalPerson();
   tagged(["метрология"], ["метрология", "зима"]);
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
+  await renderWithApp(<Page />);
   await user.type(await screen.findByRole("searchbox", { name: "Найти тег" }), "метр");
-  await user.click(screen.getByRole("button", { name: "Переименовать #метрология" }));
+  await choose(user, "метрология");
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
   await user.clear(field);
   await user.type(field, "#metrology{Enter}");
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "#метрология → #metrology. Изменено записей: 2",
-  );
+  expect(await screen.findByRole("status")).toHaveTextContent("#метрология теперь #metrology");
   expect(screen.getByRole("searchbox", { name: "Найти тег" })).toHaveValue("");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Переименовать #metrology" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Ещё, #metrology" })).toHaveFocus());
   expect(db.records[1]?.tags).toEqual(["metrology", "зима"]);
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  await waitFor(() => expect(db.records[1]?.tags).toEqual(["метрология", "зима"]));
+  expect(await screen.findByRole("status")).toHaveTextContent("#metrology теперь #метрология");
 });
 
-test("the reasons a record kept the tag are links to those records, and the links Catalyst dropped", async () => {
+test("retiring links prevents Undo without turning a successful rename into an error", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  server.use(
+    http.post("*/api/v1/tags/rename", () =>
+      answer({ from: "метрология", to: "metrology", links_retired: 2 }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  await user.clear(screen.getByRole("textbox"));
+  await user.type(screen.getByRole("textbox"), "metrology{Enter}");
+  expect(await screen.findByRole("status")).toHaveTextContent("#метрология теперь #metrology");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+});
+
+test("a partial rename links to New for decisions and to the old tag for a cloud crystal", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   server.use(
@@ -171,35 +268,38 @@ test("the reasons a record kept the tag are links to those records, and the link
   );
   const close = vi.spyOn(settingsWindow, "close");
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
+  const { router } = await renderWithApp(<Page />);
+  await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x{Enter}");
-  const status = await screen.findByRole("status");
+  const status = await screen.findByRole("alert");
+  expect(status.children).toHaveLength(2);
   const pending = within(status).getByRole("link", {
-    name: "Ждут вашего решения в проверке, тег остался: 3",
+    name: "Ждут вашего решения в «Новом», тег остался: 3",
   });
-  expect(pending.getAttribute("href")).toContain("/records?tag=");
-  expect(decodeURIComponent(pending.getAttribute("href") ?? "")).toContain("метрология");
-  expect(pending.getAttribute("href")).not.toContain("crystal=");
+  expect(pending).toHaveAttribute("href", "/news");
   const team = within(status).getByRole("link", { name: "«Команда» — облачный кристалл, тег остался: 2" });
   // the records of the cloud crystal open there, whatever the switcher says
+  expect(team.getAttribute("href")).toContain("/records?tag=");
+  expect(decodeURIComponent(team.getAttribute("href") ?? "")).toContain("метрология");
   expect(team.getAttribute("href")).toContain(`crystal=${TEAM}`);
-  expect(status).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
   rememberCrystal(TEAM);
   await user.click(pending);
   expect(close).toHaveBeenCalled();
-  expect(localStorage.getItem("amemo.crystal")).toBeNull();
+  await waitFor(() => expect(router.state.location.pathname).toBe("/news"));
+  expect(localStorage.getItem("amemo.crystal")).toBe(TEAM);
+  rememberCrystal(null);
 });
 
-test("nothing changed says so; a gone tag closes the edit; another error stays under the row", async () => {
+test("nothing changed says so; a gone tag closes the edit; another error stays under the field", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   let reply = () => answer({ from: "метрология", to: "metrology", changed: 0 });
   server.use(http.post("*/api/v1/tags/rename", () => reply()));
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
+  await renderWithApp(<Page />);
   const rename = async () => {
-    await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
+    await choose(user, "метрология");
     await user.type(screen.getByRole("textbox"), "x{Enter}");
   };
   await rename();
@@ -218,32 +318,39 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   asLocalPerson();
   tagged(["yfxer"], ["Научка"], ["Научка"]);
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await renderWithApp(<Page />);
+  await choose(user, "yfxer");
   const field = screen.getByRole("textbox");
   await user.clear(field);
   await user.type(field, "научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveTextContent("Объединить #yfxer с #Научка?");
+  expect(dialog).toHaveTextContent("Объединить #yfxer");
   expect(dialog).toHaveTextContent("1 запись получит #Научка.");
   expect(dialog).not.toHaveTextContent("останется");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
+  expect(dialog.querySelector('#tagmerge-warn .roundsign[data-tone="warning"]')).toBeInTheDocument();
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
+  const leave = holdLeaving();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await waitFor(() => expect(field).toHaveFocus());
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
   expect(screen.getByRole("textbox")).toHaveValue("научка");
   expect(db.records[0]?.tags).toEqual(["yfxer"]);
   // the edit stays open and takes the focus back
   await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
   await user.keyboard("{Enter}");
-  await user.click(
-    await within(await screen.findByRole("alertdialog")).findByRole("button", { name: /Объединить/ }),
-  );
-  expect(await screen.findByRole("status")).toHaveTextContent("#yfxer → #Научка. Изменено записей: 1");
+  const again = await screen.findByRole("alertdialog");
+  await user.click(within(again).getByRole("button", { name: /Объединить/ }));
+  await waitFor(() => expect(again.closest(".modal-overlay")).toHaveAttribute("inert"));
+  await leave.done();
+  expect(await screen.findByRole("status")).toHaveTextContent("#yfxer теперь #Научка");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(db.records[0]?.tags).toEqual(["Научка"]);
-  // once the dialog is gone the focus is on the pencil of the merged tag
-  await waitFor(() => expect(screen.getByRole("button", { name: "Переименовать #Научка" })).toHaveFocus());
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+  // once the dialog is gone the focus is on the button of the merged tag
+  await waitFor(() => expect(screen.getByRole("button", { name: "Ещё, #Научка" })).toHaveFocus());
 });
 
 test("the merge question says how many records change and how many keep the old tag", async () => {
@@ -255,8 +362,8 @@ test("the merge question says how many records change and how many keep the old 
     ),
   );
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await renderWithApp(<Page />);
+  await choose(user, "yfxer");
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "Научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
@@ -267,8 +374,8 @@ test("a merge into a tag with a space asks to rename that tag first", async () =
   asLocalPerson();
   tagged(["yfxer"], ["два слова"]);
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await renderWithApp(<Page />);
+  await choose(user, "yfxer");
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "два слова{Enter}");
   expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -278,7 +385,7 @@ test("a merge into a tag with a space asks to rename that tag first", async () =
   expect(db.records[0]?.tags).toEqual(["yfxer"]);
 });
 
-test("Esc on the edit buttons cancels the edit only, and does nothing while the rename runs", async () => {
+test("Esc asks about the changed tag only and does nothing while the rename runs", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   let release = () => {};
@@ -296,53 +403,59 @@ test("Esc on the edit buttons cancels the edit only, and does nothing while the 
   await renderWithApp(
     // biome-ignore lint/a11y/noStaticElementInteractions: stands for the settings window that Esc would close
     <div onKeyDown={(e) => e.key === "Escape" && escaped()}>
-      <TagsSection />
+      <Page />
     </div>,
   );
-  await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
+  await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x");
   await user.tab();
-  expect(screen.getByRole("button", { name: "Сохранить" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Отмена" })).toHaveFocus();
   // the first Esc may only close the tooltip of the focused button
   await user.keyboard("{Escape}");
-  if (screen.queryByRole("textbox")) await user.keyboard("{Escape}");
+  if (!screen.queryByText("Набранное пропадёт.")) await user.keyboard("{Escape}");
+  await user.click(screen.getByText("Закрыть"));
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(escaped).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Переименовать #метрология" }));
+  await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x{Enter}");
-  // the check turns into a spinner; Esc while it runs keeps the edit
-  expect(await screen.findByRole("img", { name: "Загрузка" })).toBeInTheDocument();
+  // the field waits for the answer; Esc while it runs keeps the edit
+  await waitFor(() => expect(screen.getByRole("textbox")).toHaveAttribute("aria-busy", "true"));
   await user.keyboard("{Escape}");
   expect(screen.getByRole("textbox")).toBeInTheDocument();
   expect(escaped).not.toHaveBeenCalled();
   release();
-  expect(await screen.findByText(/Изменено записей: 1/)).toBeInTheDocument();
+  expect(await screen.findByRole("status")).toHaveTextContent("#метрология теперь #metrology");
 });
 
-test("the edited row stays while the search hides the others; a new edit clears the last result", async () => {
+test("Merge with offers only other tags and waits for explicit confirmation", async () => {
   asLocalPerson();
-  tagged(["метрология"], ["зима"]);
+  tagged(["лето"], ["сезон"]);
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
-  await user.type(screen.getByRole("textbox"), "-1");
-  await user.type(screen.getByRole("searchbox"), "зим");
-  expect(screen.getByRole("textbox")).toHaveValue("метрология-1");
-  expect(screen.getByRole("searchbox")).toHaveFocus();
-  await user.clear(screen.getByRole("searchbox"));
-  await user.click(screen.getByRole("textbox"));
-  await user.keyboard("{End}{Enter}");
-  expect(await screen.findByRole("status")).toHaveTextContent("Изменено записей: 1");
-  await user.click(screen.getByRole("button", { name: "Переименовать #зима" }));
-  expect(screen.queryByRole("status")).toBeNull();
+  await renderWithApp(<Page />);
+  await choose(user, "лето", "Объединить с…");
+  const dialog = await screen.findByRole("alertdialog", { name: "Объединить #лето" });
+  expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "Объединить" })).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: /Объединить с/ }));
+  await user.click(await screen.findByRole("option", { name: "#сезон" }));
+  await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(within(dialog).getByText("Выбор пропадёт.")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  expect(await within(dialog).findByText("1 запись получит #сезон.")).toBeVisible();
+  expect(db.records[0]?.tags).toEqual(["лето"]);
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
+  await user.click(within(dialog).getByRole("button", { name: "Объединить" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("#лето теперь #сезон");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
 test("a new case of a tag with a slash is checked as a new name, as the service does", async () => {
   asLocalPerson();
   tagged(["проект/кампус"]);
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #проект/кампус" }));
+  await renderWithApp(<Page />);
+  await choose(user, "проект/кампус");
   const field = screen.getByRole("textbox");
   await user.clear(field);
   await user.type(field, "Проект/Кампус");
@@ -352,6 +465,10 @@ test("a new case of a tag with a slash is checked as a new name, as the service 
   await user.type(field, "проект/кампус");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeEnabled();
+  await user.clear(field);
+  await user.type(field, "кампус{Enter}");
+  expect(await screen.findByRole("status")).toHaveTextContent("#проект/кампус теперь #кампус");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
 test("a target that changed meanwhile is asked again in the same window", async () => {
@@ -368,15 +485,13 @@ test("a target that changed meanwhile is asked again in the same window", async 
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<TagsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await renderWithApp(<Page />);
+  await choose(user, "yfxer");
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: /Объединить/ }));
-  await waitFor(() =>
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("Объединить #yfxer с #НАУЧКА?"),
-  );
+  await waitFor(() => expect(screen.getByRole("alertdialog")).toHaveTextContent("#НАУЧКА"));
   expect(bodies).toEqual([
     { from: "yfxer", to: "научка", merge: false },
     { from: "yfxer", to: "Научка", merge: true },
@@ -389,10 +504,10 @@ test("the tag filter in the address and on the map follows the rename", async ()
   localStorage.setItem("amemo.map.scope", JSON.stringify({ tag: ["yfxer", "a"], kind: "note" }));
   const user = userEvent.setup();
   const { router } = await renderWithApp(
-    <TagsSection />,
+    <Page />,
     `/records?tag=${encodeURIComponent(JSON.stringify(["yfxer"]))}`,
   );
-  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await choose(user, "yfxer");
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "научка{Enter}");
   await screen.findByRole("status");

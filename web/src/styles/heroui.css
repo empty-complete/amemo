@@ -7,7 +7,6 @@
 @import "@heroui/styles/base/scrollbar.css" layer(base);
 
 @import "@heroui/styles/components/label.css" layer(components);
-@import "@heroui/styles/components/disclosure.css" layer(components);
 @import "@heroui/styles/components/tabs.css" layer(components);
 @import "@heroui/styles/components/button.css" layer(components);
 @import "@heroui/styles/components/toggle-button.css" layer(components);
@@ -27,3 +26,19 @@
 @import "@heroui/styles/themes/default";
 @import "@heroui/styles/utilities";
 @import "@heroui/styles/variants";
+
+/* Одна форма у всех кнопок: угол --radius, как у полей. HeroUI круглит кнопки, переключатели и вкладки своим самым
+ * большим шагом; пилюлей остаётся только плашка (фильтр, источник, выбранный тег). */
+@theme inline {
+  --radius-3xl: var(--radius);
+  --font-weight-medium: 400;
+}
+
+.button--primary,
+.button--danger,
+.popover__heading,
+.tabs__tab[data-selected],
+.toggle-button[data-selected],
+.radio[data-selected] .radio__content {
+  font-weight: 600;
+}

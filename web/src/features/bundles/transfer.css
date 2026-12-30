@@ -1,0 +1,63 @@
+/* The action stays in sight below long selections. */
+.transfer__fields {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.transfer__foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+  padding-block: var(--s-md);
+  background: var(--background);
+}
+.setwin .transfer__foot {
+  background: var(--overlay);
+}
+.transfer__foot > .button {
+  min-height: var(--set-h);
+}
+.transfer__foot > .button--outline:first-child:has(~ .button),
+.transfer__foot > .button:last-child,
+.transfer__drop > .uifile {
+  width: min(var(--set-btn), 100%);
+}
+.transfer__drop .uifile > .button {
+  width: 100%;
+  min-height: var(--set-h);
+}
+.transfer__foot > span:first-child {
+  margin-right: auto;
+  font-size: var(--t-label);
+}
+.transfer__drop {
+  display: grid;
+  justify-items: center;
+  margin-top: var(--s-lg);
+  gap: var(--s-md);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-panel);
+  padding: var(--s-lg);
+}
+.transfer__drop small {
+  color: var(--muted);
+}
+@container settings (max-width: 29.99rem) {
+  .transfer__foot:has(> .button--outline:first-child + .button:last-child) > .button {
+    /* from zero the border of one button would make it wider than the other */
+    flex: 1 1 40%;
+    min-width: max-content;
+  }
+  .transfer__drop {
+    border: 0;
+    padding: 0;
+  }
+  .transfer__drop > span:first-child {
+    display: none;
+  }
+}

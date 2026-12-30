@@ -191,7 +191,7 @@ def enable(ctx, args) -> dict:
 
 def state(ctx, conn) -> dict:
     """Состояние смыслового поиска: для amemo embed status и строки amemo doctor."""
-    from ... import embed, recipes, search
+    from ... import embed, recipes, search, visibility
 
     provider = ctx.provider()
     found = recipes.availability(conn, provider)
@@ -208,7 +208,8 @@ def state(ctx, conn) -> dict:
         "models_dir": str(embed.models_dir()),
         "model": embed._model_json(active) if active is not None else None,
         "coverage": embed.embedding_coverage(conn, active[0]) if active is not None else None,
-        "documents": conn.execute("SELECT count(*) FROM search_document").fetchone()[0],
+        "documents": conn.execute("SELECT count(*) FROM search_document d "
+                                  f"WHERE {visibility.record_sql('d.record_id')}").fetchone()[0],
     }
 
 
@@ -222,7 +223,7 @@ def next_step(r: dict) -> str | None:
     if reason == "backend_disabled" or (reason == "no_active_model" and r["backend"] == "none"):
         if r.get("backend_source") == "file":
             return ("semantic search is switched off in Settings (backend = \"none\" in amemo.toml). Switch it on in "
-                    "Settings, «Документы и поиск», or run amemo embed enable")
+                    "Settings → General («Настройки → Общие»), or run amemo embed enable")
         return "AMEMO_BACKEND=none disables semantic search. To enable it, unset AMEMO_BACKEND and run amemo embed enable"
     if reason == "backend_unknown" or r["backend"] != "fastembed":
         return f"AMEMO_BACKEND {r['backend']!r}: use fastembed or none"

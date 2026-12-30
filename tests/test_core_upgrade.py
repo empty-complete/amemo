@@ -1,14 +1,18 @@
 """A crystal of this release under a later core: a new core version and a changed built-in template.
 
 The active schema, its history, going back, the exchange with a server and an uploaded older built-in schema keep
-working; a schema of a later core stops with the existing message."""
+working; a schema of a later core stops with the existing message.
+
+A core that changed words alone (a patch version, packs.SAME_CODES) is named by the release whose codes it repeats: an
+amemo of that release takes its schemas and bundles."""
 
 import dataclasses
 from types import SimpleNamespace
 
 import pytest
+from psycopg.types.json import Jsonb
 
-from amemo import crystals, db, ids, sync
+from amemo import crystals, db, ids, packs, sync, vocab
 from amemo.ontology import artifact, exchange, registry
 from amemo.ontology.lock import ARTIFACT_LIMIT, decode, encode, make_lock
 from test_builtin_schemas import apply_builtin, person, record, submit
@@ -80,6 +84,49 @@ def test_schema_of_a_later_core_stops_with_its_message(monkeypatch):
     monkeypatch.setattr(artifact, "core", lambda: bumped)
     with pytest.raises(ValueError, match="incompatible ontology"):
         artifact.verify(encode(lock), raw)
+
+
+def test_a_core_of_new_words_is_named_by_the_release_it_repeats(monkeypatch):
+    core = artifact.core()
+    major, minor, patch = core.version.split(".")
+    if patch != "0":                                # a patch without its row is a forgotten older side
+        assert ("core", core.version) in packs.SAME_CODES
+    version, digest = packs.SAME_CODES.get(("core", core.version), (core.version, core.digest))
+    assert version.split(".")[:2] == [major, minor]
+    assert packs.as_released({"name": "core", "version": core.version, "digest": core.digest, "requires": {}}) == {
+        "name": "core", "version": version, "digest": digest, "requires": {}}
+    team = {"name": "team", "version": "1.0.0", "digest": "0" * 64}
+    assert packs.as_released(team) == team
+    for name in ("core", "research", "project"):
+        lock, raw = artifact.builtin(name)
+        assert lock["ontology"]["core"] == lock["ontology"]["version"] == version
+        artifact.verify(encode(lock), raw)
+        with monkeypatch.context() as m:
+            m.setattr(artifact, "core", lambda: dataclasses.replace(core, version=version, digest=digest))
+            assert artifact.builtin(name) == (lock, raw)
+
+
+def test_a_relation_of_the_core_may_differ_in_words_between_crystals():
+    [now] = [c.model_dump(mode="json", exclude_none=True) for c in artifact.core().concepts
+             if (c.scheme, c.code) == ("rel", "part_of")]
+    before = {**now, "definition": {"ru": "A — часть B."}}
+    assert registry.same_relation("part_of", now, before)
+    assert not registry.same_relation("part_of", now, {**before, "pairs": ["entity>entity"]})
+    assert not registry.same_relation("part_of", now, None)
+    own = {"scheme": "rel", "code": "holds", "label": {"ru": "держит"}, "pairs": ["atom>atom"]}
+    assert registry.same_relation("holds", own, dict(own))
+    assert not registry.same_relation("holds", own, {**own, "label": {"ru": "крепит"}})
+
+
+def test_a_pinned_crystal_shows_the_words_of_the_core_loaded_now(pg):
+    """The snapshot of a crystal never changes; its codes are read with the words the present core gives them."""
+    db.prepare(pg)
+    before = {code: data for code, data, _ in vocab.rows(pg, "rel")}
+    pg.execute("UPDATE concept SET data = data || %s WHERE scheme = 'rel' AND code = 'part_of'",
+               (Jsonb({"definition": {"ru": "Новые слова."}, "pairs": ["none>none"]}),))
+    after = {code: data for code, data, _ in vocab.rows(pg, "rel")}
+    assert after.pop("part_of") == {**before.pop("part_of"), "definition": {"ru": "Новые слова."}}
+    assert after == before
 
 
 def test_a_server_of_a_later_core_says_update_amemo_and_the_update_brings_the_exchange_back(pg, monkeypatch):

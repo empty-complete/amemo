@@ -1,45 +1,38 @@
-/* «Мой id», «Личный ключ» and their windows (net-5) */
-/* state, buttons and «…» in one line: the row selector, or .settings__row > span (a grid) wins */
-.settings__row > .settings__key {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+/* «Личный ключ» and its windows (net-5) */
+/* the command is one long word: it wraps beside its button */
+.settings__id code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--t-meta);
 }
 /* what was done with the id or the key: between their rows and «Компьютеры» */
 .settings__note[role="status"]:not(:empty) {
   display: block;
   padding-bottom: var(--s-sm);
 }
-.settings__key-state[data-state="missing"],
-.settings__key-state[data-state="no_work"] {
-  color: var(--warn, inherit);
-}
-.keydlg {
-  width: min(440px, calc(100vw - 32px));
-}
 .keydlg__body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 12px 0;
 }
 /* the fields of a form apart, so a label does not read as the caption of the field above it */
 .keydlg__body form {
   display: grid;
   gap: 10px;
 }
-.keydlg__body label {
+.keydlg__body label:not(.uicheck),
+.keydlg__field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: var(--t-label);
 }
-.keydlg__actions {
+.keydlg__line {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: -6px;
+  font-size: var(--t-label);
 }
 .keydlg__words {
   display: grid;
@@ -51,6 +44,9 @@
   font-family: var(--font-mono, monospace);
 }
 .keydlg__words li span {
+  display: inline-block;
+  width: 2ch;
+  text-align: right;
   color: var(--muted, inherit);
   margin-right: 4px;
 }
@@ -59,8 +55,16 @@
   word-break: break-all;
 }
 .keydlg__tabs {
+  position: relative;
   display: flex;
   gap: 8px;
+}
+.keydlg__tabs .button {
+  position: relative;
+}
+.keydlg__tabs [aria-pressed="true"] {
+  background: transparent;
+  font-weight: 600;
 }
 .keydlg__pick {
   align-self: flex-start;
@@ -72,49 +76,33 @@
 }
 
 /* «Компьютеры» (net-6): one row per computer, the buttons at its end */
-.keycomp {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* on a phone the list stands under its label, from the left edge of the row */
-@media (max-width: 40rem) {
-  .settings__row > .keycomp {
-    align-items: flex-start;
-    flex-basis: 100%;
-  }
-}
-.keycomp__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2rem;
-}
-.keycomp__name {
-  flex: 1 1 12rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .keycomp__code {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 0.5rem;
 }
-.keycomp__row > .keycomp__code {
-  flex: 1 0 100%;
+.keycomp .setitem__name > span:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
-.keycomp__row[data-state="revoked"] .keycomp__name,
-.keycomp__row[data-state="closed"] .keycomp__name {
-  color: var(--muted, inherit);
+/* The same code must fit beside the close button in the password window's heading. */
+.keycomp__shown {
+  font-size: min(1em, var(--t-body));
+  white-space: nowrap;
+}
+.keycomp__ask {
+  width: var(--set-ctl);
+}
+@container settings (max-width: 29.99rem) {
+  .keycomp__ask {
+    width: 100%;
+  }
 }
 .keydlg__list {
   margin: 0;
-  padding-left: 1.1rem;
+  padding: 0;
+  list-style: none;
 }
 .keydlg__join {
   display: grid;

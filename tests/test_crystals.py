@@ -7,6 +7,8 @@ import pytest
 from amemo import api, crystals, db, records
 from amemo.records import Item
 from check_support import atom as note_body
+from ontology_support import schema, uploaded
+from test_crystal_ontology import install
 
 PERSON = "person:ann"
 MODEL = "model:test"
@@ -99,6 +101,30 @@ def test_create_and_rename(kb):
     assert [c["name"] for c in crystals.listing(kb)] == ["Личное", "Работа и дом"]        # основной первым
 
 
+def test_crystal_list_counts_only_library_records_visible_to_the_agent(kb):
+    from amemo import visibility
+
+    main = crystals.main_id(kb)
+    crystals.create(kb, "Закрытый", agent=PERSON)
+    written = records.commit(kb, [
+        Item("atom", {"kind": "document", "label": {"ru": "План работ"}}),  # без bib — обычная запись
+        Item("atom", {"kind": "document", "label": {"ru": "Отчёт"}, "bib": {"type": "report", "title": "Отчёт"}}),
+        Item("atom", {"kind": "fact", "label": {"ru": "Личное"}, "scope": {"visibility": "private"}}),
+    ], agent=PERSON)
+    away = atom(kb, "Убранная")
+    records.set_status(kb, "atom", uuid.UUID(away[4:]), "deprecated", agent=PERSON)
+    own = api.crystal_list(kb)["crystals"][0]
+    assert (own["atoms"], own["atoms_all"]) == (2, 4)
+    with visibility.using([main]):
+        [listed] = api.crystal_list(kb)["crystals"]
+        assert listed["id"] == str(main)
+        assert listed["atoms"] == api.folder_tree(kb, crystal=main, author="library")["total"] == 1
+        assert "atoms_all" not in listed
+    with visibility.using([main], atoms=[rev.record_id for rev in written.revisions[1:]]):
+        [selected] = api.crystal_list(kb)["crystals"]
+        assert selected["atoms"] == 0 and "atoms_all" not in selected
+
+
 def test_move_atoms_logs_a_row_per_moved_atom(kb):
     a, b = atom(kb, "Анкер М10"), atom(kb, "Анкер М12")
     work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
@@ -116,6 +142,9 @@ def test_merge_moves_every_atom_and_retires_the_source(kb):
     work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
     home = uuid.UUID(crystals.create(kb, "Дом", agent=PERSON)["id"])
     crystals.move(kb, work, [a, b], agent=PERSON)
+    records.set_status(kb, "atom", uuid.UUID(b[4:]), "deprecated", agent=PERSON)        # убранная тоже переезжает
+    before = crystals.get(kb, work)
+    assert (before["atoms"], before["atoms_all"]) == (1, 2)
     done = crystals.merge(kb, work, home, agent=PERSON)
     assert done["from"] == str(work) and done["into"]["id"] == str(home) and done["atoms"] == 2
     assert {crystal_of(kb, a), crystal_of(kb, b)} == {home}
@@ -142,6 +171,26 @@ def test_refusals(kb):
     assert code(lambda: crystals.rename(kb, "not-a-uuid", "X", agent=PERSON)) == "invalid"
     assert code(lambda: crystals.get(kb, uuid.uuid4())) == "not_found"
     assert crystal_of(kb, a) == main
+
+
+def test_a_crystal_without_the_kind_of_a_record_takes_neither_it_nor_its_neighbours(kb):
+    """The refusal names the crystal and the kind, by the words of the crystal the record leaves."""
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    doc = schema(kb, work)
+    doc["concepts"].append({"scheme": "kind", "code": "round", "family": "work", "label": {"ru": "обход"}})
+    install(kb, work, uploaded(doc))
+    walk = records.commit(kb, [Item("atom", {"kind": "round", "label": {"ru": "Обход мачты"}})], agent=MODEL,
+                          crystal=work)
+    refs = [f"atm:{walk.revisions[0].record_id}", atom(kb, "Анкер М10", crystal=work)]
+    before = snapshot(kb)
+    for move in (lambda: crystals.move(kb, crystals.main_id(kb), refs, agent=PERSON),
+                 lambda: crystals.merge(kb, work, crystals.main_id(kb), agent=PERSON)):
+        with pytest.raises(crystals.CrystalError) as e:
+            move()
+        assert e.value.code == "kind_missing"
+        assert e.value.extra == {"crystal": "Основной", "kind": "round", "kind_label": {"ru": "обход"}, "own": True}
+    assert snapshot(kb) == before
+    assert crystals.move(kb, crystals.main_id(kb), refs[1:], agent=PERSON)[0]["moved"] is True
 
 
 # --- новая запись в кристалле ---

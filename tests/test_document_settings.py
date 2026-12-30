@@ -96,7 +96,18 @@ def test_the_environment_wins_and_says_so(serve, kb, home, tmp_path):
     for change in ({"docs": None}, {"ocr": "auto"}, {"ocr_languages": ["rus"]}):
         refused = client.put(PATH, json=change)
         assert refused.status_code == 409 and refused.json()["code"] == "env_override"
+        assert refused.json()["variables"] == ["AMEMO_DOCS" if "docs" in change else "AMEMO_OCR"]
     assert saved(home) == {}
+
+
+def test_settings_refusal_names_the_file_and_line_without_the_directory(serve, kb, home):
+    client = person(serve)
+    path = home / ".config" / "amemo" / "amemo.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# settings\nnot a key = 1\n", encoding="utf-8")
+    denied = client.put(PATH, json={"semantic": False})
+    assert denied.status_code == 409 and denied.json()["code"] == "settings"
+    assert denied.json()["settings_file"] == "amemo.toml" and denied.json()["settings_line"] == 2
 
 
 def test_only_the_person_of_the_app_changes_them(serve, kb, home):
@@ -128,6 +139,7 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
     with pytest.raises(doc_settings.DocSettingsError) as failed:
         doc_settings.apply(changed, {"ocr_languages": ["eng"]}, download=broken)
     assert failed.value.code == "download_failed" and saved(home) == {"ocr_languages": ["eng", "rus"]}
+    assert failed.value.extra["ocr_language"] == "eng"
 
 
 def test_mcp_and_migrations_use_the_new_folder_at_once(serve, kb, home, tmp_path):
@@ -155,7 +167,7 @@ def test_the_upload_cleanup_follows_a_changed_folder(monkeypatch, tmp_path):
     from amemo.service import app as service
 
     first = settings.load({"HOME": str(tmp_path), "AMEMO_DOCS": str(tmp_path / "old")})
-    state = types.SimpleNamespace(settings=first)
+    state = types.SimpleNamespace(settings=first, team=True, catalyst_registry=types.SimpleNamespace(chat_files=None))
     seen = []
 
     def sweep(config):
@@ -216,6 +228,25 @@ def test_turning_recognition_on_downloads_the_languages_at_once(serve, kb, home,
     body = client.put(PATH, json={"ocr": "tesseract"}).json()
     assert got == ["rus", "eng"] and body["ocr"]["working"] == ["rus", "eng"]
     assert saved(home) == {"ocr": "tesseract"}
+
+
+def test_recognition_switched_off_during_its_download_stays_off(serve, kb, home, monkeypatch):
+    """Языки качаются долго; выключатель, нажатый за это время ещё раз, — последнее слово человека."""
+    from amemo import doc_settings
+
+    (_tessdata(home) / "rus.traineddata").unlink()
+    client = person(serve)
+
+    def download(lang, folder):
+        off = client.put(PATH, json={"ocr": "none"})
+        assert off.status_code == 200, off.text
+        (folder / f"{lang}.traineddata").write_bytes(b"x")
+
+    monkeypatch.setattr(doc_settings, "_download", download)
+    late = client.put(PATH, json={"ocr": "tesseract"})
+    assert late.status_code == 200 and late.json()["ocr"]["mode"] == "none"
+    assert late.json()["ocr"]["installed"] == ["eng", "rus"] and saved(home) == {"ocr": "none"}
+    assert client.put(PATH, json={"ocr": "tesseract"}).json()["ocr"]["mode"] == "tesseract"
 
 
 def test_a_language_installed_from_the_command_line_is_kept(serve, kb, home, monkeypatch):

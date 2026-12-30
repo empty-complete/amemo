@@ -10,6 +10,7 @@ import yaml
 
 from amemo import db, forms, packs, records
 from amemo.records import Item
+from v1_support import json_errors
 
 PACKS = Path(__file__).with_name("packs")
 FORMS = PACKS / "forms"
@@ -82,6 +83,19 @@ def test_ui_values_are_closed(tmp_path):
 
 # --- форма вида ---
 
+def test_last_template_wins_for_each_style_key(tmp_path):
+    root = _pack(tmp_path / "p", {"extends": ["base"], "ui": {"style": {"font": "text", "width": "wide"}}})
+    base = {"code": "base", "version": "1.0.0", "target": "atom", "abstract": True,
+            "ui": {"style": {"font": "mono", "size": "small"}}}
+    (root / "templates" / "base.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    active = {t.code: t.model_dump(mode="json", exclude_none=True) for p in _load(root) for t in p.templates}
+    assert not json_errors("Template", active["base"])
+    assert not json_errors("Template", active["idea"])
+    ctx = forms._Vocab(active, {}, {}, {})
+    assert forms._form(ctx, "atom", "idea")[-1] == {"font": "text", "size": "small", "width": "wide"}
+    assert forms._form(ctx, "atom", "note")[-1] == {}
+
+
 @pytest.fixture
 def kb(pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join(
@@ -93,6 +107,19 @@ def kb(pg, monkeypatch):
 def _view(conn, code, target="atom") -> dict:
     [view] = forms.views(conn, target=target, code=code)
     return view
+
+
+def test_edition_form_names_the_record_and_shows_only_one_period():
+    fields = [{"path": p} for p in ("edition_of", "valid_from", "valid_to", "qualifiers[property=unknown]")]
+    template = {"target": "atom", "version": "1", "fields": fields[:3], "ui": {"fields": fields[3:]}}
+    ctx = forms._Vocab({"edition": template}, {}, {}, {})
+    form = forms._form(ctx, "atom", "edition")[0]
+    by = {f["path"]: f["label"] for f in form}
+    assert by["edition_of"] == {"ru": "Редакция чего", "en": "Edition of"}
+    assert by["codes"] == {"ru": "Шифр", "en": "Code"}
+    assert by["valid_from"] == {"ru": "Действует", "en": "Valid"}
+    assert "valid_to" not in by
+    assert by["qualifiers[property=unknown]"] == {"ru": "Поле", "en": "Field"}
 
 
 def test_form_types_from_paths(kb):
@@ -138,6 +165,7 @@ def test_ui_type_and_label_override(kb):
 
 def test_body_and_widgets(kb):
     reading, memo, plain = (_view(kb, c) for c in ("reading", "memo", "plain"))
+    assert all("style" not in v for v in (reading, memo, plain))
     assert (reading["body"], reading["widgets"]) == ("none", ["sources", "values_table"])
     assert (memo["body"], memo["widgets"]) == ("wanted", ["sources", "links"])
     assert (plain["body"], plain["widgets"]) == ("wanted", ["sources", "links"])
@@ -164,7 +192,8 @@ def test_views_of_every_kind_and_class(kb):
     assert done.revisions
     atoms = {v["code"]: v for v in forms.views(kb, target="atom")}
     kinds = {code for (code,) in kb.execute("SELECT code FROM concept WHERE scheme = 'kind'").fetchall()}
-    assert set(atoms) == kinds and {"note", "decision", "fact", "reading"} <= kinds
+    # «Объект» and «Формула» stand in the schema of the crystal only
+    assert set(atoms) == kinds | {"object", "formula"} and {"note", "decision", "fact", "reading"} <= kinds
     assert all(v["target"] == "atom" and v["applies_to"] == v["code"] and not v["editable"] for v in atoms.values())
     assert (atoms["reading"]["family"], atoms["plain"]["family"], atoms["note"]["family"]) == ("source", "work", "work")
     assert (atoms["reading"]["pack"], atoms["note"]["pack"]) == ("forms", "core")

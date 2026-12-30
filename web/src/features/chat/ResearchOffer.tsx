@@ -1,42 +1,78 @@
+// Research: one card filled in from the person's own words. The words that leave the computer stand in a field and are
+// seen before they go; one press asks the service for the offer and accepts it. Under a finding the same card opens
+// from a quiet button.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
-import { usd } from "../../ui/format";
-import "../keeper/catalyst-ui.css";
-import "./dialogue-i18n/CatalystTexts";
+import { Fold } from "../../ui/Fold";
+import { IconButton } from "../../ui/IconButton";
+import { useAutoGrow } from "../write/useAutoGrow";
+import { Card, Choice } from "./Card";
+import { followJob, ownerKey } from "./results";
 import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
+/** What a research was, as the talk keeps it. */
+export type Researched = NonNullable<S["DialogueHistory"]["items"][number]["research"]>;
+
+// what the service takes: a question of 5–500 characters and up to 160 characters of words for the search
+const QUESTION = { min: 5, max: 500 };
+const WORDS = 160;
+const MOST = 10_000; // cents
+/** A question on its own: no record goes along with it. */
+const alone = (message: string): S["DialogueContext"] => ({
+  message,
+  scope: { atoms: [], crystals: [] },
+  sources: [],
+  drafts: [],
+  documents: [],
+  mentions: [],
+});
+/** The words for the search made from a question: one line of them. */
+const wordsOf = (question: string) => question.trim().replace(/\s+/g, " ").slice(0, WORDS);
+
 export function ResearchOffer({
+  action = "develop",
   topic,
+  onTopic,
   thread,
-  context,
   finding,
+  again,
   onStart,
+  onCancel,
 }: {
+  action?: S["ResearchRequest"]["action"];
   topic: string;
+  onTopic: (text: string) => void;
   thread: string | null;
-  context?: S["DialogueContext"];
   finding?: S["ResearchRequest"]["finding"];
+  /** A finished research asked once more: what went along with it goes again, its words and address stand here. */
+  again?: Researched & { job: string };
   onStart: (thread: string) => void;
+  onCancel?: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const person = useQuery(q.session()).data;
   const session = useCatalystSession();
-  const [action, setAction] = useState<"develop" | "literature_review" | null>(null);
-  const [subject, setSubject] = useState(topic);
-  const [words, setWords] = useState("");
-  const [url, setUrl] = useState("");
+  const question = topic.trim();
+  // the words follow the question until the person writes their own
+  const [own, setOwn] = useState(again && again.words !== wordsOf(topic) ? again.words : null);
+  const words = own ?? wordsOf(topic);
+  // everything that leaves is in sight: the field is as tall as its words
+  const field = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(field, words);
+  const [url, setUrl] = useState(again?.url ?? "");
   const [dynamic, setDynamic] = useState(false);
-  const [cost, setCost] = useState(0);
-  const [offer, setOffer] = useState<S["ResearchOffer"] | null>(null);
-  const [status, setStatus] = useState("");
-  const [key, setKey] = useState("");
+  // the limit as it is typed («0.» is on its way to «0.75»); cents in the request
+  const [limit, setLimit] = useState("0");
+  const cost = Math.min(MOST, Math.max(0, Math.round(Number(limit) * 100)));
+  const [pressed, setPressed] = useState(false);
   // whether this device can render dynamic pages, known before the person starts
   const browser = useQuery({
     queryKey: ["research-browser", "offer"],
@@ -46,110 +82,116 @@ export function ResearchOffer({
     refetchInterval: (query) => (query.state.data?.dynamic === null ? 2000 : false),
   });
   const known = browser.data?.dynamic;
-  const noDynamic = known !== true;
-  const preview = useMutation({
-    mutationFn: async (chosen: "develop" | "literature_review") =>
-      data(
+  // a press repeated after a lost answer names the same offer and starts nothing twice
+  const [keys] = useState(() => new Map<string, string>());
+  const find = useMutation({
+    // research is a Catalyst job: the crystal thinks and then follows it
+    mutationKey: ["keeper-work", "dialogue"],
+    mutationFn: async (asked: string) => {
+      const offer = data(
         await api.POST("/catalyst/research/offers", {
           body: {
-            topic: subject.trim(),
+            topic: asked.trim(),
             thread,
-            context,
-            finding,
+            ...(again ? { again: again.job } : finding ? { finding } : { context: alone(asked) }),
             words: words.trim(),
             cost,
-            action: chosen,
+            action,
             url: url.trim(),
-            dynamic: dynamic && !noDynamic,
+            dynamic: dynamic && known === true,
           },
         }),
-      ),
-    onSuccess: (value) => {
-      setOffer(value);
-      setKey(crypto.randomUUID());
-      setStatus(value.status);
-    },
-  });
-  const skip = useMutation({
-    mutationFn: async () => {
-      const proposal = data(
-        await api.POST("/catalyst/research/offers", {
-          body: { topic: subject, thread, context, finding, words: "", cost: 0, action: "develop" },
-        }),
       );
-      if (proposal.status !== "skipped")
-        data(
-          await api.POST("/catalyst/research/decisions", {
-            body: {
-              id: proposal.id,
-              fingerprint: proposal.fingerprint,
-              decision: "skip",
-              client_key: crypto.randomUUID(),
-            },
-          }),
-        );
-    },
-    onSuccess: () => setStatus("skipped"),
-  });
-  const choose = useMutation({
-    // starting research queues a Catalyst job: the crystal thinks and then follows it
-    mutationKey: ["keeper-work", "dialogue"],
-    mutationFn: async (decision: S["ResearchDecision"]["decision"]) => {
-      if (!offer) throw Error();
+      const key = keys.get(offer.id) ?? crypto.randomUUID();
+      keys.set(offer.id, key);
       return data(
         await api.POST("/catalyst/research/decisions", {
-          body: { id: offer.id, fingerprint: offer.fingerprint, decision, client_key: key },
+          body: { id: offer.id, fingerprint: offer.fingerprint, decision: "once", client_key: key },
         }),
       );
     },
-    onSuccess: (result) => {
-      setStatus(result.status ?? "started");
-      if (result.thread) onStart(result.thread);
+    onSuccess: (started, asked) => {
+      if (started.id && started.thread)
+        followJob(ownerKey(person?.base, person?.agent), { id: started.id, thread: started.thread }, asked);
+      if (started.thread) onStart(started.thread);
     },
   });
-  const err = choose.error ?? preview.error ?? skip.error;
+  // a refusal the person can prevent stands under its own field
+  const unasked =
+    question.length < QUESTION.min
+      ? t("research.what")
+      : question.length > QUESTION.max
+        ? t("dialogue.codes.too_long")
+        : null;
+  const inside = !!finding || !!again;
+  const nowhere = !words.trim() && !url.trim() && !inside ? t("research.what") : null;
+  const fault = useId();
+  const questionError = pressed && unasked;
+  const wordsError = pressed && !unasked && nowhere;
+  const go = () => {
+    setPressed(true);
+    if (!find.isPending && !unasked && !nowhere) find.mutate(topic);
+  };
   // a refusal stands under the form, which may run below the visible part of the preview: bring it into view
   const refusal = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (err) refusal.current?.scrollIntoView?.({ block: "nearest" });
-  }, [err]);
-  if (status === "skipped" || status === "started") return <p>{t("research." + status)}</p>;
-  // the decisions in one order: the main one first, the wider permission next, «Изменить» and «Пропустить» last and plain
-  const decisions = (status === "permitted" ? ["once", "auto", "revoke"] : ["once", "permit_day"]) as (
-    | "once"
-    | "auto"
-    | "revoke"
-    | "permit_day"
-  )[];
+    if (find.error) refusal.current?.scrollIntoView?.({ block: "nearest" });
+  }, [find.error]);
+  const title = t(`dialogue.deeds.${action === "develop" ? "research" : "literature_review"}`);
   return (
-    <section className="cat-ui cat-card" aria-label={t("research.title")}>
-      {!action && (
-        <div className="cat-finding__buttons">
-          {(["develop", "literature_review"] as const).map((a) => (
-            <Button key={a} size="sm" variant="outline" onPress={() => setAction(a)}>
-              {t("research." + a)}
-            </Button>
-          ))}
-          {finding && (
-            <Button size="sm" variant="ghost" isDisabled={skip.isPending} onPress={() => skip.mutate()}>
-              {t("research.skip")}
-            </Button>
-          )}
-        </div>
-      )}
-      {action && !offer && (
-        <>
-          <label>
-            {t("research.topic")}
-            <input value={subject} maxLength={500} onChange={(e) => setSubject(e.target.value)} />
-          </label>
-          <label>
-            {t("research.words")}
-            <input value={words} maxLength={160} onChange={(e) => setWords(e.target.value)} />
-          </label>
+    <Card title={title} label={title} busy={find.isPending} onNo={onCancel}>
+      <form
+        className="cat-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          go();
+        }}
+      >
+        <label>
+          {t("research.topic")}
+          <input
+            className="fld"
+            value={topic}
+            maxLength={QUESTION.max}
+            aria-invalid={!!questionError || undefined}
+            aria-describedby={questionError ? fault : undefined}
+            onChange={(e) => onTopic(e.target.value)}
+          />
+        </label>
+        {questionError && (
+          <p id={fault} className="fielderr" role="alert">
+            {questionError}
+          </p>
+        )}
+        <label>
+          {t("research.words")}
+          <textarea
+            className="fld"
+            ref={field}
+            rows={1}
+            value={words}
+            maxLength={WORDS}
+            aria-invalid={!!wordsError || undefined}
+            aria-describedby={wordsError ? fault : undefined}
+            onChange={(e) => setOwn(e.target.value.replace(/\s*\n\s*/g, " "))}
+            onKeyDown={(e) => {
+              // one line of words in several rows: Enter searches, as in the field above
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              go();
+            }}
+          />
+        </label>
+        {wordsError && (
+          <p id={fault} className="fielderr" role="alert">
+            {wordsError}
+          </p>
+        )}
+        <Fold summary={t("research.more")} level={4} defaultOpen={!!again?.url}>
           <label>
             {t("research.url")}
-            <input value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
+            <input className="fld" value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
           </label>
           {url &&
             (known === false ? (
@@ -163,83 +205,74 @@ export function ResearchOffer({
             ))}
           <label>
             {t("research.cost")}
-            {/* dollars on the screen, cents in the request */}
             <input
+              className="fld"
               type="number"
               min={0}
               step={0.01}
-              max={100}
-              value={cost / 100}
-              onChange={(e) => setCost(Math.round(Number(e.target.value) * 100))}
+              max={MOST / 100}
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
             />
           </label>
-          <div className="cat-finding__buttons">
-            <Button size="sm" isDisabled={preview.isPending} onPress={() => preview.mutate(action)}>
-              {t("research.preview")}
-            </Button>
-          </div>
-        </>
-      )}
-      {offer && (
-        <>
-          <strong>
-            {t("research." + offer.action)} · {offer.topic}
-          </strong>
-          <p>{t("research.budget", { cost: usd(offer.cost, i18n.language) })}</p>
-          <p className="muted">
-            {offer.words || offer.url
-              ? [offer.words, offer.url, offer.dynamic && t("research.dynamic")].filter(Boolean).join(" · ")
-              : t("research.internal")}
+        </Fold>
+        {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
+        {find.error && (
+          <p ref={refusal} className="fielderr" role="alert">
+            {errorText(find.error, t("chat.offline"))}
           </p>
-          <p className="muted">{t("research.model")}</p>
-          {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
-          {offer.sources.length + offer.documents.length > 0 && (
-            <ul className="cat-finding__sources">
-              {offer.sources.map((src) => (
-                <li key={JSON.stringify(src)}>
-                  <q>{src.quote}</q>
-                </li>
-              ))}
-              {offer.documents.map((doc) => (
-                <li key={doc.object}>
-                  <Link className="chat-source" to="/object/$id" params={{ id: doc.object }}>
-                    {t("dialogue.revision_document")}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="cat-finding__buttons">
-            {decisions.map((d, i) => (
-              <Button
-                key={d}
-                size="sm"
-                variant={i === 0 ? "primary" : d === "revoke" ? "ghost" : "outline"}
-                isDisabled={choose.isPending}
-                onPress={() => choose.mutate(d)}
-              >
-                {t("research." + d)}
-              </Button>
-            ))}
-            <Button size="sm" variant="ghost" isDisabled={choose.isPending} onPress={() => setOffer(null)}>
-              {t("research.change")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              isDisabled={choose.isPending}
-              onPress={() => choose.mutate("skip")}
-            >
-              {t("research.skip")}
-            </Button>
-          </div>
-        </>
-      )}
-      {err && (
-        <p ref={refusal} role="alert">
-          {errorText(err, t("chat.offline"))}
-        </p>
-      )}
-    </section>
+        )}
+        <Choice yes={t("research.find")} cost={cost} busy={find.isPending} />
+      </form>
+    </Card>
+  );
+}
+
+/** Under a finding: a quiet button, and in its place the card with the words of the finding. Without one the question
+ *  itself is asked again as it was, and the button says so. */
+export function ResearchFinding({
+  claim,
+  thread,
+  finding,
+  again,
+  onStart,
+}: {
+  claim: string;
+  thread: string | null;
+  finding?: S["ResearchRequest"]["finding"];
+  again?: Researched & { job: string };
+  onStart: (thread: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [topic, setTopic] = useState<string | null>(null);
+  if (topic === null && finding)
+    return (
+      <IconButton
+        icon="search"
+        label={t("dialogue.deeds.research")}
+        placement="top"
+        onPress={() => setTopic(claim.slice(0, QUESTION.max))}
+      />
+    );
+  if (topic === null)
+    return (
+      <Button size="sm" variant="outline" onPress={() => setTopic(claim.slice(0, QUESTION.max))}>
+        {t("chat.retry_send")}
+      </Button>
+    );
+  return (
+    <ResearchOffer
+      action={again?.action}
+      topic={topic}
+      onTopic={setTopic}
+      thread={thread}
+      finding={finding}
+      again={again}
+      onStart={(id) => {
+        setTopic(null);
+        onStart(id);
+      }}
+      onCancel={() => setTopic(null)}
+    />
   );
 }

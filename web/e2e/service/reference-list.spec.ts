@@ -1,7 +1,8 @@
 // The window «Список» against the real service (literature 8.4, lit-23b; П8.30): one card, reached from the record
-// selection bar, from the menu of its folder and from the row of its tag in Settings → Tags.
+// selection bar, from the menu of its folder and from the documents shown by its tag in Settings → Atoms → Tags.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { openCrystalBranch } from "./sample-crystal";
 
 const BIB = {
@@ -39,6 +40,16 @@ async function card(page: Page, tag: string, folder: string) {
   return ref;
 }
 
+async function selectCard(page: Page) {
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
+  await page.getByRole("checkbox").first().click();
+  await page
+    .getByRole("toolbar", { name: "Выбранные записи" })
+    .getByRole("button", { name: "Ещё", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
+}
+
 async function seesTheLine(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/^\[1\] J\.D\. Watson, Molecular structure/)).toBeVisible();
@@ -54,10 +65,11 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
 
   // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
   await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
-  // the box of a row of the records is a plain input (RecordList), pressed itself
-  await page.getByRole("checkbox").first().click();
-  await page.getByRole("toolbar").getByRole("button", { name: "Список литературы", exact: true }).click();
+  await selectCard(page);
   const dialog = await seesTheLine(page);
+  const more = dialog.locator(".modal__foot").getByRole("button", { name: "Ещё" });
+  await expect(more).toBeVisible();
+  expect(await more.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(60);
   const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);
   await page.keyboard.press("Escape");
@@ -68,18 +80,20 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   const stored = await (await page.request.get(`/api/v1/records/${ref}`)).json();
   if (crystals.length > 1) await openCrystalBranch(page, stored.crystal.id);
   const nav = page.getByRole("navigation", { name: "Разделы" });
-  await nav.getByRole("link", { name: new RegExp(`^${folder} \\d+$`) }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Список", exact: true }).click();
+  // the card is no row of the library, so the folder carries no number
+  await nav.getByRole("link", { name: folder, exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Список литературы", exact: true }).click();
   await seesTheLine(page);
   await page.keyboard.press("Escape");
 
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Теги", exact: true })
-    .click();
-  const tags = page.getByRole("region", { name: "Теги", exact: true });
+  const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
-  await tags.getByRole("button", { name: `Список: #${tag}` }).click();
+  await expect(tags.getByText("1 документ", { exact: true })).toBeVisible();
+  await tags.getByRole("button", { name: `Ещё, #${tag}` }).click();
+  await page.getByRole("menuitem", { name: "Показать документы" }).click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("tag") === tag && url.searchParams.get("kind") === "document",
+  );
+  await selectCard(page);
   await seesTheLine(page);
 });

@@ -1,4 +1,4 @@
-import { applyTheme, readTheme } from "./theme";
+import { applyTheme, readTheme, toggleTheme } from "./theme";
 
 test("тема пишется в data-theme и класс html", () => {
   applyTheme("dark");
@@ -24,4 +24,34 @@ test("без localStorage тема — «как в системе», запис�
   expect(() => applyTheme("dark")).not.toThrow();
   spy.mockRestore();
   set.mockRestore();
+});
+
+test("страница проявляется в новой теме целиком, а второе нажатие не ждёт её", () => {
+  applyTheme("light");
+  const seen = () => document.documentElement.dataset.theme;
+  const steps: (() => void)[] = [];
+  Object.assign(document, {
+    startViewTransition: (step: () => void) => {
+      steps.push(step);
+      return { finished: Promise.resolve(), ready: Promise.reject(new Error("прерван")) };
+    },
+  });
+  onTestFinished(() => void delete (document as Partial<Document>).startViewTransition);
+
+  // второе нажатие пришло раньше первого кадра: остаётся светлая
+  toggleTheme();
+  expect(seen()).toBe("light");
+  toggleTheme();
+  for (const step of steps) step();
+  expect(seen()).toBe("light");
+  expect(readTheme()).toBe("light");
+
+  toggleTheme();
+  steps.at(-1)?.();
+  expect(seen()).toBe("dark");
+
+  document.documentElement.dataset.move = "still";
+  onTestFinished(() => void delete document.documentElement.dataset.move);
+  toggleTheme();
+  expect(seen()).toBe("light");
 });

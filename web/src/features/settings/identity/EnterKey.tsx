@@ -1,12 +1,14 @@
 // «Ввести ключ»: a key file with its password, or the 12 words. The window shows whose key it is and how many records
 // at once; «Подключить» is the yes. Nothing is written before it; the only separate question is «Это вы?» about the
-// records of another key (spec 2026-12-24-amemo-person-keys-design, «Окно «Ввести ключ»»).
+// records of another key (spec 2026-12-24-amemo-person-keys-design, «Окно «Ввести ключ»»). At the first launch it also
+// takes the link of another computer (EnterLink).
 import { Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
 import { remoteApi } from "../../../api/queries/team";
+import { SelectionPill } from "../../../ui/amorph/SelectionPill";
 import {
   type Identity,
   isStale,
@@ -17,32 +19,40 @@ import {
   shownId,
   withWindow,
 } from "./api";
+import { useLink } from "./EnterLink";
 import { KeyDialog } from "./KeyDialog";
 
 type File = { text: string; id: string };
 type Join = NonNullable<KeyFound["join"]>[number];
 /** what «Подключить» of a crystal of the file gave: connected, the server waits for the administrator (restored),
- * no connection, access closed, or the file must be opened again (its ten minutes ran out) */
-type Outcome = "done" | "admin" | "no_link" | "closed" | "again";
+ * no connection, access closed, the clock of this computer is wrong, or the file must be opened again (its ten minutes
+ * ran out) */
+type Outcome = "done" | "admin" | "no_link" | "closed" | "clock" | "again";
 
 export function outcomeOf(e: unknown): Outcome {
   if (!(e instanceof ApiError)) return "no_link";
   if (e.code === "restored") return "admin";
   if (e.code === "address_unknown") return "again";
+  if (e.code === "proof_invalid" && e.extra.reason === "clock") return "clock";
   if (e.code === "unreachable" || e.code === "bad_answer" || e.status >= 500) return "no_link";
   return "closed";
 }
 
 export function EnterKey({
+  link = false,
   personal,
   hasKey,
+  unsaved = false,
   onClose,
   onDone,
 }: {
+  /** the first launch: nothing is connected yet, so the link of another computer is the first way */
+  link?: boolean;
   /** personal records here: a server page cannot know this number */
   personal: number;
   /** a key of this person is here: «Без пароля» can put the id of a file into «Раньше» */
   hasKey: boolean;
+  unsaved?: boolean;
   onClose: () => void;
   /** null — the Profile was out of date (a key made or changed elsewhere): read it again */
   onDone: (next: Identity | null, line: string) => void;
@@ -50,7 +60,8 @@ export function EnterKey({
   const { t } = useTranslation();
   // the one-time value: taken at the first press or check, kept for the next ones, renewed when it ran out
   const win = useRef<string | null>(null);
-  const [mode, setMode] = useState<"file" | "words">("file");
+  const [mode, setMode] = useState<"link" | "file" | "words">(link ? "link" : "file");
+  const joining = useLink();
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [words, setWords] = useState("");
@@ -74,6 +85,7 @@ export function EnterKey({
   useEffect(() => () => clearTimeout(timer.current), []);
   /** what to check: the text that is in the field now (`text`), not the one of the render that armed a timer */
   const opener = (text?: string): KeyOpener | null => {
+    if (mode === "link") return null;
     if (mode === "words") return words.trim() ? { words } : null;
     const value = text ?? password;
     return file && value ? { file: file.text, password: value } : null;
@@ -192,8 +204,8 @@ export function EnterKey({
           {joined.rows.map((row) => {
             const got = row.connected ? "done" : outcomes[row.id];
             const crystal = row.name || row.url;
-            // no connection: the same press tries once more
-            const press = got === undefined || got === "busy" || got === "no_link";
+            // no connection or a wrong clock: the same press tries once more
+            const press = got === undefined || ["busy", "no_link", "clock"].includes(got);
             return (
               <li key={row.id}>
                 <span role="status">
@@ -212,24 +224,40 @@ export function EnterKey({
     );
   }
   const line = found ? foundLine(found, t) : "";
+  const losing = unsaved && !!found && found.case !== "before";
+  // the link was taken: what it brought is read even when the window is closed by «Отмена» or a press outside
+  const close = () => {
+    clearTimeout(timer.current);
+    if (joining.taken) onDone(null, "");
+    else onClose();
+  };
+  const tabs = link ? (["link", "file", "words"] as const) : (["file", "words"] as const);
   return (
     <KeyDialog
-      title={t("identity.enter_key")}
-      busy={busy}
-      onClose={onClose}
-      actions={
-        found?.case === "is_you" ? (
+      title={t(link ? "identity.enter_have" : "identity.enter_key")}
+      busy={busy || joining.busy}
+      guard={password || own || words ? t("identity.lose_text") : undefined}
+      onClose={close}
+      actions={(cancel) =>
+        mode === "link" ? (
+          joining.actions(cancel)
+        ) : found?.case === "is_you" ? (
           <>
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
               {t("identity.no")}
             </Button>
-            <Button size="sm" isPending={busy} onPress={() => void ask({ yes: true })}>
+            <Button
+              size="sm"
+              variant={losing ? "danger" : "primary"}
+              isPending={busy}
+              onPress={() => void ask({ yes: true })}
+            >
               {t("identity.yes")}
             </Button>
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
               {t("identity.cancel")}
             </Button>
             {wrong && hasKey && (
@@ -245,6 +273,7 @@ export function EnterKey({
             <Button
               size="sm"
               isPending={busy}
+              variant={losing ? "danger" : "primary"}
               isDisabled={!found || (!!found.own?.needed && !own)}
               onPress={() => void ask({ yes: true })}
             >
@@ -254,29 +283,27 @@ export function EnterKey({
         )
       }
     >
-      <p className="muted">{t("identity.only_own", { count: personal })}</p>
+      {!link && <p className="muted">{t("identity.only_own", { count: personal })}</p>}
       <div className="keydlg__tabs">
-        <Button
-          size="sm"
-          variant={mode === "file" ? "primary" : "ghost"}
-          onPress={() => {
-            setMode("file");
-            setFound(null);
-          }}
-        >
-          {t("identity.file")}
-        </Button>
-        <Button
-          size="sm"
-          variant={mode === "words" ? "primary" : "ghost"}
-          onPress={() => {
-            setMode("words");
-            setFound(null);
-            setFailure("");
-          }}
-        >
-          {t("identity.words")}
-        </Button>
+        <SelectionPill className="chosen-mark" selected={mode} among={tabs.join(" ")} />
+        {tabs.map((tab) => (
+          <Button
+            key={tab}
+            data-pill-key={tab}
+            size="sm"
+            variant="ghost"
+            aria-pressed={mode === tab}
+            isDisabled={joining.busy}
+            onPress={() => {
+              if (tab === mode) return;
+              setMode(tab);
+              setFound(null);
+              setFailure("");
+            }}
+          >
+            {t(`identity.${tab}`)}
+          </Button>
+        ))}
         <input
           ref={picker}
           type="file"
@@ -289,6 +316,7 @@ export function EnterKey({
           }}
         />
       </div>
+      {mode === "link" && joining.body}
       {/* the tab only switches the mode: the picker opens from its own button */}
       {mode === "file" && (
         <Button size="sm" variant="outline" className="keydlg__pick" onPress={() => picker.current?.click()}>
@@ -329,26 +357,25 @@ export function EnterKey({
         </>
       )}
       {mode === "words" && (
-        <label>
-          {t("identity.words")}
-          <textarea
-            className="fld"
-            rows={3}
-            spellCheck={false}
-            autoComplete="off"
-            // biome-ignore lint/a11y/noAutofocus: the field opens on the person's press
-            autoFocus
-            value={words}
-            onChange={(e) => {
-              setWords(e.target.value);
-              setFound(null);
-              setFailure("");
-            }}
-            onBlur={() => void ask()}
-          />
-        </label>
+        <textarea
+          className="fld"
+          aria-label={t("identity.words")}
+          rows={3}
+          spellCheck={false}
+          autoComplete="off"
+          // biome-ignore lint/a11y/noAutofocus: the field opens on the person's press
+          autoFocus
+          value={words}
+          onChange={(e) => {
+            setWords(e.target.value);
+            setFound(null);
+            setFailure("");
+          }}
+          onBlur={() => void ask()}
+        />
       )}
       {line && <p role="status">{line}</p>}
+      {losing && <p>{t("identity.unsaved")}</p>}
       {found?.own?.needed && (
         <label>
           {t("identity.password_of", { id: (found.own.shown ?? "").slice(0, 4) })}

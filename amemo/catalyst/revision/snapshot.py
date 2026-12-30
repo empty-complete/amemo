@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 
 from ... import visibility, witness
 from ...ids import uuid7
+from ...legacy_entities import QUOTE_JOIN
 from .. import jobs, tariffs
 from ..dispatch import Refused
 from . import scope
@@ -58,7 +59,7 @@ def preview(conn, registry, owner, body):
                     parts[str(aid)] = slices
             settings = jobs.resources.settings(conn, owner)
             choices = [asdict(c) for c in tariffs.candidates(conn)]
-            fingerprint = method(registry, settings, choices)
+            fingerprint = method(conn, owner, registry, settings, choices)
             # Revision IDs are inputs, not part of scope identity. A changed
             # paragraph with the same offsets must be checked again.
             key = jobs.digest(
@@ -192,6 +193,7 @@ def pin(conn, rid, parts, crystals):
 
 def metadata_sql(crystals):
     # The same projection checks freshness when 07 consumes a report finding.
+    from ... import link_review
     return f"""
         WITH visible AS MATERIALIZED (
           SELECT a.id,a.crystal,a.kind,a.status,r.id AS revision,r.content_hash,nullif(r.payload->'tags','null') tags,
@@ -217,7 +219,7 @@ def metadata_sql(crystals):
                  coalesce(oc.body->'pairs' ? 'atom>atom',oc.body IS NOT NULL) AS valid
           FROM link l JOIN visible src ON src.id=l.src_atom JOIN visible dst ON dst.id=l.dst_atom
           LEFT JOIN ontology_code oc ON oc.snapshot=src.snapshot AND oc.scheme=l.rel_scheme AND oc.code=l.rel
-          WHERE l.retired_at IS NULL AND src.fragments='[]' AND dst.fragments='[]'
+          WHERE l.retired_at IS NULL AND {link_review.shown_sql()} AND src.fragments='[]' AND dst.fragments='[]'
           UNION ALL
           SELECT concat(dep.rel,':',src.revision,':',dst.id),src.id,dst.id,dep.rel,
                  src.crystal<>dst.crystal,true
@@ -232,8 +234,10 @@ def metadata_sql(crystals):
         ), pairs AS (
           -- every link a record has, both ways, as (record, far end): plain links, and what a current revision is
           -- about or derived from
-          SELECT l.src_atom id,l.dst_atom far_id FROM link l JOIN visible v ON v.id=l.src_atom WHERE l.retired_at IS NULL
-          UNION ALL SELECT l.dst_atom,l.src_atom FROM link l JOIN visible v ON v.id=l.dst_atom WHERE l.retired_at IS NULL
+          SELECT l.src_atom id,l.dst_atom far_id FROM link l JOIN visible v ON v.id=l.src_atom
+          WHERE l.retired_at IS NULL AND {link_review.shown_sql()}
+          UNION ALL SELECT l.dst_atom,l.src_atom FROM link l JOIN visible v ON v.id=l.dst_atom
+          WHERE l.retired_at IS NULL AND {link_review.shown_sql()}
           UNION ALL SELECT v.id,x.target FROM visible v JOIN (
             SELECT revision_id,about_id target FROM atom_about UNION ALL SELECT revision_id,atom_id FROM atom_derived
           ) x ON x.revision_id=v.revision
@@ -268,14 +272,15 @@ def metadata_sql(crystals):
           LEFT JOIN reach ON reach.id=v.id
           LEFT JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('object',s.object_id,'edition',s.object_version,'id',s.id,
-                   'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,
+                   'role',s.role,'verdict',coalesce(s.verdict,was.verdict),'page',coalesce(s.page,was.page),
+                   'digest',ov.digest,
                    'quote_hash',encode(sha256(convert_to(s.quote,'UTF8')),'hex'),
                    'witnessed',EXISTS(SELECT FROM source_witness w JOIN atom_revision wr ON wr.id=s.atom_revision_id
                                       WHERE w.revision_wire=coalesce(wr.origin,wr.id) AND w.position=s.position
                                       AND {witness.counted("w")}),
                    'latest',(SELECT max(n) FROM object_version WHERE object_id=s.object_id)) ORDER BY s.position) data
             FROM source s JOIN object_version ov ON (ov.object_id,ov.n)=(s.object_id,s.object_version)
-            WHERE s.atom_revision_id=v.revision
+            {QUOTE_JOIN}WHERE s.atom_revision_id=v.revision
           ) docs ON v.fragments='[]'
           LEFT JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('object',ov.object_id,'edition',ov.n,'digest',ov.digest,

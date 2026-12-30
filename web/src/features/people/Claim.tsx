@@ -1,17 +1,15 @@
-// Заявление «раньше я был…» на странице заявившего (net-13): знаком или назван мной — «Говорит: раньше K7QF · Анна ·
-// Лаборатория» · «Проверить»; не знаком — серая строка без кнопки; прежней визитки нет, прежний id ответил «нет» или
-// ещё пишет — по строке. Само заявление ничего не меняет: соединяет только «Один человек» в окне «Проверить». Обе
-// визитки уже называют друг друга (both) — сверять нечего: «Один человек» и «Нет» стоят у самой строки.
+// Только «Один человек» соединяет записи. Если обе карточки называют друг друга, ответить можно прямо здесь.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { crystalsOf, type PersonPage, shortId } from "./api";
-import { CheckWindow } from "./CheckWindow";
+import { dayText } from "../../ui/format";
+import { Leaving } from "../../ui/Leaving";
+import { nameOf, type PersonPage, shortId } from "./api";
+import { CheckWindow, Numbers } from "./CheckWindow";
 import "./i18n/load";
 import "./people.css";
 
-const day = (iso: string, lang: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { day: "numeric", month: "long" });
+const day = (iso: string, lang: string) => dayText(`${iso}T00:00:00`, lang);
 
 export function Claim({
   page,
@@ -27,35 +25,28 @@ export function Claim({
   const claim = page.claim;
   if (!claim) return null;
   const old = claim.who;
+  const question = t("people.claim.says", {
+    name: nameOf(page) || shortId(claim.id),
+    before: claim.name || claim.before?.name || shortId(claim.was),
+  });
   return (
     <div className="people__claim">
       {claim.check && old ? (
         <>
-          <span>
-            {t("people.claim.says", {
-              id: shortId(claim.was),
-              name: claim.name ?? "",
-              crystal: crystalsOf(claim.met),
-            })}
-          </span>
+          <span>{question}</span>
           <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
             {t("people.claim.check")}
           </Button>
         </>
       ) : claim.both && old ? (
         <>
-          <span>
-            {t("people.claim.says", {
-              id: shortId(claim.was),
-              name: claim.name ?? "",
-              crystal: crystalsOf(claim.met),
-            })}
-          </span>
-          <Button size="sm" variant="outline" onPress={() => onSame(old)}>
-            {t("people.claim.same")}
-          </Button>
+          <span>{question}</span>
+          <Numbers claim={claim} />
           <Button size="sm" variant="ghost" onPress={() => onNo(old)}>
             {t("people.claim.no")}
+          </Button>
+          <Button size="sm" variant="outline" onPress={() => onSame(old)}>
+            {t("people.claim.same")}
           </Button>
         </>
       ) : (
@@ -72,21 +63,23 @@ export function Claim({
           {t("people.claim.writes", { date: day(claim.writes, i18n.language) })}
         </span>
       )}
-      {open && old && (
-        <CheckWindow
-          claim={claim}
-          newId={claim.id}
-          onClose={() => setOpen(false)}
-          onSame={() => {
-            setOpen(false);
-            onSame(old);
-          }}
-          onNo={() => {
-            setOpen(false);
-            onNo(old);
-          }}
-        />
-      )}
+      <Leaving>
+        {open && old && (
+          <CheckWindow
+            claim={claim}
+            question={question}
+            onClose={() => setOpen(false)}
+            onSame={() => {
+              setOpen(false);
+              onSame(old);
+            }}
+            onNo={() => {
+              setOpen(false);
+              onNo(old);
+            }}
+          />
+        )}
+      </Leaving>
     </div>
   );
 }

@@ -1,10 +1,11 @@
 """Экспорт карточек (литература 8.1, lit-26): .bib, .ris или .json для выбранных карточек и запомненные файлы.
 
-Человек выбирает программу, amemo — формат. Пути к файлам идут в экспорт только с «С путями»: путь показывает имя
-пользователя и папки. Рядом с PDF файл не пишется: папку запомненного файла выбирает человек (окно папки приложения
-или поле пути, правило раздела 6.2), имя ставит amemo. Запомненный файл пишется только по «Обновить», во временный
-файл с переименованием. Перед записью amemo сравнивает хэш того, что писал, с файлом на диске, приведя концы строк:
-файл, правленный не amemo, не переписывается — «Файл изменён не amemo.», «Заменить» или «Сохранить рядом»."""
+Человек выбирает программу, amemo — формат. Пути к файлам идут в экспорт только с «Указать, где лежат файлы»: путь
+показывает имя пользователя и папки. Рядом с PDF файл не пишется: папку запомненного файла выбирает человек (окно
+папки приложения или поле пути, правило раздела 6.2), имя ставит amemo. Запомненный файл пишется только по «Обновить»,
+во временный файл с переименованием. Перед записью amemo сравнивает хэш того, что писал, с файлом на диске, приведя
+концы строк: файл, правленный не amemo, не переписывается — «Файл изменён не amemo.», «Заменить» или «Сохранить
+рядом»."""
 from __future__ import annotations
 
 import hashlib
@@ -49,36 +50,51 @@ def _source(source) -> dict:
     if name in ("refs", "keys"):
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise ExchangeError("bad_request", f"{name}: a list of strings")
-        return {name: value[:reference_list.MAX_RECORDS]}
+        return {name: value}
     if not isinstance(value, str):
         raise ExchangeError("bad_request", f"{name}: a string")
     return {name: value}
 
 
-def paths_of(conn, ids: list[str]) -> dict[str, list[str]]:
-    """{atm:id: [путь файла]} — места, которые сейчас есть, файлов собственных источников карточек."""
+def paths_of(conn, ids: list[str]) -> tuple[dict[str, list[str]], int]:
+    """({atm:id: [путь файла]}, без пути) — места, которые сейчас есть, файлов собственных источников карточек; без
+    пути — сколько карточек со своим файлом его не получили: файл без места, не найден, в облаке или в Zotero.
+    Веб-страница — не файл."""
     out: dict[str, list[str]] = {}
-    for ref in ids:
-        rows = conn.execute(
-            "SELECT DISTINCT p.value FROM atom_current r JOIN source s ON s.atom_revision_id = r.id "
-            "JOIN object_place p ON p.object_id = s.object_id JOIN atom a ON a.id = r.atom_id "
-            "WHERE r.atom_id = %s AND s.quote IS NULL AND p.kind = 'path' AND p.gone_at IS NULL "
-            f"AND {visibility.sql('a')} ORDER BY p.value", (ref[4:],)).fetchall()
-        if rows:
-            out[ref] = [r[0] for r in rows]
-    return out
+    without = 0
+    for card, found, file in conn.execute(
+            "SELECT r.atom_id, array_agg(DISTINCT p.value ORDER BY p.value) FILTER (WHERE p.value IS NOT NULL), "
+            "bool_or(o.kind = 'file') FROM atom_current r JOIN atom a ON a.id = r.atom_id "
+            "JOIN source s ON s.atom_revision_id = r.id JOIN object o ON o.id = s.object_id "
+            "LEFT JOIN object_place p ON p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL "
+            f"WHERE r.atom_id = ANY(%s::uuid[]) AND s.quote IS NULL AND {visibility.sql('a')} GROUP BY r.atom_id",
+            ([ref[4:] for ref in ids],)).fetchall():
+        if found:
+            out[f"atm:{card}"] = found
+        elif file:
+            without += 1
+    return out, without
 
 
-def text_of(conn, source: dict, fmt: str, *, with_paths: bool = False) -> tuple[str, int]:
-    """(текст файла, сколько карточек)."""
+def text_of(conn, source: dict, fmt: str, *, with_paths: bool = False) -> tuple[str, int, dict]:
+    """(текст файла, сколько карточек, чего в нём нет): missing — метки статьи без карточки; left — имена файлов,
+    которые записи цитируют, а работа в файл не вошла (reference_list.collect); no_path — сколько карточек со своим
+    файлом вышли без пути, когда пути просили (в CSL-JSON для них нет поля)."""
     if fmt not in FORMATS:
         raise ExchangeError("bad_request", "format: bibtex, ris or csl")
+    missing: list[str] = []
+    left: list[str] = []
     try:
-        cards = reference_list.collect(conn, **_source(source))
+        cards = reference_list.collect(conn, **_source(source), missing=missing, left=left)
     except reference_list.ListError as e:
         raise ExchangeError(e.code, str(e), **e.details) from None
-    paths = paths_of(conn, [c["id"] for c in cards]) if with_paths else None
-    return FORMATS[fmt][1](cards, paths=paths), len(cards)
+    paths, without = paths_of(conn, [c["id"] for c in cards]) if with_paths and fmt != "csl" else (None, 0)
+    return FORMATS[fmt][1](cards, paths=paths), len(cards), {"missing": missing, "left": left, "no_path": without}
+
+
+def _apart(apart: dict) -> dict:
+    """Поля ответа о том, чего в файле нет (text_of): только непустые."""
+    return {name: value for name, value in apart.items() if value}
 
 
 def _base(source: dict) -> str:
@@ -93,10 +109,11 @@ def _base(source: dict) -> str:
 
 
 def export(conn, source, fmt: str, *, with_paths: bool = False) -> dict:
-    """Экспорт одним файлом для «Сохранить»: {text, name, mime, count}."""
+    """Экспорт одним файлом для «Сохранить файл»: {text, name, mime, count} и, если есть, missing, left, no_path."""
     source = _source(source)
-    text, count = text_of(conn, source, fmt, with_paths=with_paths)
-    return {"text": text, "name": _base(source) + FORMATS[fmt][0], "mime": FORMATS[fmt][2], "count": count}
+    text, count, apart = text_of(conn, source, fmt, with_paths=with_paths)
+    return {"text": text, "name": _base(source) + FORMATS[fmt][0], "mime": FORMATS[fmt][2], "count": count,
+            **_apart(apart)}
 
 
 # --- запомненные файлы ---
@@ -142,11 +159,12 @@ def files(conn) -> list[dict]:
 
 def remember(conn, folder: Path, source, fmt: str, *, with_paths: bool = False) -> dict:
     """Запомнить файл в папке folder (проверена по правилу 6.2) и записать его в первый раз: имя ставит amemo,
-    файл с таким именем, который уже лежит в папке, не трогается — берётся свободное имя."""
+    файл с таким именем, который уже лежит в папке, не трогается — берётся свободное имя. В ответе, как у export,
+    missing, left и no_path."""
     source = _source(source)
     if conn.execute("SELECT count(*) FROM bib_export").fetchone()[0] >= MAX_FILES:
-        raise ExchangeError("bad_request", f"at most {MAX_FILES} remembered files")
-    text, _ = text_of(conn, source, fmt, with_paths=with_paths)
+        raise ExchangeError("export_full", f"at most {MAX_FILES} remembered files")
+    text, _, apart = text_of(conn, source, fmt, with_paths=with_paths)
     file = _free(Path(folder), _base(source), FORMATS[fmt][0])
     _write(file, text)
     where = places.form(file)
@@ -155,12 +173,13 @@ def remember(conn, folder: Path, source, fmt: str, *, with_paths: bool = False) 
         f"VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {COLUMNS}",
         (uuid7(), where.value, where.host, fmt, Jsonb({"source": source, "paths": with_paths}), _hash(text),
          datetime.now(timezone.utc))).fetchone()
-    return _view(row)
+    return {**_view(row), **_apart(apart)}
 
 
 def refresh(conn, file_id, how: str | None = None) -> dict:
     """«Обновить»: записать файл заново. Файл на диске изменён не amemo — ExchangeError export_changed, пока человек
-    не выбрал how: replace («Заменить») или beside («Сохранить рядом» — новое имя, файл человека цел)."""
+    не выбрал how: replace («Заменить») или beside («Сохранить рядом» — новое имя, файл человека цел). В ответе, как
+    у export, missing, left и no_path."""
     row = conn.execute("SELECT place, host, format, selection, written_hash FROM bib_export WHERE id = %s",
                        (file_id,)).fetchone()
     if row is None:
@@ -183,13 +202,13 @@ def refresh(conn, file_id, how: str | None = None) -> dict:
             if how == "beside":
                 stem = file.stem
                 file = _free(file.parent, re.sub(r"-\d+$", "", stem), file.suffix)
-    text, _ = text_of(conn, selection["source"], fmt, with_paths=bool(selection.get("paths")))
+    text, _, apart = text_of(conn, selection["source"], fmt, with_paths=bool(selection.get("paths")))
     _write(file, text)
     where = places.form(file)
     row = conn.execute(
         "UPDATE bib_export SET place = %s, host = %s, written_hash = %s, written_at = %s WHERE id = %s "
         f"RETURNING {COLUMNS}", (where.value, where.host, _hash(text), datetime.now(timezone.utc), file_id)).fetchone()
-    return _view(row)
+    return {**_view(row), **_apart(apart)}
 
 
 def forget(conn, file_id) -> None:
@@ -199,7 +218,7 @@ def forget(conn, file_id) -> None:
 
 # --- импорт (литература 8.2, lit-27) ---
 # Файл из чужой программы — данные: предел размера и времени, ни одна команда файла не исполняется, ни один путь
-# списка не открывается и не читается без нажатия. До «Импортировать» ничего не пишется. Известная работа (правило
+# списка не открывается и не читается без нажатия. До «Добавить» ничего не пишется. Известная работа (правило
 # 5.8) не получает второй карточки: заполняются только её пустые поля, отличия становятся предложениями; поле человека
 # и поле проверенной карточки не меняются. Ключевые слова ждут предложением «Теги», заметки остаются в исходной
 # записи (card_raw). Импорт отменяется одним действием: все его пакеты несут причину «import:<id>».
@@ -209,7 +228,7 @@ SECONDS = 60.0                   # чтение дольше — отказ impo
 PREVIEW = 3                      # первые записи как прочитаны
 BATCH = 100
 ORIGIN = "import"
-LOCK = 0x616D656D6F494D50          # pg advisory lock of «Импортировать»: "amemoIMP"
+LOCK = 0x616D656D6F494D50          # pg advisory lock of an import: "amemoIMP"
 READERS = {"bibtex": bibtex.read, "ris": ris.read, "csl": csljson.read}
 _LIVE = ("draft", "needs_review", "auto_verified", "verified")
 
@@ -312,11 +331,12 @@ def inspect(conn, data: bytes, name: str | None = None, encoding: str | None = N
     got = parse(data, name, encoding)
     crystal = crystals.main_id(conn)
     raws = _raws(conn, got["format"])
-    known = sum(1 for e in got["entries"] if _known(conn, crystal, e, raws) is not None)
+    fresh = [e for e in got["entries"] if _known(conn, crystal, e, raws) is None]
+    known = len(got["entries"]) - len(fresh)
     return {"format": got["format"], "encoding": got["encoding"], "entries": len(got["entries"]),
             "new": len(got["entries"]) - known, "known": known,
             "files": sum(len(e["files"]) for e in got["entries"]),
-            "files_found": _found([path for e in got["entries"] for path in e["files"]]),
+            "files_found": _found(list(dict.fromkeys(path for e in fresh for path in e["files"]))),
             "unread": got["unread"][:100], "unread_count": len(got["unread"]),
             "first": [_first(e) for e in got["entries"][:PREVIEW]]}
 
@@ -444,19 +464,19 @@ def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: st
 
 
 def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
-        agent: str) -> dict:
-    """«Импортировать»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
+        agent: str, new_only: bool = False) -> dict:
+    """«Добавить» импорта: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
     got = parse(data, name, encoding)
     # one import at a time (read-8 import-second-4): a second press while the first runs would see its cards as new
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:
         raise ExchangeError("import_busy", "another import is running")
     try:
-        return _run(conn, store, docs, got, name, agent=agent)
+        return _run(conn, store, docs, got, name, agent=agent, new_only=new_only)
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
 
 
-def _run(conn, store, docs, got: dict, name: str | None, *, agent: str) -> dict:
+def _run(conn, store, docs, got: dict, name: str | None, *, agent: str, new_only: bool = False) -> dict:
     from . import crystals
     fmt = got["format"]
     import_id, at = uuid7(), datetime.now(timezone.utc)
@@ -486,7 +506,7 @@ def _run(conn, store, docs, got: dict, name: str | None, *, agent: str) -> dict:
 
     proposals = 0
     failed: list[dict] = []
-    for atom, entry in known:
+    for atom, entry in ([] if new_only else known):
         try:
             with conn.transaction():
                 proposals += _fill_known(conn, store, docs, atom, entry, agent=agent, reason=reason, at=at)
@@ -504,6 +524,8 @@ def undo(conn, import_id, *, agent: str) -> dict:
     """Отменить импорт целиком. Новые карточки импорта выходят из оборота, если после импорта их правил только он сам
     (и «Привязать файлы»); карточку, которую человек уже правил, отмена не трогает (skipped). Поля, которые импорт
     заполнил у известных карточек, возвращаются отменой их пакетов; открытые предложения импорта снимаются."""
+    import psycopg
+
     from . import api, merges
     row = conn.execute("SELECT at FROM bib_import WHERE id = %s", (import_id,)).fetchone()
     if row is None:
@@ -513,13 +535,25 @@ def undo(conn, import_id, *, agent: str) -> dict:
         "SELECT r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE c.reason = %s "
         "AND r.n = 1", (reason,))}
     undone = skipped = 0
-    # two entries of the file were one work: meet() joined their cards (read-8 import-second-5). The join is taken
-    # back first, and both cards leave as the import's own, as long as nobody changed the joined card since.
+    # У одной работы могло быть несколько записей. Сначала снимаем привязки самого импорта,
+    # в одной транзакции с отменой объединения: останется карточка — останутся и её файлы.
     unmerged: set[uuid.UUID] = set()
-    for merge_id, a, b in conn.execute(
-            "SELECT id, survivor, retired FROM record_merge WHERE undone_at IS NULL AND survivor = ANY(%s) "
-            "AND retired = ANY(%s) ORDER BY created_at DESC", (list(made), list(made))).fetchall():
-        if merges.undoable(conn, merge_id)[0]:
+    for merge_id, a, b, joined in conn.execute(
+            "SELECT id, survivor, retired, survivor_after FROM record_merge WHERE undone_at IS NULL "
+            "AND survivor = ANY(%s) AND retired = ANY(%s) ORDER BY created_at DESC",
+            (list(made), list(made))).fetchall():
+        with conn.transaction():
+            records._ensure_agent(conn, agent)
+            records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
+            attached = conn.execute(
+                "SELECT bool_and(c.reason IS NOT DISTINCT FROM %s AND r.review_state = 'none') "
+                "FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                "WHERE r.atom_id = %s AND r.n > %s", (reason, a, joined)).fetchone()[0]
+            if attached:
+                before = records.Item("atom", merges._text_at(conn, a, joined), a, restore_revision=joined)
+                records.commit(conn, [before], agent=agent, reason="undo of an import")
+            if not merges.undoable(conn, merge_id)[0]:
+                raise psycopg.Rollback()
             merges.undo(conn, merge_id, agent=agent)
             unmerged.update((a, b))
     for atom in sorted(made, key=str):
@@ -532,7 +566,9 @@ def undo(conn, import_id, *, agent: str) -> dict:
         if later is not None and atom not in unmerged:
             skipped += 1
             continue
-        records.set_status(conn, "atom", atom, records.REVERTED_STATUS, agent=agent, reason="undo of an import")
+        with conn.transaction():
+            records.set_status(conn, "atom", atom, records.REVERTED_STATUS, agent=agent, reason="undo of an import")
+            _unlink_import(conn, import_id, atom)
         undone += 1
     sets = [r[0] for r in conn.execute(
         "SELECT c.id FROM changeset c WHERE c.reason = %s AND c.state = 'approved' AND EXISTS (SELECT 1 FROM "
@@ -551,7 +587,25 @@ def undo(conn, import_id, *, agent: str) -> dict:
     return {"undone": undone, "skipped": skipped}
 
 
-# --- файлы, названные в списке (8.2): места, а не копии; читаются только по «Привязать файлы» ---
+def _unlink_import(conn, import_id, card) -> None:
+    """Убираем только новое место без других пользователей. Сам файл и прежние места не трогаем."""
+    from . import document_list
+    conn.execute(
+        "WITH gone AS (UPDATE object_place p SET gone_at = now() FROM bib_import_place m, object o "
+        "WHERE m.import_id = %s AND m.card = %s AND p.id = m.place_id AND p.gone_at IS NULL "
+        "AND o.id = p.object_id AND NOT EXISTS (" + document_list.ATTACHMENT + ") "
+        "AND NOT EXISTS (SELECT 1 FROM object_copy c JOIN object_version v ON v.digest = c.digest "
+        "WHERE v.object_id = p.object_id) "
+        "AND NOT EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = p.object_id "
+        "AND q.id <> p.id AND q.gone_at IS NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM object_version v WHERE v.object_id = p.object_id AND v.n > p.n) "
+        "AND NOT EXISTS (SELECT 1 FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = p.object_id AND a.status = ANY(%s)) "
+        "RETURNING p.object_id, p.n) INSERT INTO document_preference (object_id, version, archived) "
+        "SELECT object_id, n, true FROM gone ON CONFLICT (object_id) DO NOTHING", (import_id, card, list(_LIVE)))
+
+
+# --- файлы, названные в списке (8.2): места, а не копии; читаются по нажатию «Добавить» ---
 
 
 def _remote(path: str) -> bool:
@@ -631,7 +685,7 @@ def _attach(conn, store, atom: uuid.UUID, version, *, agent: str, reason: str) -
 
 
 def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> dict:
-    """«Привязать файлы»: каждый файл, названный у новой карточки импорта, проходит правило пути (6.2) и становится
+    """После «Добавить» каждый файл, названный у новой карточки импорта, проходит правило пути (6.2) и становится
     местом и источником этой карточки; файл не копируется. Файла нет — карточка остаётся «Без файла». Файл, который
     уже держит другая карточка, второй раз не привязывается. Ответ: {linked, missing, count}."""
     from . import held, objects
@@ -647,7 +701,9 @@ def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> 
             try:
                 file = places.allowed(path, forbidden=forbidden)
                 got = objects.add_file(conn, store, file, agent=agent)
-                held.settle(conn, file, got.version.digest, file.name)
+                # A path in a list is only a link. Even a temporary file gets no new held copy.
+                if places.counts(file):
+                    held.settle(conn, file, got.version.digest, file.name)
             except (places.PathRefused, objects.ObjectError):
                 missing += 1
                 continue
@@ -657,6 +713,12 @@ def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> 
                 "AND a.status = ANY(%s) LIMIT 1", (got.version.object_id, atom, list(_LIVE))).fetchone()
             if other is not None:
                 continue
-            if _attach(conn, store, atom, got.version, agent=agent, reason=f"import:{import_id}"):
-                linked += 1
+            with conn.transaction():
+                if _attach(conn, store, atom, got.version, agent=agent, reason=f"import:{import_id}"):
+                    if got.version.created and got.version.n == 1:
+                        conn.execute("INSERT INTO bib_import_place (import_id, card, place_id) "
+                                     "SELECT %s, %s, p.id FROM object_place p JOIN object o ON o.id = p.object_id "
+                                     "WHERE p.object_id = %s AND p.added_at = o.created_at AND p.gone_at IS NULL",
+                                     (import_id, atom, got.version.object_id))
+                    linked += 1
     return {"linked": linked, "missing": missing, "count": count}

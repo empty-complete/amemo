@@ -1,0 +1,104 @@
+/* The parts of a card of the talk (Card.tsx); its frame is .cat-ui.cat-card of keeper/catalyst-ui.css. */
+/* a card inside a card or a bubble has no second frame */
+:is(.cat-card, .tbub) .cat-ui.cat-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.cat-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+}
+/* a button that names a sum is long: on a phone it takes a second line instead of leaving the card */
+.cat-acts > .button:not(.button--icon-only) {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding-block: var(--s-2xs);
+  white-space: normal;
+}
+/* a card opened by one of them stands under the others */
+.cat-acts > .cat-card {
+  flex: 1 1 100%;
+  order: 1;
+}
+/* an icon link among them keeps its own size */
+.cat-acts > .iconbtn {
+  flex: none;
+}
+/* one field under another, its refusal right below it */
+.cat-card .cat-form {
+  display: grid;
+  gap: var(--s-xs);
+}
+.cat-more .uifold__in {
+  display: grid;
+  gap: var(--s-2xs);
+  color: var(--muted);
+}
+
+/* what came of a job: the line of its state, the findings, the sources as links, the actions */
+.cat-result__state {
+  color: var(--muted);
+}
+.cat-result > .cat-acts {
+  justify-content: flex-start;
+}
+.cat-result > .cat-acts > .cat-result__state {
+  flex: 0 1 auto;
+}
+.cat-finding__claim {
+  font-weight: 600;
+}
+.cat-result .cat-finding > .prose {
+  display: block;
+}
+.cat-result .cat-finding > .cat-acts {
+  justify-content: flex-start;
+  gap: var(--s-2xs);
+}
+.cat-result .cat-finding > .tnote__foot > .tnote__ok {
+  flex: 1 1 0;
+}
+.cat-finding__sources {
+  font-size: var(--t-meta);
+}
+.cat-cites ul {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cat-cites li {
+  display: grid;
+  gap: var(--s-3xs);
+}
+/* the report of a check: findings separated by a line */
+.cat-report > .cat-finding + .cat-finding {
+  padding-top: var(--s-xs);
+  border-top: 1px solid var(--separator);
+}
+/* what the check asks, or its buttons, end before the first finding begins */
+.cat-report > :is(.resource-decision, .cat-acts) + .cat-finding {
+  margin-top: var(--s-sm);
+}
+.cat-report .uifold {
+  flex: 1 1 100%;
+}
+.cat-report .cat-more .uisel {
+  margin-block: var(--s-xs);
+}
+/* The confirmation stays inside the narrow card. */
+.cat-report > .modal__foot {
+  --foot-button: 1 1 0;
+  --foot-least: max-content;
+  position: static;
+  z-index: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+}

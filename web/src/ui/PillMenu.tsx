@@ -1,5 +1,5 @@
 // One choice from a short list, as a pill (or an icon button) that opens a menu panel: the crystal switcher and the
-// author filter («Все / Я / AI / Каталист») on every screen. React Aria Select: the same height, paddings and
+// author filter («Все / Я / Агенты / Каталист») on every screen. React Aria Select: the same height, paddings and
 // popover everywhere; the focus ring only for the keyboard. Typing the first letters moves to an entry.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, ListBox, ListBoxItem, Popover, Select } from "react-aria-components";
@@ -105,7 +105,7 @@ export function PillMenu<T extends PillMenuItem>({
                 ) : (
                   <>
                     <span className="crymenu__name">{item.name}</span>
-                    {isSelected && <Icon name="check" />}
+                    {isSelected && <Icon name="tick" />}
                   </>
                 )
               }

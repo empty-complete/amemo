@@ -7,8 +7,8 @@ on several services, <out>/requests-by-service.json names the service of each pa
 at a service that recorded it: only that base has its ids. Exit 1 when a median is above --limit milliseconds (2000 by
 default), when a request gets no answer or a 5xx, when an address of the fixed list does not answer 200, or when a
 recorded address answers 404, unless the scenes mock it: it holds an id written in web/tools/ui-review.mjs or
-web/src/mocks, or a hand-made one (…-0000-7000-8000-…, as teamId() makes them), or asks /api/v1/team/ or
-/api/v1/about (only a team server has them). The file is written in every case.
+web/src/mocks, or a hand-made one (…-0000-7000-8000-… of teamId(), …-5e1a-7d40-9f2e-… of the mocks and scenes),
+or asks /api/v1/team/ or /api/v1/about (only a team server has them). The file is written in every case.
 
     python tools/time_requests.py http://127.0.0.1:8770 ui-review-out [--limit 2000]
 """
@@ -41,11 +41,15 @@ ID = re.compile(r"(?<=/)(?:(?:atm|ent|obj|mol)(?::|%3A))?[0-9a-f]{8}-[0-9a-f]{4}
                 r"(?=/|$)", re.I)
 # streams and long polls never answer in one piece; requests that change things are not GET
 SKIP = ("/events", "/stream", "/download", "/content", "/transcribe")
+# the channel of the windows (who edits, the talk) stays open for as long as the page does: /live/editing and
+# /live/drafts beside it are ordinary answers
+OPEN = ("/api/v1/live",)
+LONGEST = 60                                  # seconds for one whole answer: a stream sends a sign of life for ever
 WEB = Path(__file__).resolve().parent.parent / "web"
 # the scenes and the mock data they serve: the ids written there are of mocked objects
 SCENES = [WEB / "tools" / "ui-review.mjs", *sorted((WEB / "src" / "mocks").rglob("*.[tj]s*"))]
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
-HANDMADE = re.compile(r"^[0-9a-f]{8}-0000-7000-8000-", re.I)
+HANDMADE = re.compile(r"^[0-9a-f]{8}-(0000-7000-8000|5e1a-7d40-9f2e)-", re.I)
 
 
 def mocked(path: str, ids: set[str]) -> bool:
@@ -69,9 +73,12 @@ OPENER.addheaders = [("Sec-Fetch-Site", "same-origin"), ("Accept", "application/
 def ask(base: str, path: str) -> tuple[int, float]:
     start = time.perf_counter()
     try:
-        with OPENER.open(base + path, timeout=60) as r:
-            r.read()
+        with OPENER.open(base + path, timeout=LONGEST) as r:
             code = r.status
+            while r.read1(1 << 16):
+                if time.perf_counter() - start > LONGEST:
+                    code = 0
+                    break
     except urllib.error.HTTPError as e:
         code = e.code
     except (OSError, http.client.HTTPException):          # URLError and timeouts are OSError
@@ -118,7 +125,7 @@ def main(argv=None) -> int:
         for url in json.loads(file.read_text(encoding="utf-8")):
             parts = urllib.parse.urlsplit(url)
             key = pattern(url) + "?" + parts.query
-            if any(s in parts.path for s in SKIP) or key in seen:
+            if any(s in parts.path for s in SKIP) or parts.path in OPEN or key in seen:
                 continue
             seen.add(key)
             path = parts.path + (f"?{parts.query}" if parts.query else "")

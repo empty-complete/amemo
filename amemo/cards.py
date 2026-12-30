@@ -2,7 +2,8 @@
 
 is_card — запись карточка; label — название по правилу 5.5; keys — ключи card_key в приведённом виде (4.3);
 patch — заплатка машины по полям с правилами происхождения 5.4; holder — держатель файла для цитаты (5.9);
-own_file — имя файла собственного источника. Правило 6: у полученного тела (received) ничего не дописывается.
+own_file — имя файла собственного источника; present — его версия сейчас (6.6). Правило 6: у полученного тела
+(received) ничего не дописывается.
 """
 from __future__ import annotations
 
@@ -26,6 +27,14 @@ RETIRED = ("rejected", "deprecated", "superseded")
 MINE = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_atom AND j.status = 'superseded' "
         "WHERE l.src_atom = vp.mine AND l.rel = 'merged_into' AND l.retired_at IS NULL "
         "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
+
+
+current_sql = visibility.current_sql      # the current revision of a record, by the index
+
+# SQL: a current record of the kind document or edition holds the file o as its own source, without a quote
+HOLDER = ("SELECT 1 FROM source hs JOIN atom_revision hr ON hr.id = hs.atom_revision_id JOIN atom ha "
+          "ON ha.id = hr.atom_id WHERE hs.object_id = o.id AND hs.quote IS NULL AND ha.kind IN ('document', 'edition') "
+          f"AND ha.status <> ALL(%(retired)s) AND hr.id = {current_sql('ha.id')}")
 
 
 def or_joined(column: str, card: str) -> str:
@@ -125,6 +134,41 @@ def label(bib: dict, bib_en: dict | None = None, file_name: str | None = None) -
     return out
 
 
+def named(payload: dict, old: dict | None, file_name: str | None = None) -> dict:
+    """Тело карточки с названием по правилу 5.5; old — тело, от которого начата ревизия. Карточка, у которой title не
+    было и нет, держит имя, которое ей дал человек, а не имя файла (4.7; cards-page-4)."""
+    was = (old or {}).get("bib")
+    name = label(payload["bib"], payload.get("bib_en"), file_name)
+    if not name or (old and not payload["bib"].get("title") and not (isinstance(was, dict) and was.get("title"))):
+        return payload
+    return {**payload, "label": name}
+
+
+def titled(payload: dict, old: dict) -> dict:
+    """Имя, которое человек набрал над карточкой, уходит в её title: label собирает служба (named), и набранное без
+    этого пропало бы. Только слот, у которого title в этой же правке не трогали; обозначение остаётся своим полем."""
+    was, name, before = old.get("bib"), payload.get("label"), old.get("label")
+    if not (isinstance(was, dict) and isinstance(name, dict) and isinstance(before, dict)):
+        return payload
+    bib, latin = payload["bib"], payload.get("bib_en") or {}
+    main = language(bib)
+    blocks = [("bib", main, bib, was), ("bib_en", "en", latin, old.get("bib_en") or {})]
+    if main == "en":
+        blocks.pop(0 if _text(latin.get("title")) else 1)       # слот en один: его даёт bib_en, если он есть (label)
+    out = dict(payload)
+    for key, slot, block, prior in blocks:
+        typed = _text(name.get(slot))
+        if not typed or typed == _text(before.get(slot)) or _text(block.get("title")) != _text(prior.get("title")):
+            continue
+        if (bib.get("type") or "document") in designated():
+            # обозначение могли сменить в той же правке: в набранном имени стоит ещё прежнее
+            numbers = (_text(a.get("number") or b.get("number")) for a, b in ((block, bib), (prior, was)))
+            number = next((n for n in numbers if n and (typed + " ").startswith(n + " ")), "")
+            typed = typed[len(number):].strip()
+        out[key] = {k: v for k, v in block.items() if k != "title"} | ({"title": typed} if typed else {})
+    return out
+
+
 # --- происхождение ---
 
 def rank(origin: str | None) -> int:
@@ -164,6 +208,16 @@ def written_by(old_bib: dict | None, old_by: dict | None, bib: dict, agent: str)
     old_bib, old_by = old_bib or {}, old_by or {}
     return {name: (old_by[name] if name in old_by and old_bib.get(name) == value else agent)
             for name, value in bib.items()}
+
+
+def as_saved(payload: dict, old: dict, agent: str, file_name: str | None = None) -> dict:
+    """Правка карточки, как её запишет сервер (check._card_body), в виде для отправки: записи person: и название
+    ставит служба, а в ключ версии входят и они. Копия шлёт и подписывает уже это тело: подпись человека покрывает
+    записанный текст (10.4). old — текст основы на сервере, agent — имя человека там."""
+    was = old.get("bib") if isinstance(old.get("bib"), dict) else None
+    by = old.get("bib_by") if isinstance(old.get("bib_by"), dict) else None
+    payload = titled(payload, old)
+    return wire(named({**payload, "bib_by": written_by(was, by, payload["bib"], agent)}, old, file_name))
 
 
 # --- ключи ---
@@ -348,6 +402,118 @@ def wire(payload: dict) -> dict:
     return out
 
 
+# имя поля блока bib_en в списках home и home_removed: bib_en.<поле>; поле bib — просто своим именем
+_EN = "bib_en."
+
+
+def _home_block(block) -> dict:
+    """Поля блока, которых wire не отправляет: вне WIRE_FIELDS и закрытый URL."""
+    return {k: v for k, v in block.items() if k not in WIRE_FIELDS and not (k == "URL" and open_url(v))} \
+        if isinstance(block, dict) else {}
+
+
+def home(payload: dict | None) -> list[str]:
+    """Имена полей карточки, которые не покидают компьютер (10.3); только имена, значений здесь нет."""
+    payload = payload if isinstance(payload, dict) else {}
+    if not is_card(payload.get("kind"), payload):
+        return []
+    return sorted(_home_block(payload["bib"])) + [_EN + k for k in sorted(_home_block(payload.get("bib_en")))]
+
+
+def home_names(value) -> bool:
+    """Присланный список home_removed: имена полей, не больше, чем полей у карточки."""
+    return isinstance(value, list) and len(value) <= 100 \
+        and all(isinstance(name, str) and 0 < len(name) <= 100 for name in value)
+
+
+def home_gone(names, payload: dict) -> list[str]:
+    """Те из полей дома names (home), которых в тексте payload нет. Из правки человека такие имена уходят списком
+    home_removed: он их убрал, и сервер убирает ровно их."""
+    return [name for name in names if _value(payload, name) in (None, "", [], {})]
+
+
+def home_lost(base: dict | None, sent: dict) -> list[str]:
+    """Поля дома текста base, которых нет в присланной карточке sent: сервер без отметки card_home стёр бы их. Без
+    ключа цитаты: его держит cite_key, и сервер любой версии возвращает его сам (citekeys.fill)."""
+    return [name for name in home_gone(home(base), sent) if name != "citation-key"]
+
+
+def _value(payload: dict | None, name: str):
+    """Значение поля по имени списков home и home_removed."""
+    block = (payload or {}).get("bib_en" if name.startswith(_EN) else "bib")
+    return block.get(name.removeprefix(_EN)) if isinstance(block, dict) else None
+
+
+def home_same(base: dict | None, payload: dict, names) -> bool:
+    """У полей names в payload те же значения, что в тексте base."""
+    return all(_value(base, name) == _value(payload, name) for name in names)
+
+
+def filled(base: dict | None, sent: dict, removed=()) -> dict:
+    """Тело sent, пришедшее из копии, с полями дома текста base, от которого начата правка (10.3): копия их не шлёт,
+    и молчание о поле — не удаление. removed — имена, которые человек убрал сам (home_removed). Поле, которое sent
+    несёт, берётся как есть. Отправляемая часть не меняется: wire(filled(base, sent)) == wire(sent), поэтому подпись
+    правки остаётся верной."""
+    base = base if isinstance(base, dict) else {}
+    if not (is_card(base.get("kind"), base) and is_card(sent.get("kind"), sent)):
+        return sent
+    out, dropped = dict(sent), set(removed)
+    for block, prefix in (("bib", ""), ("bib_en", _EN)):
+        theirs = sent.get(block) if isinstance(sent.get(block), dict) else {}
+        kept = {k: v for k, v in _home_block(base.get(block)).items() if k not in theirs and prefix + k not in dropped}
+        if kept:
+            out[block] = {**theirs, **kept}
+    own_by = base.get("bib_by") if isinstance(base.get("bib_by"), dict) else {}
+    by = dict(sent["bib_by"]) if isinstance(sent.get("bib_by"), dict) else {}
+    leaves = {*(_wire_block(out["bib"]) or {}), *(_wire_block(out.get("bib_en")) or {})}
+    for name, who in own_by.items():
+        now, was = ([body[b].get(name) if isinstance(body.get(b), dict) else None for b in ("bib", "bib_en")]
+                    for body in (out, base))
+        # запись person: об отправляемом поле решает сама правка: добавленная здесь, она вошла бы в ключ версии
+        if name not in by and now == was != [None, None] and not (name in leaves and str(who).startswith("person:")):
+            by[name] = who
+    if by:
+        out["bib_by"] = by
+    return out
+
+
+def with_own(base: dict, body: dict, names) -> dict:
+    """Тело body, пришедшее с сервера, с полями дома names текста base, которые есть только в этой копии: сервер о них
+    не знает. Поле, которое body несёт, берётся как есть. Отправляемая часть не меняется, как у filled."""
+    out = dict(body)
+    by = dict(body["bib_by"]) if isinstance(body.get("bib_by"), dict) else {}
+    own_by = base.get("bib_by") if isinstance(base.get("bib_by"), dict) else {}
+    for name in names:
+        block, field = "bib_en" if name.startswith(_EN) else "bib", name.removeprefix(_EN)
+        theirs = out.get(block) if isinstance(out.get(block), dict) else {}
+        value = _value(base, name)
+        if field in theirs or value in (None, "", [], {}):
+            continue
+        out[block] = {**theirs, field: value}
+        if field in own_by:
+            by.setdefault(field, own_by[field])
+    return {**out, "bib_by": by} if by else out
+
+
+def without(payload: dict, names) -> dict:
+    """Обратное with_own: тело без полей дома names и без записей об их происхождении."""
+    out = dict(payload)
+    fields = {name.removeprefix(_EN) for name in names}
+    for name in names:
+        block, field = "bib_en" if name.startswith(_EN) else "bib", name.removeprefix(_EN)
+        if isinstance(out.get(block), dict) and field in out[block]:
+            out[block] = {k: v for k, v in out[block].items() if k != field}
+            if block == "bib_en" and not out[block]:
+                out.pop(block)
+    if fields and isinstance(out.get("bib_by"), dict):
+        left = {k: v for k, v in out["bib_by"].items() if k not in fields or k in (out.get("bib") or {})
+                or k in (out.get("bib_en") or {})}
+        out.pop("bib_by")
+        if left:
+            out["bib_by"] = left
+    return out
+
+
 def keep_home(own: dict, taken: dict) -> dict:
     """Тело taken (облачная карточка, взятая в свою) с полями своей карточки, которых wire не отправляет: аннотация,
     заметка, ключевые слова, дата визита, ключ цитаты, закрытый URL (export-lists-0). Поля из WIRE_FIELDS и
@@ -360,7 +526,7 @@ def keep_home(own: dict, taken: dict) -> dict:
     for name in ("bib", "bib_en"):
         mine = own.get(name) if isinstance(own.get(name), dict) else {}
         theirs = taken.get(name) if isinstance(taken.get(name), dict) else {}
-        block = {k: v for k, v in mine.items() if k not in WIRE_FIELDS and not (k == "URL" and open_url(v))}
+        block = _home_block(mine)
         block.update(_wire_block(theirs) or {})
         if name == "bib" or block:
             out[name] = block
@@ -555,13 +721,52 @@ def short(bib: dict, lang: str = "ru", printed_page: str | None = None, file_pag
 
 # --- собственный источник ---
 
-def own_file(conn, payload: dict) -> str | None:
+def present_sql(obj: str, n: str) -> str:
+    """SQL: the version that stands for the file {obj} in a card whose own source names version {n}. The source of a
+    card says «this is my file», so it goes on with a file changed at its place: the last version, or the earlier one
+    put back at the path the last one had, while that one is nowhere else (the rows of moved.put_back; whether the file
+    answers is for its state). A quote keeps the version it was taken from. The file of a cloud crystal (pulled) and
+    every file of a server keep the version the card names: its members see that one."""
+    return (
+        "(CASE WHEN EXISTS (SELECT 1 FROM meta WHERE key = 'team') "
+        f"OR EXISTS (SELECT 1 FROM sync_object ps WHERE ps.object_id = {obj} AND ps.origin = 'pulled') THEN {n} "
+        "ELSE coalesce((SELECT coalesce((SELECT max(pb.n) FROM object_place pb JOIN object_place pg "
+        "ON pg.object_id = pb.object_id AND pg.key = pb.key AND pg.kind = 'path' AND pg.gone_at IS NOT NULL "
+        "WHERE pb.object_id = pv.object_id AND pb.n < pv.n AND pg.n = pv.n AND pb.kind = 'path' AND pb.gone_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM object_place pl WHERE pl.object_id = pv.object_id AND pl.n = pv.n "
+        "AND pl.kind <> 'url' AND pl.gone_at IS NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM object_copy pc WHERE pc.digest = pv.digest) "
+        "AND NOT EXISTS (SELECT 1 FROM object_held ph WHERE ph.digest = pv.digest)), pv.n) "
+        f"FROM object_version pv WHERE pv.object_id = {obj} AND pv.digest IS NOT NULL "
+        f"ORDER BY pv.n DESC LIMIT 1), {n}) END)")
+
+
+def present(conn, object_id, n: int | None) -> tuple[int | None, str | None]:
+    """(версия, отпечаток) файла, который карточка называет своим версией n, сейчас (present_sql); нет такой версии —
+    (None, None)."""
+    row = conn.execute(
+        "SELECT v.n, v.digest FROM object_version v WHERE v.object_id = %(o)s::uuid AND v.n = "
+        + present_sql("%(o)s::uuid", "%(n)s::integer"), {"o": object_id, "n": n}).fetchone()
+    return row if row is not None else (None, None)
+
+
+def file_names(conn, bodies: list[dict]) -> dict[str, tuple]:
+    """{id файла: (имя,)} для собственных источников многих карточек одним запросом — names для own_file."""
+    ids = {str(src["object"])[4:] for body in bodies for src in body.get("sources") or []
+           if str(src.get("object") or "").startswith("obj:") and not src.get("quote")}
+    return {r[0]: r[1:] for r in conn.execute("SELECT id::text, original_name FROM object WHERE id = ANY(%s::uuid[])",
+                                              (list(ids),))} if ids else {}
+
+
+def own_file(conn, payload: dict, names: dict[str, tuple] | None = None) -> str | None:
     """Имя файла собственного источника карточки (источник без цитаты, который называет файл). У карточки диапазона
-    part — с диапазоном перед расширением: «Сборник, 120–131.pdf» (название по правилу 5.5 без title)."""
+    part — с диапазоном перед расширением: «Сборник, 120–131.pdf» (название по правилу 5.5 без title). names — имена,
+    прочитанные заранее (file_names)."""
     for src in payload.get("sources") or []:
         ref = src.get("object")
         if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote"):
-            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (ref[4:],)).fetchone()
+            row = names.get(ref[4:]) if names is not None else conn.execute(
+                "SELECT original_name FROM object WHERE id = %s", (ref[4:],)).fetchone()
             if row:
                 span = part_of({"sources": [src]}, ref[4:])
                 if span is None or not row[0]:

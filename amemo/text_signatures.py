@@ -19,6 +19,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
+from psycopg.types.json import Jsonb
+
 from . import authorship, keys
 
 FEATURE = "signatures"
@@ -68,9 +70,14 @@ def _local_object(conn, ids, wire: str) -> str:
 def text_key(conn, crystal, wire_body: Mapping[str, Any], ids=None) -> str:
     """Ключ версии `vk1` тела на проводе: content.version_key с ids={} (в теле уже id сервера) и files с ключами
     (obj:<id файла на сервере>, версия) → digest своей строки object_version. Сервер и копия зовут её же над своими
-    строками (ids=None). Второго способа посчитать `text` нет."""
+    строками (ids=None). Второго способа посчитать `text` нет.
+
+    У карточки ключ считается после cards.wire (литература, 10.4, пункт 2): сервер хранит в тексте и поля, которых
+    копия не шлёт (cards.filled), подпись их не покрывает и остаётся верной; откуда они — home_stands."""
+    from . import cards
     from .versions import content
 
+    wire_body = cards.wire(dict(wire_body))
     files: dict[tuple[str, int], str] = {}
     for ref, n in sorted(_needed_files(wire_body)):
         wire = ref.split(":", 1)[-1]
@@ -134,9 +141,11 @@ def roles(conn, revisions: Iterable) -> dict[uuid.UUID, str | None]:
         return out
     packages = {r[0]: r[1:] for r in conn.execute(
         "SELECT id, person, CASE jsonb_typeof(check_report) WHEN 'object' THEN check_report->>'format' "
-        "WHEN 'string' THEN check_report #>> '{}' END FROM changeset WHERE id = ANY(%s)",
+        "WHEN 'string' THEN check_report #>> '{}' END, agent FROM changeset WHERE id = ANY(%s)",
         (list({r[3] for r in rows}),)).fetchall()}
-    renamed = _under_renames(conn, [r[0] for r in rows if packages[r[3]][1] == authorship.TAG_REPORT])
+    # новый тег, поправленное оформление и служебная ревизия 0029 — прежний текст (authorship.neutral_sql)
+    renamed = _under_renames(conn, [r[0] for r in rows if packages[r[3]][1] in authorship.RELABELLED
+                                    or packages[r[3]][2] == authorship.MIGRATION_AGENT and r[2] > 1])
     if renamed:                                         # 6: роль ревизии под переименованием
         below = roles(conn, {under for rev, under in renamed.items() if under is not None and under != rev})
         for rev, under in renamed.items():
@@ -186,7 +195,7 @@ def unit_roles(conn, server_state, revisions: Iterable) -> dict[uuid.UUID, str |
 
 
 def _under_renames(conn, revisions: list) -> dict[uuid.UUID, uuid.UUID | None]:
-    """Ревизия с текстом под каждой ревизией переименования тега; None — такой нет."""
+    """Ревизия с текстом под каждой ревизией переименования тега, правки оформления или служебной; None — нет."""
     if not revisions:
         return {}
     return dict(conn.execute(f"SELECT x.id, {authorship.text_revision_sql('x.atom_id', 'x.n')} FROM atom_revision x "
@@ -277,10 +286,20 @@ def sign_revision(conn, state, server_state, *, revision, record_wire, base_wire
         return None
 
 
-def written(conn, changeset, how: str) -> None:
-    """written_here: author — пакет человека из редактора (api._submit); sent — пакет сервера ушёл отсюда."""
-    conn.execute("INSERT INTO written_here (changeset, how) VALUES (%s, %s) ON CONFLICT (changeset) DO NOTHING",
-                 (changeset, how))
+def written(conn, changeset, how: str, pasted=None) -> None:
+    """written_here: author — пакет человека из редактора (api._submit); sent — пакет сервера ушёл отсюда. pasted —
+    места вставленных кусков текста [[от, до], …]: слова в них человек не набирал. Просьбами Каталисту они не
+    бывают (amemo/catalyst/requests.py), а картинка по адресу оттуда ждёт «Показать» (amemo/pictures.py)."""
+    conn.execute("INSERT INTO written_here (changeset, how, pasted) VALUES (%s, %s, %s) "
+                 "ON CONFLICT (changeset) DO UPDATE SET how = coalesce(written_here.how, excluded.how)",
+                 (changeset, how, Jsonb(pasted) if pasted else None))
+
+
+def helped(conn, changeset) -> None:
+    """The person pressed «Записать» under words that Catalyst put together in a talk (amemo/agents/chat_note.py): the
+    record is theirs, and its page says for good that he helped. The mark never leaves this computer."""
+    conn.execute("INSERT INTO written_here (changeset, helped) VALUES (%s, true) "
+                 "ON CONFLICT (changeset) DO UPDATE SET helped = true", (changeset,))
 
 
 # --- сервер и копия: хранение ---
@@ -387,7 +406,7 @@ def take_bundled(conn, revision, items: Any, *, record: str, author: str | None,
             continue
         if text is None:
             text = text_key(conn, None, row[0], None)
-        if claim.get("text") != text:
+        if claim.get("text") != text or home_stands(conn, revision, claim.get("base")) is not True:
             continue
         try:
             person = uuid.UUID(str(claim["uid"]))
@@ -425,6 +444,32 @@ def of_revisions(conn, revisions: Iterable) -> dict[uuid.UUID, list[dict]]:
 NEW_ID_DAYS = 30                                        # id принят взамен прежнего меньше 30 дней назад
 
 
+def home_stands(conn, revision, base) -> bool | None:
+    """Поля карточки, которых копия не шлёт, подпись не покрывает: сервер берёт их из текста основы (cards.filled).
+    Другое значение приписало бы автору то, чего он не писал, и такой текст не подтверждён (False). base — id основы
+    из утверждения; None — основы здесь ещё нет. Ключ цитаты ставит служба, он не сверяется; поля, которые есть только
+    в этой копии, вписала она сама (sync.own_home_said), остальные поля такого текста сверяются как всегда."""
+    from . import cards, sync
+    from .sync_ids import Ids
+    atom_id, payload, content_hash, origin_hash, crystal, remote = conn.execute(
+        "SELECT r.atom_id, r.payload, r.content_hash, r.origin_hash, a.crystal, m.id FROM atom_revision r "
+        "JOIN atom a ON a.id = r.atom_id LEFT JOIN remote m ON m.crystal = a.crystal WHERE r.id = %s",
+        (revision,)).fetchone()
+    names = [name for name in cards.home(payload) if name != "citation-key"]
+    own = sync.own_home_said(conn, atom_id, revision) if names else []
+    names = [name for name in names if name not in own]
+    if not names:
+        return True
+    if not own and origin_hash is not None \
+            and not Ids(conn, remote, crystal).same_body(payload, content_hash, None, origin_hash):
+        return True                                     # текст ушёл отсюда: эти поля написаны здесь, на сервере их нет
+    if base is None:
+        return False
+    row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND coalesce(origin, id)::text = %s",
+                       (atom_id, str(base))).fetchone()
+    return None if row is None else cards.home_same(row[0], payload, names)
+
+
 def _public(conn, key: str) -> bytes | None:
     row = conn.execute("SELECT public FROM key_public WHERE id = %s", (key,)).fetchone()
     return bytes(row[0]) if row else None
@@ -460,6 +505,11 @@ def verify(conn, revision, *, record_wire: str | None = None) -> int:
         fits = verdict == keys.FITS and claim.get("record") == record \
             and claim.get("text") == text_key(conn, None, payload, None) \
             and (person is None or claim.get("uid") in _uids(conn, person))
+        if fits:
+            stands = home_stands(conn, revision, claim.get("base"))
+            if stands is None:
+                continue                                # основы ещё нет: без пометки
+            fits = stands
         conn.execute("UPDATE revision_signature SET fits = %s, why = %s WHERE revision = %s AND person = %s "
                      "AND role = %s", (fits, None if fits else "bad", revision, person_id, role_))
         n += 1
@@ -704,8 +754,9 @@ def reclaim(conn) -> int:
         own = conn.execute("SELECT agent FROM person WHERE uid = %s AND agent IS NOT NULL", (uid,)).fetchone()
         if own is not None:
             credit = _credit(conn, rev)
-            if credit:
-                credits.save(conn, rev, {**credit, "writer": own[0]})
+            if credit:                                  # a text under my former uid (person_was) names me as I am now
+                person = {**credit["person"], "uid": str(uid)} if credit.get("person") else None
+                credits.save(conn, rev, {**credit, "writer": own[0], "person": person})
         clear_elsewhere(conn, rev)
         n += 1
     return n

@@ -1,0 +1,21 @@
+{
+  "sourcePicker": {
+    "find": "Find a file",
+    "select": "Select text on the page",
+    "context": "Context",
+    "before": "Before quote",
+    "after": "After quote",
+    "zoomOut": "Zoom out"
+  },
+  "session": {
+    "not_saved": "Not saved",
+    "mine_why": "The record changed while you were writing.\nYour text is not lost."
+  },
+  "asked": {
+    "new": "New record: “{{name}}”",
+    "waits": "“{{name}}” is not saved yet",
+    "no_link": "“{{name}}” is not saved yet: no link",
+    "no_field": "No field for a link to “{{name}}”",
+    "refused": "“{{name}}” is not saved: {{why}}"
+  }
+}

@@ -4,23 +4,25 @@ POST /documents/add с телом application/octet-stream (?name=…&source=dro
 выбранного в браузере файла: amemo ищет файл на диске или придерживает байты (amemo/held.py).
 POST /documents/find — «Указать папку»: билет окна выбора (вид folder) или путь папки человека; придержанные
   файлы, найденные там, получают место. С object (файл, у которого нажали «Найти») — и второй шаг: other, файлы той же
-  работы по DOI (moved.same_work). Путей в ответе нет: служба помнит предложенные файлы час по их id.
-POST /documents/find/apply — «Принять»: {ids} из other → файлы становятся файлами своих карточек: {"added": 1}.
+  работы по DOI и по цитатам записей (moved.same_work). Путей в ответе нет: служба помнит предложенные файлы час по их
+  id.
+POST /documents/find/apply — «Принять», «Это он»: {ids} из other → файлы становятся файлами своих карточек:
+  {"added": 1}; quotes — сколько цитат из потерянных файлов этих карточек стоит в новых (same_quotes.compare).
+  «Нет»: {no: [ids]} — эти файлы больше не предлагаются: {"declined": 1}.
 POST /documents/held/save — «Сохранить»: придержанные байты → «Загрузки» папки документов.
 DELETE /documents/held/{digest} — «Удалить»: стереть придержанные байты; файл, который цитируют записи, — 409
-  records с числом записей.
+  records с числом записей. left — сколько файлов ещё ждёт места.
 Всё — только человек своей службы; на сервере команды нет."""
 from __future__ import annotations
 
 import os
 import re
-import time
 from pathlib import Path
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, held, lang, lookup, moved, objects, places, team, visibility
+from .. import cards_fill, held, moved, objects, places, same_quotes, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session, tickets
@@ -30,24 +32,7 @@ from .http_v1 import UPLOAD_LIMIT, _body, _call
 
 SOURCES = ("drop", "picker", "capture")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-OFFER_AGE = 3600                # секунд: столько ждут нажатия «Принять» файлы, которые предложило «Найти»
-OFFERS = 200                    # предложений одного нажатия
-_OFFERS: dict[str, dict] = {}   # id → {card, file, digest, at}; память процесса: путь файла из службы не выходит
-
-
-def _offer(conn, found: list[dict]) -> list[dict]:
-    """The files of the same work as the screen shows them: an id, the card and the name of the file, never a path."""
-    now = time.monotonic()
-    for old in [k for k, v in list(_OFFERS.items()) if now - v["at"] > OFFER_AGE]:
-        _OFFERS.pop(old, None)
-    names = lookup.labels(conn, [f"atm:{f['card']}" for f in found], lang=lang.current())
-    out = []
-    for one in found:
-        key = str(uuid7())
-        _OFFERS[key] = {**one, "at": now}
-        out.append({"id": key, "card": one["card"], "name": one["file"].name,
-                    "label": (names.get(f"atm:{one['card']}") or {}).get("label") or one["file"].name})
-    return out
+OFFERS = moved.OFFERS           # предложений одного нажатия
 
 
 def _problem(exc):
@@ -142,11 +127,15 @@ async def endpoint(request):
             bound = held.bind_folder(conn, store, Path(folder), agent=agent, cut=cut)
             # «Найти» (lit-9): documents that are not found, by their fingerprint: «Найдено 214 из 230»
             left: list = []
-            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left)
+            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left, cut=cut)
             other = []
-            if also is not None:                # the second step (6.5): files that name the DOI of their card
-                works = moved.same_work(conn, Path(folder), left, forbidden=_forbidden(settings), cut=cut)
-                other = _offer(conn, works[:OFFERS])
+            if also is not None:                # the second step (6.5): files with the DOI or the quotes of their card
+                works = moved.same_work(conn, Path(folder), left, first=also, forbidden=_forbidden(settings), cut=cut)
+                if len(works) > OFFERS:
+                    cut.append(True)
+                other = moved.offer(conn, works[:OFFERS])
+                if len(works) > OFFERS:         # the rest is not offered: a narrower folder shows it
+                    cut.append(True)
             return {"bound": bound, "found": found, "total": total, "cut": bool(cut),
                     **({"other": other} if other else {})}
         if path.endswith("/save"):
@@ -155,7 +144,7 @@ async def endpoint(request):
                     isinstance(digests, list) and all(isinstance(d, str) and DIGEST.fullmatch(d) for d in digests))):
                 raise Refused("invalid_request", 422)
             return {"saved": held.save(conn, store, digests)}
-        return {"deleted": held.drop(conn, [digest])}
+        return {"deleted": held.drop(conn, [digest]), "left": held.waiting(conn)[0]}
 
     try:
         result = await _call(request, call)
@@ -170,34 +159,48 @@ async def apply_endpoint(request):
     agent = request.state.agent
     settings = request.app.state.settings
     body = await _body(request)
-    ids = body.get("ids")
-    if set(body) != {"ids"} or not isinstance(ids, list) or not 1 <= len(ids) <= OFFERS \
-            or not all(isinstance(i, str) for i in ids):
-        raise problems.Problem(422, "invalid_request", f"ids: 1 to {OFFERS} ids of offered files")
-    now = time.monotonic()
-    offers = [_OFFERS.get(i) for i in dict.fromkeys(ids)]
-    if any(o is None or now - o["at"] > OFFER_AGE for o in offers):
+    ids, no = body.get("ids", []), body.get("no", [])
+    if set(body) - {"ids", "no"} or not isinstance(ids, list) or not isinstance(no, list) \
+            or not 1 <= len(ids) + len(no) <= OFFERS or not all(isinstance(i, str) for i in (*ids, *no)):
+        raise problems.Problem(422, "invalid_request", f"ids, no: 1 to {OFFERS} ids of offered files")
+    asked = list(dict.fromkeys(ids))
+    offers = {i: o for i in asked if (o := moved.offered(i)) is not None}
+    if len(offers) != len(asked):
         raise problems.Problem(409, "ticket_unavailable", "the offer is older than an hour or unknown: search again")
 
     def call(conn):
         if team.initialised(conn):
             raise Refused("unavailable", 403)
+        declined = {"declined": moved.drop_offers(no)} if no else {}
+        if not offers:
+            return {"added": 0, **declined}
         store = request.app.state.store
-        added, failed = 0, None
+        added: dict[str, list] = {}             # card → its new files
+        taken: list[str] = []                   # the offers that are answered now
+        lost: dict[str, list] = {}              # card → its lost files whose place they take
+        failed = None
         with visibility.using([row[0] for row in conn.execute("SELECT id FROM crystal")]):
-            for offer in offers:
+            for key, offer in offers.items():
                 try:
                     file = places.allowed(str(offer["file"]), forbidden=_forbidden(settings))
-                    added += moved.accept_work(conn, store, file, offer["digest"], offer["card"], agent=agent)
+                    got = moved.accept_work(conn, store, file, offer["digest"], offer["card"], agent=agent)
+                    taken.append(key)
+                    lost.setdefault(offer["card"], []).extend(offer["lost"])
+                    if got is not None:
+                        added.setdefault(offer["card"], []).append(got)
                 except places.PathRefused as e:
                     failed = failed or Refused(e.code, 422)
                 except objects.ObjectError as e:
                     failed = failed or Refused(e.code or "not_readable", 422)
                 except (Refused, moved.MovedError) as e:
                     failed = failed or e
-        if failed is not None and not added:
-            raise failed
-        return {"added": added}
+            if failed is not None and not added:
+                raise failed
+            quotes = same_quotes.counted(conn, store, added)
+            for card, files in lost.items():                # a lost file is not looked for any more
+                moved.replaced(conn, store, card, files)
+            moved.drop_offers(taken)
+            return {"added": sum(map(len, added.values())), **quotes, **declined}
 
     try:
         result = await _call(request, call)

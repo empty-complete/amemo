@@ -1,4 +1,4 @@
-// useTogether: from «Вместе?» to the saved text. Nothing typed goes out before the room opened; then it goes in once
+// useTogether: from the question to the saved text. Nothing typed goes out before the room opened; then it goes in once
 // as this person's typing, and the ordinary draft keeps the body it was opened with. A closed or lost text is kept
 // on this computer and offered again.
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -92,7 +92,7 @@ function mount(over: Partial<TogetherInput> = {}, answer?: (body: Body) => RoomA
   };
   const hook = renderHook((p: TogetherInput) => useTogether(p), { initialProps: input });
   const emit = (event: string, data: Body = {}) => act(() => listener(event, { record: "r", ...data }));
-  /** «Борис: вместе?» · «Вместе», up to the entry; the room is not open yet. */
+  /** «Борис хочет писать вместе» · «Да», up to the entry; the room is not open yet. */
   const agree = async () => {
     emit("ask", { conn: "boris", from: { name: "Борис" } });
     act(() => hook.result.current.answer(true));
@@ -151,7 +151,7 @@ function submits(answer: (proposal: Body) => Response = saved) {
   return bodies;
 }
 
-it("«Вместе» sends no text: the typed one goes in once the room is open, as own typing (read-13 live-3)", async () => {
+it("a question sends no text: it goes in as own typing once the room is open (read-13 live-3)", async () => {
   const payload = { body: { ru: "строка" } };
   const keepBody = vi.fn();
   const { result, sent, agree, open } = mount({
@@ -219,7 +219,7 @@ it("a refused save answers «not saved» and never throws", async () => {
   expect(result.current.shared).not.toBeNull();
 });
 
-it("a text begun on an older revision neither asks nor takes «Вместе» until the merge (read-3 together-send-1)", async () => {
+it("a text of an older revision asks and answers only after the merge (read-3 together-send-1)", async () => {
   hello([BORIS]);
   const { result, rerender, input, sent, emit } = mount({ fresh: false });
   expect(result.current.ask).toBeNull();
@@ -267,6 +267,18 @@ it("a save whose text moved twice goes as a plain edit from the room's base (rea
   });
   expect(bodies.map((p) => !!p.together)).toEqual([true, true, false]);
   expect(bodies[2]).toMatchObject({ room: "R", base_revision: 5, payload: { body: { ru: "текст" } } });
+});
+
+it("a server that would erase fields of the card is named, not another's edit", async () => {
+  const bodies = submits((p) => problem(409, p.together ? "room_text" : "card_home_old"));
+  const { result, agree, open } = mount();
+  await agree();
+  open();
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "текст" } })).resolves.toBe("old_server");
+  });
+  expect(bodies.map((p) => !!p.together)).toEqual([true, true, false]);
+  expect(result.current.shared?.text.toString()).toBe("текст"); // it stays in the room, nothing is written
 });
 
 it("a save after another's save keeps the other's title and tags and adds the own tag (read-6 live-moved-0)", async () => {
@@ -328,7 +340,7 @@ it("a title changed by both: the other's stays, the own one waits for a press (r
   });
   expect(bodies).toHaveLength(0);
   expect(result.current.shared?.aside).toEqual({ label: { ru: "Аннино" } });
-  // «Записать» again waits for nobody's choice and writes the value of the room, never one over it
+  // «Готово» again waits for nobody's choice and writes the value of the room, never one over it
   await act(async () => {
     await expect(result.current.save(own)).resolves.toBe("saved");
   });
@@ -365,7 +377,7 @@ it("a shared text once saved is not kept again as unsaved, and its person stays 
   expect(result.current.showing).toBe(true);
   expect(result.current.shared?.state).toBe("open");
   expect(sent.some((b) => b.type === "room.leave")).toBe(false);
-  // what is typed after it is kept, and written by the next «Записать»
+  // what is typed after it is kept, and written by the next «Готово»
   act(() => result.current.shared?.text.insert(0, "и ещё"));
   await waitFor(() => expect(kept.map((k) => textOf(k.state))).toContain("и ещё"));
   await act(async () => {
@@ -375,28 +387,99 @@ it("a shared text once saved is not kept again as unsaved, and its person stays 
   expect(bodies[1]).toMatchObject({ payload: { body: { ru: "и ещё" } } });
 });
 
-it("«Своя версия» takes the text on the screen with the own fields; its copy goes once it is made (spec-28 live-6)", async () => {
-  const rev5 = { kind: "note", label: { ru: "Старое" }, tags: ["ветер"], body: { ru: "строка" } };
-  const { result, sent, emit, agree, open } = mount({
-    base: { id: "rev5", n: 5, payload: rev5 },
-    draft: () => ({ ...rev5, body: { ru: "строка моя" } }),
-  });
-  expect(result.current.ownText(rev5)).toBeNull(); // no shared text here
+it("the text was in the record already: nothing is left to write, the picked links go alone", async () => {
+  const batches: Body[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      batches.push((await request.json()) as Body);
+      const same = { changeset_id: "", complete: true, records: [], queued: [], report: {}, same: "main" };
+      return batches.length > 1 ? saved() : HttpResponse.json(same);
+    }),
+  );
+  const { result, emit, agree, open } = mount();
   await agree();
-  open("строка", { fields: { kind: "note", label: { ru: "Старое" }, tags: ["ветер"] } });
-  emit("room.set", { key: "label", value: { ru: "Борино" }, version: 2 });
+  open();
+  emit("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6" });
+  expect(result.current.shared?.nothing).toBe(false); // what that revision has is not known here
+  const links = [{ src: "atm:r", dst: "atm:q", rel: "answers" }];
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "текст" } }, links)).resolves.toBe("same");
+  });
+  expect(batches).toHaveLength(2);
+  expect(batches[1]).toEqual({ proposals: [], links, crystal: "c" });
+  expect(result.current.shared?.nothing).toBe(true);
+});
+
+it("another wrote the text with everything typed here: the copy of this computer goes", async () => {
+  const { result, sent, emit, agree, open } = mount();
+  await agree();
+  open("", { you: 1 });
+  await waitFor(() => expect(kept).toHaveLength(1)); // «текст», typed here before
+  await waitFor(() => expect(result.current.shared?.dirty).toBe(false));
+  const typed = sent.find((b) => b.type === "room.change");
+  emit("room.change", { room: "R", update: typed?.update, version: 2, from: 1 });
+  emit("room.saved", { room: "R", revision: 6, base_id: "rev6", version: 2, written: 1 });
+  await pause(50);
+  expect(deleted).toEqual([]); // frozen before these letters
+  emit("room.saved", { room: "R", revision: 7, base_id: "rev7", version: 2, written: 2 });
+  await waitFor(() => expect(deleted).toEqual(["O"]));
+  expect(window.localStorage.getItem("amemo.live.kept:r")).toBeNull();
+  expect(result.current.showing).toBe(true);
+});
+
+it("an ended text keeps its copy until the whole of it lies in the ordinary draft (FINAL 21)", async () => {
+  const { result, sent, agree, open } = mount({
+    base: { id: "rev5", n: 5, payload: { body: { ru: "строка" } } },
+    draft: () => ({ body: { ru: "строка моя" } }),
+  });
+  await agree();
+  open("строка");
   await waitFor(() => expect(kept.length).toBeGreaterThan(0));
   act(() => result.current.shared?.end("closed"));
-  const own = { ...rev5, label: { ru: "Аннино" }, body: { ru: "строка моя" } };
-  expect(result.current.ownText(own)).toEqual({
-    payload: { kind: "note", label: { ru: "Аннино" }, tags: ["ветер"], body: { ru: "строка моя" } },
-    base: "rev5",
-  });
-  expect(deleted).toEqual([]); // not made yet: the text is safe here
+  expect(result.current.shared?.text.toString()).toBe("строка моя");
+  expect(deleted).toEqual([]);
   act(() => result.current.dropCopy());
   await waitFor(() => expect(deleted).toEqual(["O"]));
   expect(result.current.shared).toBeNull();
   expect(sent.filter((b) => b.type === "room.leave")).toHaveLength(1);
+});
+
+// deviation: the kind was changed there and back
+it.each(["note", "deviation"])("a decision moved into the other language is saved: %s", async (kind) => {
+  const bodies = submits();
+  const payload = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const { result, agree, open } = mount({ base: { id: "rev5", n: 5, payload }, draft: () => payload });
+  await agree();
+  open("Течь", { fields: { ...payload, body: { en: "Leak" } } });
+  const own = { kind, body: { en: "Leak\n\nClosed" } };
+  await act(async () => {
+    result.current.shared?.text.insert(4, "\n\nЗаменили");
+    await expect(result.current.save(own)).resolves.toBe("saved");
+  });
+  expect(bodies[0]?.payload).toEqual({ kind, body: { ...own.body, ru: "Течь\n\nЗаменили" } });
+});
+
+// the second time another has taken those words into the text already
+it.each([
+  [{ ru: "Закрыли", en: "Closed" }, "Течь"],
+  [{ en: "Closed" }, "Течь\n\nЗакрыли"],
+])("a decision moved before a shared text is once in it, in another slot", async (description, text) => {
+  const body = { ru: "Течь", en: "Leak" };
+  const payload = { kind: "deviation", body, description: { ru: "Закрыли", en: "Closed" } };
+  const moved = { ru: "Течь\n\nЗакрыли", en: "Leak\n\nClosed" };
+  const { result, agree, open } = mount({
+    slot: "en",
+    base: { id: "rev5", n: 5, payload },
+    draft: () => ({ kind: "note", body: moved }),
+  });
+  await agree();
+  open(text, { fields: { kind: "deviation", body: { en: "Leak" }, description } });
+  expect(result.current.shared?.text.toString()).toBe(moved.ru);
+  expect(result.current.shared?.beside).toEqual({ slot: "en", text: moved.en });
 });
 
 it("a screen in another language writes the room's slot and keeps the own one (read-8 live-witness-0)", async () => {
@@ -568,7 +651,7 @@ it("text typed after a refused «Продолжить» goes in with the copy, e
   expect(result.current.shared?.text.toString()).toBe("строка общая и ещё");
 });
 
-it("an old refusal of «Вместе» goes once a shared text opens (read-10 live-asks-keys-1)", async () => {
+it("an old refusal of «Писать вместе» goes once a shared text opens (read-10 live-asks-keys-1)", async () => {
   hello([BORIS]);
   const { result, agree, open } = mount({}, (body) => (body.type === "ask" ? no(409, "nobody") : undefined));
   act(() => result.current.ask?.());
@@ -690,7 +773,7 @@ it("two tabs of one browser: neither writes over the letters of the other (read-
   expect(textOf(there().state)).toBe("И ещё. Из другой. текст отсюда");
 });
 
-it("«Вместе» is there only while another person edits; the last one stopped: it says so (spec-27 live-9)", async () => {
+it("«Писать вместе» only while another edits; the last one stops: it says so (spec-27 live-9)", async () => {
   hello();
   const { result, sent } = mount();
   expect(result.current.ask).toBeNull();
@@ -709,7 +792,7 @@ it("«Вместе» is there only while another person edits; the last one stop
 /** Only the timers are false: what the messages answer comes as ever. */
 const clock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
-it("20 seconds without an answer: «Вместе» is back, and a late yes still opens the room (spec-27 live-3)", async () => {
+it("no answer for 20 s: «Писать вместе» is back, a late yes opens the room (spec-27 live-3)", async () => {
   hello([BORIS]);
   const { result, sent, emit, open } = mount();
   clock();
@@ -741,7 +824,7 @@ it("a late yes opens nothing in an editor that was closed and opened again (spec
   expect(result.current).toMatchObject({ shared: null, agreed: null });
 });
 
-it("after «нет» there is no «Вместе» for ten minutes, also in an editor opened anew (spec-27 live-3)", async () => {
+it("after «нет» no «Писать вместе» for ten minutes, also in a new editor (spec-27 live-3)", async () => {
   hello([BORIS]);
   const { result, rerender, input, emit } = mount({ service: false });
   act(() => result.current.ask?.());
@@ -774,7 +857,7 @@ it("two ask: one question with both names, and one «Нет» goes to each (spec
   emit("ask", { conn: "boris", from: { name: "Борис" } });
   emit("ask", { conn: "vera", from: { name: "Вера" } });
   emit("ask", { conn: "boris", from: { name: "Борис" } }); // asked again: still one of two
-  expect(result.current.question).toBe("Вера, Борис");
+  expect(result.current.question).toEqual(["Вера", "Борис"]);
   act(() => result.current.answer(false));
   expect(result.current.question).toBeNull();
   expect(sent).toEqual([
@@ -818,7 +901,7 @@ it("a question goes after five minutes: the server takes no answer to it (spec-2
     act(() => void vi.advanceTimersByTime(4 * 60_000));
     emit("ask", { conn: "vera", from: { name: "Вера" } });
     act(() => void vi.advanceTimersByTime(60_000));
-    expect(result.current.question).toBe("Вера");
+    expect(result.current.question).toEqual(["Вера"]);
     act(() => void vi.advanceTimersByTime(4 * 60_000));
     expect(result.current.question).toBeNull();
   } finally {
@@ -877,6 +960,20 @@ it("in reading: the left text is offered once, and «Продолжить» open
   open("", { update: COPY.state });
   expect(result.current.shared?.text.toString()).toBe("строка общая");
   expect(result.current.unsaved).toBeNull();
+});
+
+it("what is typed over a text on its way back into its room goes in once", async () => {
+  hello();
+  keeps();
+  const { result, sent, open } = mount({ ...editor, began: "строка общая", draft: () => PAYLOAD });
+  const text = "строка общая и ещё";
+  result.current.typed.current = () => ({ text, anchor: text.length, head: text.length, focused: true });
+  await waitFor(() => expect(result.current.unsaved).not.toBeNull());
+  act(() => result.current.goOn?.());
+  await waitFor(() => expect(sent.map((b) => b.type)).toEqual(["room.resume"]));
+  open("", { update: COPY.state });
+  expect(result.current.shared?.text.toString()).toBe(text);
+  expect(result.current.body).toBe("строка"); // the ordinary draft keeps the text of the record
 });
 
 it("in reading: a «Продолжить» that was refused stays in the editor with its reason, and tries no more", async () => {
@@ -944,7 +1041,7 @@ it("a text just saved is not offered when its editor closes (spec-27 live-1)", a
   expect(result.current.unsaved).toBeNull();
 });
 
-it("«Вместе» in reading opens the editor and asks in one press (spec-27 live-9)", async () => {
+it("«Писать вместе» in reading opens the editor and asks in one press (spec-27 live-9)", async () => {
   hello([BORIS]);
   const onOpen = vi.fn();
   const { result, rerender, input, sent } = mount({ ...reading, onOpen, draft: () => PAYLOAD });
@@ -957,15 +1054,55 @@ it("«Вместе» in reading opens the editor and asks in one press (spec-27 
   expect(result.current).toMatchObject({ waiting: true, asked: "Борис", join: null });
 });
 
-it("«Вместе» in reading: Борис stopped before the editor opened; a reader has no button (spec-27 live-9)", async () => {
+it("reading: Борис stopped before the editor opened; a reader has no button (spec-27 live-9)", async () => {
   hello([BORIS]);
   const { result, rerender, input, sent } = mount({ ...reading, onOpen: vi.fn(), draft: () => PAYLOAD });
   act(() => result.current.join?.());
   edits();
   rerender({ ...input, ...editor });
-  expect(result.current).toMatchObject({ failed: "nobody", waiting: false });
+  expect(result.current).toMatchObject({ failed: "nobody", asked: "Борис", waiting: false });
   expect(sent).toEqual([]);
   edits(BORIS);
   rerender({ ...input, ...reading, onOpen: undefined });
   expect(result.current.join).toBeNull();
+});
+
+/** An older record: its words stand in description, in two languages. */
+const APART = { kind: "note", description: { ru: "Ёмкостный", en: "Capacitive" } };
+
+it("the words of description are in the shared text once, and a save loses no language of them", async () => {
+  const bodies = submits();
+  const { result, agree, open } = mount({
+    base: { id: "rev5", n: 5, payload: APART },
+    draft: () => ({ kind: "note", body: { ru: "Ёмкостный датчик" } }),
+  });
+  await agree();
+  const fields = { kind: "note", body: { en: "Capacitive" } };
+  open("Ёмкостный", { fields });
+  expect(result.current.shared?.text.toString()).toBe("Ёмкостный датчик");
+  await act(async () => {
+    await expect(result.current.save(fields)).resolves.toBe("saved");
+  });
+  const body = { ru: "Ёмкостный датчик", en: "Capacitive" };
+  expect(bodies.map((x) => x.payload)).toEqual([{ kind: "note", body }]);
+});
+
+it("a room of 0.1.0a19 has description beside its text: untouched it stays, changed the room is left", async () => {
+  const room = { fields: APART };
+  const base = { id: "rev5", n: 5, payload: APART };
+  const same = mount({ base, draft: () => ({ body: { ru: "Ёмкостный" } }) });
+  await same.agree();
+  same.open("", room);
+  expect(same.result.current.showing).toBe(true);
+  expect(same.result.current.shared?.text.toString()).toBe("");
+  same.unmount();
+  // another kind would take the words beside the text for its own «Решили»
+  for (const typed of [{ body: { ru: "Резистивный" } }, { kind: "deviation", body: { ru: "Ёмкостный" } }]) {
+    const changed = mount({ base, draft: () => typed });
+    await changed.agree();
+    changed.open("", room);
+    await waitFor(() => expect(changed.result.current.failed).toBe("failed"));
+    expect(changed.result.current.showing).toBe(false); // the ordinary editor stays, with what was typed
+    changed.unmount();
+  }
 });

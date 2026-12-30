@@ -3,13 +3,16 @@
 //! (спецификация приложения для Windows, п. 4–7):
 //! 1. download — комплект и модель смыслового поиска из релиза этой версии (продолжение с места обрыва, SHA-256),
 //!    распаковка комплекта в `runtime\<версия>`;
-//! 2. database, store, search, ocr, agents — `amemo setup --progress` из комплекта: строки JSON его stderr и есть ход
-//!    этих шагов.
+//! 2. database, restore (выбран бэкап), store, search, ocr, agents — `amemo setup --progress` из комплекта: строки JSON
+//!    его stderr и есть ход этих шагов.
+//!
+//! Есть ли в папке бэкап — backup.rs. Какие программы предложить и в каких amemo уже есть — programs.rs. Claude Code,
+//! выбранный в мастере, приложение и дальше держит в порядке (`reconcile_claude`, main.rs: watch_claude).
 //!
 //! Повторная установка (кнопка «Повторить») продолжает с места: сверенные загрузки и распакованный комплект не
 //! повторяются, `amemo setup` сам переиспользует кластер и настройки.
 
-use crate::{download, paths, paths::Paths, winpath};
+use crate::{download, paths, paths::Paths, programs, winpath};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
@@ -17,6 +20,7 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -32,18 +36,10 @@ pub struct Defaults {
     lang: String,
     data_dir: String,
     docs_dir: Option<String>,
-    agents: Agents,
+    agents: Vec<programs::Program>,
     version: String,
     /// "setup" — мастер; "start" — мастер уже пройден, экран запуска
     mode: &'static str,
-}
-
-#[derive(Serialize)]
-struct Agents {
-    claude: bool,
-    codex: bool,
-    opencode: bool,
-    orca: bool,
 }
 
 #[derive(Serialize)]
@@ -54,6 +50,9 @@ pub struct FolderCheck {
     pub ansi_safe: bool,
     pub not_empty: bool,
     pub fallback: Option<String>,
+    /// папка данных amemo, которая уже стоит на этом компьютере, когда выбрана не она: настройки одни на человека, и
+    /// `amemo setup` с другой папкой откажет (config_exists)
+    pub installed: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -62,6 +61,11 @@ pub struct Choices {
     pub lang: String,
     pub data_dir: String,
     pub docs_dir: Option<String>,
+    /// папка автобэкапа: кристалл начинается с её последней копии
+    #[serde(default)]
+    pub restore: Option<String>,
+    /// языки распознавания сканов: мастер о них не спрашивает (Настройки → Документы), их задаёт файл
+    /// `--setup-unattended`
     #[serde(default)]
     pub ocr: Vec<String>,
     #[serde(default)]
@@ -80,6 +84,9 @@ pub struct Progress {
     pub rate: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub message: Option<String>,
+    /// agents, done: программы, которые не подключились; установку они не останавливают
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub left: Option<Vec<String>>,
 }
 
 impl Progress {
@@ -91,17 +98,11 @@ impl Progress {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Finish {
-    pub desktop_shortcut: bool,
     pub autostart: bool,
 }
 
 pub fn version(app: &AppHandle) -> String {
     paths::amemo_version(&app.package_info().version.to_string())
-}
-
-fn on_path(names: &[&str]) -> bool {
-    let Some(path) = env::var_os("PATH") else { return false };
-    env::split_paths(&path).any(|dir| names.iter().any(|name| dir.join(name).is_file()))
 }
 
 /// Use the saved setup language, defaulting to English for a new profile.
@@ -116,24 +117,27 @@ pub fn ui_lang() -> String {
     lang()
 }
 
+/// Папка данных установки, чей amemo.toml стоит на этом компьютере (кластер — в <data>\pg).
+fn installed() -> Option<PathBuf> {
+    paths::config_value("pg_data").and_then(|pg| Path::new(&pg).parent().map(Path::to_path_buf))
+}
+
+/// Установка `installed`, если выбрана не её папка.
+fn elsewhere(dir: &Path, installed: Option<PathBuf>) -> Option<String> {
+    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    installed.filter(|own| real(own) != real(dir)).map(|own| own.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub fn setup_defaults(app: AppHandle, state: State<'_, crate::App>) -> Defaults {
-    let home = paths::home();
-    // повторный мастер — папка прежней установки (кластер в <data>\pg)
-    let data_dir = paths::config_value("pg_data")
-        .and_then(|pg| Path::new(&pg).parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| home.join("amemo-data"));
-    let appdata = env::var_os("APPDATA").map(PathBuf::from);
-    let claude = home.join(".claude").is_dir()
-        || appdata.as_ref().is_some_and(|a| a.join("Claude").is_dir())
-        || on_path(&["claude.exe", "claude.cmd"]);
-    let codex = home.join(".codex").is_dir() || on_path(&["codex.exe", "codex.cmd"]);
+    // повторный мастер — папка прежней установки
+    let data_dir = installed().unwrap_or_else(|| paths::home().join("amemo-data"));
     let done = state.paths.state().setup_done && state.paths.current().is_some();
     Defaults {
         lang: lang(),
         data_dir: data_dir.to_string_lossy().into_owned(),
         docs_dir: dirs::document_dir().map(|d| d.to_string_lossy().into_owned()),
-        agents: Agents { claude, codex, opencode: on_path(&["opencode.exe", "opencode.cmd"]), orca: crate::orca::cli().is_some() },
+        agents: programs::here(),
         version: version(&app),
         mode: if done { "start" } else { "setup" },
     }
@@ -152,6 +156,7 @@ pub fn check_folder(path: &str) -> FolderCheck {
         ansi_safe,
         not_empty,
         fallback: (!ansi_safe).then(|| format!("{drive}\\amemo-data")),
+        installed: elsewhere(&dir, installed()),
     }
 }
 
@@ -318,7 +323,7 @@ pub fn amemo(runtime: &Path) -> Command {
     let mut command = Command::new(paths::python(runtime));
     command.args(["-I", "-X", "utf8", "-m", "amemo.cli"]);
     command.env("HF_HUB_OFFLINE", "1"); // модель смыслового поиска — из архива релиза, не с Hugging Face
-    // агенты и плагин получают постоянный путь запускателя, а не python этой версии комплекта
+    // программы получают постоянный путь запускателя, а не python этой версии комплекта
     if let Some(launcher) = paths::launcher(runtime) {
         command.env("AMEMO_LAUNCHER", launcher);
     }
@@ -384,24 +389,15 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
     if let Some(docs) = choices.docs_dir.as_deref().filter(|d| !d.is_empty()) {
         command.arg("--docs").arg(docs);
     }
+    if let Some(folder) = choices.restore.as_deref().filter(|d| !d.is_empty()) {
+        command.arg("--restore").arg(folder);
+    }
     if !choices.ocr.is_empty() {
         command.arg("--ocr").arg(choices.ocr.join(","));
     }
-    // Claude: Claude Code — сразу прямо, приложение Claude (Cowork) — плагином, который человек загрузит сам
-    let mut agents: Vec<&str> = Vec::new();
-    for agent in &choices.agents {
-        match agent.as_str() {
-            "claude" => agents.extend(["claude-code", "cowork"]),
-            "codex" => agents.push("codex"),
-            "opencode" => agents.push("opencode"),
-            _ => {}
-        }
-    }
+    let agents = programs::for_setup(&choices.agents);
     if !agents.is_empty() {
         command.arg("--agents").arg(agents.join(","));
-    }
-    if agents.contains(&"cowork") {
-        command.arg("--plugin-out").arg(plugin_path());
     }
     crate::log!("установка: {:?}", command);
     let log_path = paths.logs().join("setup.log");
@@ -414,6 +410,7 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
         .spawn()
         .map_err(|e| format!("{}: {e}", paths::python(runtime).display()))?;
     let mut running: Option<String> = None;
+    let mut refused: Option<String> = None;
     let mut tail: VecDeque<String> = VecDeque::new();
     if let Some(stderr) = child.stderr.take() {
         for line in BufReader::new(stderr).lines() {
@@ -424,6 +421,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
             }
             if let Ok(step) = serde_json::from_str::<Progress>(&line) {
                 running = (step.state == "running").then(|| step.stage.clone());
+                if step.state == "failed" {
+                    refused = step.message.clone();
+                }
                 emit(step);
                 continue;
             }
@@ -438,6 +438,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
     let status = child.wait().map_err(|e| format!("amemo setup: {e}"))?;
     if status.success() {
         return Ok(());
+    }
+    if let Some(reason) = refused {
+        return Err(reason); // копию не взяли: setup сам сказал почему (first_restore.Refused), одним словом
     }
     let stage = running.unwrap_or_else(|| "database".into());
     let detail = tail.into_iter().collect::<Vec<_>>().join("\n");
@@ -470,8 +473,8 @@ pub async fn install(paths: &Paths, version: &str, choices: &Choices, emit: &Emi
         .map_err(|e| format!("amemo setup: {e}"))??;
     let mut state = paths.state();
     state.runtime = Some(version.to_string());
-    state.plugin =
-        choices.agents.iter().any(|a| a == "claude").then(|| plugin_path().to_string_lossy().into_owned());
+    state.claude_code = programs::for_setup(&choices.agents).contains(&"claude-code");
+    state.plugin = None; // отметку 0.1.0a19 заменил новый выбор
     paths.save_state(&state).map_err(|e| format!("state.json: {e}"))?;
     let _ = fs::remove_dir_all(paths.downloads()); // ~0,4 ГБ загрузок больше не нужны
     crate::log!("установка {version}: готово");
@@ -480,8 +483,6 @@ pub async fn install(paths: &Paths, version: &str, choices: &Choices, emit: &Emi
 
 #[tauri::command]
 pub async fn setup_install(app: AppHandle, choices: Choices) -> Result<(), String> {
-    use std::sync::atomic::Ordering;
-
     let state = app.state::<crate::App>();
     state.installing.store(true, Ordering::SeqCst);
     let paths = state.paths.clone();
@@ -489,72 +490,37 @@ pub async fn setup_install(app: AppHandle, choices: Choices) -> Result<(), Strin
     let emit: Emit = std::sync::Arc::new(move |p: Progress| {
         let _ = app.emit("setup://progress", p);
     });
-    // флаг не снимается до конца мастера: обновление не прерывает и шаги после установки
+    // флаг снимает конец мастера (wizard_done): обновление не прерывает и шаги после установки
     install(&paths, &version, &choices, &emit).await
-}
-
-fn shortcut(enabled: bool) -> Result<(), String> {
-    let Some(desktop) = dirs::desktop_dir() else { return Ok(()) };
-    let link = desktop.join("amemo.lnk");
-    if !enabled {
-        if link.exists() {
-            fs::remove_file(&link).map_err(|e| format!("{}: {e}", link.display()))?;
-        }
-        return Ok(());
-    }
-    if link.exists() {
-        return Ok(()); // его кладёт NSIS
-    }
-    let exe = env::current_exe().map_err(|e| e.to_string())?;
-    // ярлык — через WScript.Shell; пути — переменными окружения, без подстановки в текст команды
-    let mut command = Command::new("powershell");
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AMEMO_LNK); \
-             $s.TargetPath = $env:AMEMO_EXE; $s.WorkingDirectory = $env:AMEMO_DIR; $s.Save()",
-        ])
-        .env("AMEMO_LNK", &link)
-        .env("AMEMO_EXE", &exe)
-        .env("AMEMO_DIR", exe.parent().unwrap_or(Path::new(".")));
-    no_window(&mut command);
-    let status = command.status().map_err(|e| format!("ярлык: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("ярлык {}: powershell, код {}", link.display(), status.code().unwrap_or(-1)))
-    }
 }
 
 #[tauri::command]
 pub async fn setup_finish(app: AppHandle, options: Finish) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
 
-    if let Err(e) = shortcut(options.desktop_shortcut) {
-        crate::log!("{e}"); // ярлык — не повод останавливать запуск amemo
-    }
     let autolaunch = app.autolaunch();
     let switched = if options.autostart { autolaunch.enable() } else { autolaunch.disable() };
     if let Err(e) = switched {
         crate::log!("автозапуск: {e}");
     }
     let state = app.state::<crate::App>();
-    let mut saved = state.paths.state();
-    saved.setup_done = true;
-    state.paths.save_state(&saved).map_err(|e| format!("state.json: {e}"))?;
+    wizard_done(&state.paths, &state.installing)?;
     crate::tray_refresh(&app);
     crate::open_service(&app, false).await
 }
 
-/// Куда мастер кладёт zip плагина для приложения Claude: «Загрузки» — туда первым делом смотрит выбор файла.
-pub fn plugin_path() -> PathBuf {
-    dirs::download_dir().unwrap_or_else(paths::home).join("amemo-plugin.zip")
+/// Мастер пройден: при запуске — фон и окно amemo, и обновления мастера больше не ждут. Процесс дальше тот же
+/// (закрытие только прячет окно): без снятия флага новая версия не ставилась бы до следующего запуска приложения.
+fn wizard_done(paths: &Paths, installing: &AtomicBool) -> Result<(), String> {
+    let mut saved = paths.state();
+    saved.setup_done = true;
+    paths.save_state(&saved).map_err(|e| format!("state.json: {e}"))?;
+    installing.store(false, Ordering::SeqCst);
+    Ok(())
 }
 
-/// Claude Code: прямая установка amemo, пока плагина из аккаунта нет, и её снятие, когда он появился
-/// (`amemo install claude-code --unless-synced`, спецификация п. 10). Ответ — загружен ли плагин.
+/// Claude Code: снимаем прямую установку, только если плагин доступен и вне приложения Claude
+/// (`amemo install claude-code --unless-synced`, спецификация п. 10). Ответ — есть ли плагин.
 pub fn reconcile_claude(paths: &Paths) -> Result<bool, String> {
     let runtime = paths.current().ok_or("комплект amemo не найден")?;
     let stdout = amemo_stdout(&runtime, &["install", "claude-code", "--unless-synced", "--json"], 1)?;
@@ -565,56 +531,10 @@ fn plugin_synced(stdout: &[u8]) -> Result<bool, String> {
     let reply: serde_json::Value = serde_json::from_slice(stdout).map_err(|e| format!("invalid JSON: {e}"))?;
     let synced = reply.get("synced").and_then(|v| v.as_bool()).ok_or("expected a boolean synced field")?;
     if reply.get("changed").and_then(|v| v.as_bool()).unwrap_or(false) {
-        crate::log!("Claude Code: {}", if synced { "плагин из аккаунта загружен — прямая установка снята" }
+        crate::log!("Claude Code: {}", if synced { "плагин amemo на месте — прямая установка снята" }
                                        else { "прямая установка amemo поставлена" });
     }
     Ok(synced)
-}
-
-#[derive(Serialize)]
-#[serde(untagged)]
-pub enum PluginInfo {
-    Checked { path: String, synced: bool },
-    Failed { path: String, error: String },
-}
-
-/// Шаг мастера «плагин»: где лежит zip и загружен ли уже плагин в Claude Code (заодно — снятие прямой установки).
-#[tauri::command]
-pub async fn setup_plugin(app: AppHandle) -> PluginInfo {
-    let paths = app.state::<crate::App>().paths.clone();
-    let path = paths.state().plugin.unwrap_or_else(|| plugin_path().to_string_lossy().into_owned());
-    let result = tauri::async_runtime::spawn_blocking(move || reconcile_claude(&paths))
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
-    match result {
-        Ok(synced) => PluginInfo::Checked { path, synced },
-        Err(error) => {
-            crate::log!("{error}");
-            PluginInfo::Failed { path, error }
-        }
-    }
-}
-
-/// Открыть приложение Claude: его exe в обычной установке, иначе ссылка claude:// (её регистрирует приложение).
-#[tauri::command]
-pub fn setup_open_claude() -> Result<(), String> {
-    let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let exe = local.map(|l| l.join("AnthropicClaude").join("claude.exe")).filter(|p| p.is_file());
-    let mut command = match exe {
-        Some(exe) => Command::new(exe),
-        None => {
-            let mut c = Command::new("explorer.exe");
-            c.arg("claude://");
-            c
-        }
-    };
-    command.spawn().map(|_| ()).map_err(|e| format!("приложение Claude: {e}"))
-}
-
-/// Показать файл в Проводнике (выделенным); файла нет — его папку.
-#[tauri::command]
-pub fn setup_show_file(path: String) -> Result<(), String> {
-    show_in_folder(Path::new(&path)).map_err(|e| format!("{path}: {e}"))
 }
 
 /// Путь для Проводника: он не понимает расширенную форму `\\?\` (служба даёт её длинным путям: `long_path` в amemo/portable.py).
@@ -677,6 +597,26 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_wizard_no_longer_holds_updates() {
+        let paths = Paths { root: env::temp_dir().join(format!("amemo-wizard-{}", std::process::id())) };
+        fs::create_dir_all(&paths.root).unwrap();
+        let installing = AtomicBool::new(true); // так его оставил setup_install
+        assert_eq!(wizard_done(&paths, &installing), Ok(()));
+        assert!(paths.state().setup_done);
+        assert!(!installing.load(Ordering::SeqCst));
+        let _ = fs::remove_dir_all(&paths.root);
+    }
+
+    #[test]
+    fn a_folder_beside_the_installed_one_names_it() {
+        let own = env::temp_dir();
+        let name = Some(own.to_string_lossy().into_owned());
+        assert_eq!(elsewhere(&own, None), None);
+        assert_eq!(elsewhere(&own.join("."), Some(own.clone())), None);
+        assert_eq!(elsewhere(&own.join("amemo-not-here"), Some(own.clone())), name);
+    }
+
+    #[test]
     fn reconciliation_requires_an_explicit_boolean() {
         assert_eq!(plugin_synced(br#"{"synced":true,"changed":true}"#), Ok(true));
         assert_eq!(plugin_synced(br#"{"synced":false}"#), Ok(false));
@@ -690,17 +630,5 @@ mod tests {
         assert_eq!(plain(r"\\?\C:\data\a.pdf"), r"C:\data\a.pdf");
         assert_eq!(plain(r"\\?\UNC\server\share\a.pdf"), r"\\server\share\a.pdf");
         assert_eq!(plain(r"C:\data\a.pdf"), r"C:\data\a.pdf");
-    }
-
-    #[test]
-    fn plugin_info_keeps_the_zip_path_on_failure() {
-        let info = PluginInfo::Failed {
-            path: "amemo-plugin.zip".into(),
-            error: "sync failed".into(),
-        };
-        assert_eq!(
-            serde_json::to_value(info).unwrap(),
-            serde_json::json!({"path": "amemo-plugin.zip", "error": "sync failed"})
-        );
     }
 }

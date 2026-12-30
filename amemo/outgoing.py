@@ -30,7 +30,7 @@ from collections.abc import Iterable
 import psycopg
 import rfc8785
 
-from . import authorship, canon, private
+from . import authorship, canon, link_review, private
 from .sync_ids import held
 
 # provenance fields that never leave: where the note came from on this computer and in which earlier base
@@ -41,7 +41,7 @@ REFUSALS = ("private_record", "person_record", "private_mark", "personal_referen
 MOVED = "version_moved"                  # the text changed after the preview: nothing leaves, nothing is moved
 DIGEST_PREFIX = "sha256:"
 _UUID_REF = re.compile(rf"\b(atm|ent):({canon.UUID7})\b")
-_WIKI = re.compile(r"\[\[([^\[\]\n|#]+)(?:#[^\[\]\n|]*)?(?:\|[^\[\]\n]*)?\]\]")
+_WIKI = re.compile(r"\[\[([^\[\]\n|#]+?)(?:#[^\[\]\n|]*)?(?:\\?\|[^\[\]\n]*)?\]\]")
 _AT = re.compile(r"(?<!\S)@([^\W_](?:[\w.-]*[^\W_])?)")      # @Name: amemo/titles.py, rule 3
 MENTIONS_MAX = 50                         # names listed per record; mentions_total counts all
 
@@ -173,11 +173,11 @@ def links_of(conn, record: uuid.UUID, *, crystal: uuid.UUID, together: set) -> l
     """The live links from record that leave with it: their other end leaves in the same batch or the crystal holds
     it (sync_ids.held: a row of the crystal, or a record whose version is already there — such a link leaves with
     that wire id, so it is shown and under the digest). A link to a personal record that stays is a chain, refused
-    before: sync.publish."""
+    before: sync.publish. A machine link that rests with an end out of use stays at home (link_review.shown_sql)."""
     rows = conn.execute(
         "SELECT l.rel, l.dst_atom, l.note, l.qualifiers, l.confidence, c.payload FROM link l "
         "LEFT JOIN atom_current c ON c.atom_id = l.dst_atom WHERE l.src_atom = %s AND l.retired_at IS NULL "
-        "ORDER BY l.rel, l.dst_atom, l.id", (record,)).fetchall()
+        f"AND {link_review.shown_sql()} ORDER BY l.rel, l.dst_atom, l.id", (record,)).fetchall()
     there = held(conn, crystal, {r[1] for r in rows} - set(together))
     return [{"rel": rel, "target": f"atm:{dst}", "label": _label(payload), **link_wire(note, q, conf)}
             for rel, dst, note, q, conf, payload in rows if dst in together or dst in there]
@@ -202,7 +202,7 @@ def files_of(conn, body: dict, choice: dict | None = None) -> list[dict]:
             "SELECT digest FROM object_version WHERE object_id = %s AND n = ANY(%s) AND digest IS NOT NULL "
             "ORDER BY n", (object_id, versions)).fetchall()] if versions else []
         send = not choice or not digests or any(choice.get(d, True) for d in digests)
-        # digests (lit-31): the tick «Отправить файл» of the preview names the file by them
+        # digests (lit-31): the tick «Отправить» of the preview names the file by them
         out.append({"object": f"obj:{object_id}", **meta, "send": send, "digests": digests})
     return out
 
@@ -282,7 +282,9 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[l
     for _, text in _strings(body):
         ids |= {uuid.UUID(m.group(2)) for m in _UUID_REF.finditer(text)}
         for m in _WIKI.finditer(text):
-            titles.add(m.group(1).strip().rsplit("/", 1)[-1])     # [[Folder/Note]] — the note's own name
+            title = m.group(1).strip()
+            if not title.startswith(("atm:", "ent:")):     # an address was counted by _UUID_REF
+                titles.add(title.rsplit("/", 1)[-1])       # [[Folder/Note]] — the note's own name
         titles |= {m.group(1) for m in _AT.finditer(text)}
     ids -= together | _structured_refs(body)          # structured references are checked and listed apart
     out: dict[uuid.UUID, dict] = {}

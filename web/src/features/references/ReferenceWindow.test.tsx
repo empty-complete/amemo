@@ -4,7 +4,6 @@ import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose } from "../../test/select";
-import ListAll from "../documents/more/list";
 import ReferenceWindow from "./ReferenceWindow";
 
 const style = (id: string, name: string, sorts = false, own_locale = false) => ({
@@ -59,12 +58,22 @@ beforeEach(() => localStorage.clear());
 
 test("«Список» в «Ещё» «Документов»: список всех карточек, ни одна строка не выбрана", async () => {
   const sent = serve();
-  const user = userEvent.setup();
-  await renderWithApp(<ListAll />);
-  await user.click(await screen.findByRole("button", { name: "Список" }));
+  await renderWithApp(<ReferenceWindow source={{ all: true }} onClose={() => {}} />);
   expect(await screen.findByText(/elsevier-with-titles cited en/)).toBeInTheDocument();
-  expect(sent[0]).toMatchObject({ all: true });
+  expect(sent[0]).toMatchObject({ all: true, remember: false });
   expect(sent[0]).not.toHaveProperty("refs");
+});
+
+test("the documents window ignores remembered options it does not show", async () => {
+  const sent = serve();
+  localStorage.setItem("amemo.remember.refs-order", "alpha");
+  localStorage.setItem("amemo.remember.refs-language", "ru");
+  localStorage.setItem("amemo.remember.refs-latin", "yes");
+  await renderWithApp(<ReferenceWindow source={{ all: true }} documents={10} onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector(".setgroup__rows")).toHaveAttribute("data-dense");
+  await waitFor(() => expect(sent[0]).toMatchObject({ order: "cited", language: "en", latin: false }));
+  expect(localStorage.getItem("amemo.remember.refs-order")).toBe("alpha");
 });
 
 test("П8.20: Elsevier first; the order and the language change the list and are remembered", async () => {
@@ -137,7 +146,7 @@ test("П8.13: the mark is shown in the window, never in the copied text", async 
   vi.stubGlobal("ClipboardItem", Item);
   Object.defineProperty(navigator, "clipboard", { value: { write, writeText: vi.fn() }, configurable: true });
   await renderWithApp(<ReferenceWindow source={{ tag: "узлы" }} onClose={() => {}} />);
-  expect(await screen.findByText("Неполная: нет года")).toBeInTheDocument();
+  expect(await screen.findByText("Нет года")).toBeInTheDocument();
   vi.stubGlobal("Blob", Parts); // after the answers: the mock service makes real ones
   await user.click(screen.getByRole("button", { name: "Скопировать" }));
   await waitFor(() => expect(write).toHaveBeenCalledOnce());
@@ -145,7 +154,31 @@ test("П8.13: the mark is shown in the window, never in the copied text", async 
   const plain = blobs["text/plain"]?.parts.join("") ?? "";
   const html = blobs["text/html"]?.parts.join("") ?? "";
   expect(plain).toBe("[1] elsevier-with-titles cited en\n[2] B");
-  expect(plain + html).not.toMatch(/Incomplete|Неполная/);
+  expect(plain + html).not.toMatch(/No year|Нет года|Добавить/);
+});
+
+test("one button copies, the rest is in ⋯; a card without a year leads to its field", async () => {
+  serve();
+  const user = userEvent.setup();
+  const close = vi.fn();
+  const { router } = await renderWithApp(<ReferenceWindow source={{ refs: ["atm:n"] }} onClose={close} />);
+  await screen.findByText("Нет года");
+  // the foot: ⋯ and the one filled button
+  expect(screen.queryByRole("button", { name: /LaTeX|Сохранить/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Ещё" }));
+  expect(screen.getAllByRole("menuitem").map((x) => x.textContent)).toEqual([
+    "Для LaTeX",
+    "Сохранить файл",
+    "Вставить текст статьи",
+  ]);
+  await user.click(screen.getByRole("menuitem", { name: "Вставить текст статьи" }));
+  const text = await screen.findByRole("textbox", { name: "Вставить текст статьи" });
+  await waitFor(() => expect(text).toHaveFocus());
+  // the card with a year has nothing to add
+  await user.click(screen.getByRole("link", { name: "Добавить" }));
+  expect(close).toHaveBeenCalledOnce();
+  await waitFor(() => expect(router.state.location.search).toEqual({ field: "issued" }));
+  expect(decodeURIComponent(router.state.location.pathname)).toBe("/atom/atm:a");
 });
 
 test("П8.28: a long list shows its count and «Стоп» stops the job", async () => {

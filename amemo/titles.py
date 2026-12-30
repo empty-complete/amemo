@@ -5,8 +5,7 @@ better title (enrichment op clarify with field label), applied only after the ow
 1. An explicit title: a first line starting with `# `, or a first line followed by a blank line.
 2. Otherwise the first sentence of the first line (up to . ! ? … before a space or the end); a question keeps its ?.
 3. @[[Name]] / @Name → Name, [[Label|text]] → text, [[Label]] / +[[Label]] → Label, #tag → tag, a URL → its domain,
-   Markdown markers removed, whitespace collapsed; the characters : / \\ # ^ [ ] | removed (titles become Markdown
-   file names on export).
+   Markdown markers removed, whitespace collapsed. Remove / \\ # ^ [ ] | and colons except those between digits.
 4. At most TITLE_MAX characters, cut at a word boundary with «…»; no trailing . , ; :
 5. Nothing left (only a file or a link) — the file name (fallback) or the link's domain."""
 from __future__ import annotations
@@ -29,7 +28,7 @@ _STEPS = [
     (re.compile(r"\*\*|__"), ""),
     (re.compile(r"(?:(?<=[\s(])|(?<![\s\S]))[*_]+(?=\S)"), ""),
     (re.compile(r"(?<=\S)[*_]+(?=[\s.,;:!?…)]|$)"), ""),
-    (re.compile(r"[:/\\#^\[\]|]"), " "),
+    (re.compile(r"(?<!\d):|:(?!\d)|[/\\#^\[\]|]"), " "),
     (re.compile(r"\s+"), " "),
     (re.compile(r"\s+(?=[.,;!?…])"), ""),
 ]
@@ -65,14 +64,27 @@ def _fit(title: str) -> str:
     return _trim_tail(room[:space] if space > TITLE_MAX / 2 else room) + "…"
 
 
-def title_of(text: str, fallback: str = "") -> str:
-    """The title of a captured thought; the body always keeps the full text."""
+def _title(text: str, fallback: str, *, legacy: bool) -> str:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").strip().split("\n")
     first = lines[0]
     explicit = bool(re.match(r"#{1,6}\s+\S", first)) or (len(lines) > 1 and not lines[1].strip())
     plain = _clean(first)
+    if legacy:
+        # Only colons between digits survived cleanup. They used to be word breaks when fitting the title.
+        plain = plain.replace(":", " ")
     title = _fit(_trim_tail(plain if explicit else _first_sentence(plain)))
     if title:
         return title
     found = _URL.search(text)
     return _fit(_trim_tail(_clean(fallback))) or (_domain(found[1]) if found else "")
+
+
+def title_of(text: str, fallback: str = "") -> str:
+    """The title of a captured thought; the body always keeps the full text."""
+    return _title(text, fallback, legacy=False)
+
+
+def made_from(label: object, text: str) -> bool:
+    """Recognise automatic titles written here or by a member still using the old colon rule."""
+    return isinstance(label, str) and (
+        label == title_of(text) or (":" in text and label == _title(text, "", legacy=True)))

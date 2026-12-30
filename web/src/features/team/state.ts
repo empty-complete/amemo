@@ -1,6 +1,6 @@
 // The state of a connected team crystal as the screens show it (plan 2026-12-14-amemo-crystal-sync, «(d) Состояния»):
 // one state, one icon, one sentence, and what the person can do. «Everything is sent and received» is shown only for
-// in_sync with nothing waiting; any other answer of the service is its own state.
+// in_sync with nothing waiting or refused; any other answer of the service is its own state.
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { q } from "../../api/queries";
@@ -13,6 +13,7 @@ export type Crystal = components["schemas"]["Crystal"];
 
 export type LinkState =
   | "in_sync"
+  | "rejected"
   | "pending"
   | "exchanging"
   | "waiting"
@@ -35,6 +36,8 @@ export function linkState(r: Remote): LinkState {
   if (!r.state) return "waiting";
   // in_sync with records still waiting to go is not «everything is sent»: the exchange has work left
   if (r.state === "in_sync" && (r.parked > 0 || r.lost > 0)) return "partial";
+  // Refused records can also count as unsent, but the next exchange alone will not send them.
+  if (r.state === "in_sync" && r.rejected > 0) return "rejected";
   if (r.state === "in_sync" && r.unsent > 0) return "pending";
   return r.state;
 }
@@ -42,17 +45,18 @@ export function linkState(r: Remote): LinkState {
 /** Icon and tone of each state; the tone only helps, the words carry the meaning. */
 export const LOOK: Record<LinkState, [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
   in_sync: ["check", "ok"],
+  rejected: ["warn", "wait"],
   pending: ["upload", "wait"],
   exchanging: ["refresh", "wait"],
   waiting: ["clock", "wait"],
   partial: ["warn", "wait"],
   offline: ["cloudOff", "quiet"],
-  revoked: ["lock", "bad"],
-  other_server: ["unlink", "bad"],
-  history_changed: ["history", "bad"],
-  format_newer: ["upload", "bad"],
-  conflict: ["warn", "bad"],
-  detached: ["unlink", "quiet"],
+  revoked: ["shield", "wait"],
+  other_server: ["warn", "wait"],
+  history_changed: ["warn", "wait"],
+  format_newer: ["warn", "wait"],
+  conflict: ["warn", "wait"],
+  detached: ["shield", "wait"],
   ontology_changed: ["warn", "wait"],
   off: ["pause", "quiet"],
 };
@@ -77,7 +81,7 @@ export function writeGate(remote: Remote | null | undefined): WriteGate {
   if (remote.role === "reader") return { read: true, create: "reader", change: "reader" };
   if (state === "revoked" || state === "detached") return { read: false, create: state, change: state };
   if (state === "off") return { read: false, create: null, change: null };
-  const online = ["in_sync", "pending", "partial", "exchanging", "waiting"].includes(state);
+  const online = ["in_sync", "rejected", "pending", "partial", "exchanging", "waiting"].includes(state);
   return { read: false, create: null, change: online ? null : "needs_server" };
 }
 

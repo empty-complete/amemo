@@ -34,7 +34,7 @@ async def ontology(request):
             from .. import sync_docs
 
             if home != sync_docs.team_crystal(conn):
-                raise api.Forbidden("only the team crystal is available")
+                raise api.Forbidden("only the cloud crystal is available")
         try:
             if action == "preview":
                 if isinstance(body, dict) and "upload" in body:
@@ -79,10 +79,10 @@ async def ontology(request):
                 result["materialized"] = True
             return result
         except (ValueError, KeyError, TypeError) as exc:
-            raise api.BadRequest("invalid ontology request: " + str(exc)) from exc
+            raise api.BadRequest(str(exc) or type(exc).__name__, code="ontology_invalid") from exc
         except OSError as exc:
             # never a server path in the answer
-            raise api.BadRequest("invalid ontology request: a file could not be read") from exc
+            raise api.BadRequest("a file could not be read", code="ontology_invalid") from exc
 
     result = await _call(request, operation)
     headers = {"Cache-Control": "no-store"}

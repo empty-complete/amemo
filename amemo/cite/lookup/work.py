@@ -58,18 +58,16 @@ def _cards(conn, ids: list) -> dict[uuid.UUID, tuple]:
 
 
 def facts(conn, payload: dict) -> tuple[str | None, int | None]:
-    """(текст первой страницы, число страниц) собственного файла карточки; без файла или текста — None."""
+    """(текст первой страницы, число страниц) собственного файла карточки, каким он лежит сейчас (cards.present); без
+    файла или текста — None."""
     for src in payload.get("sources") or []:
         ref = src.get("object")
         if not (isinstance(ref, str) and ref.startswith("obj:")) or src.get("quote"):
             continue
-        row = conn.execute(
-            "SELECT v.digest, f.pages FROM object_version v LEFT JOIN object_facts f ON f.digest = v.digest "
-            "WHERE v.object_id = %s ORDER BY (v.n = %s) DESC, v.n DESC LIMIT 1",
-            (ref[4:], src.get("object_version") or 0)).fetchone()
-        if row is None:
+        n, digest = cards.present(conn, ref[4:], src.get("object_version"))
+        if n is None:
             continue
-        digest, pages = row
+        pages = (conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone() or (None,))[0]
         text = conn.execute("SELECT text FROM object_text WHERE digest = %s AND page = 1", (digest,)).fetchone()
         if pages is None:
             pages = conn.execute("SELECT max(page) FROM object_text WHERE digest = %s", (digest,)).fetchone()[0]
@@ -308,12 +306,45 @@ def check_retractions(conn, store, state: Path, *, agent: str, get=None, via: st
         meta = rw.save(state, rows)
         hits = list(rw.retracted({k: v[0] for k, v in dois.items()}, rows))
     written = proposals = 0
+    retained = {key for key, (_, status, _) in dois.items() if status == "retracted"} - set(hits)
+    if via != "crossref" and retained:
+        # Происхождение service бывает и у Crossref. Снять можно только свою отметку на той же версии.
+        marked = conn.execute(
+            "SELECT r.atom_id, r.n FROM doc_list_retraction m JOIN atom_current r "
+            "ON r.id = m.revision AND r.atom_id = m.card WHERE m.card = ANY(%s)", (list(retained),)).fetchall()
+        for key, version in marked:
+            try:
+                n, payload, state_now, remote = _cards(conn, [key])[key]
+                bib = payload.get("bib") or {}
+                if n != version or remote or state_now == "verified" or bib.get("DOI") != dois[key][0]:
+                    continue
+                body = {k: v for k, v in payload.items() if k != "bib_by"}
+                body["bib"] = {k: v for k, v in bib.items() if k != "status"}
+                with conn.transaction():
+                    proposal = Proposal("atom", body, key, base_revision=n)
+                    result = check.submit(conn, store, None, [proposal], agent=agent)
+                    if result.state != "approved":
+                        raise Refusal("card_rejected")
+                    conn.execute("DELETE FROM doc_list_retraction WHERE card = %s", (key,))
+                retained.remove(key)
+                written += 1
+            except Refusal:
+                log.info("could not remove a retraction mark", exc_info=True)
     for atom_id in hits:
         _, status, remote = dois[atom_id]
         if remote or status == "retracted":
             continue
-        got = write(conn, store, atom_id, {"status": "retracted"}, {}, origin="service", agent=agent)
-        written += bool(got["written"])
-        proposals += bool(got["proposal"])
-    return {"checked": len(dois), "retracted": [str(k) for k in hits], "written": written, "proposals": proposals,
+        try:
+            with conn.transaction():
+                got = write(conn, store, atom_id, {"status": "retracted"}, {}, origin="service", agent=agent)
+                if via != "crossref" and "status" in got["written"]:
+                    conn.execute("INSERT INTO doc_list_retraction (card, revision) "
+                                 "SELECT atom_id, id FROM atom_current WHERE atom_id = %s "
+                                 "ON CONFLICT (card) DO UPDATE SET revision = excluded.revision", (atom_id,))
+            written += bool(got["written"])
+            proposals += bool(got["proposal"])
+        except Refusal:
+            log.info("could not write a retraction mark", exc_info=True)
+    shown = [str(k) for k in [*hits, *sorted(retained)]]
+    return {"checked": len(dois), "retracted": shown, "written": written, "proposals": proposals,
             "source": meta["source"], "fetched": meta["fetched"]}

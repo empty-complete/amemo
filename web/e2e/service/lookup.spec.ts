@@ -1,12 +1,14 @@
 // lit-28: «В сети» and «Отозванные» against the real service. The line before «Искать» comes from the service
 // (no net); the answers of the look up and of the Retraction Watch list are given inside the browser, so the service
-// sends nothing out. One card: the header button, the line, «Искать», «Не то». A set: two chosen rows, the bar's
-// «В сети», a line per recipient. «Отозванные» under «Ещё»: the line, «Проверить», the count and the source.
+// sends nothing out. One card: «Найти в сети» under «Ещё», the line, «Искать», «Не то». A set: two chosen rows,
+// the bar's «В сети», a line per recipient. «Отозванные» under «Ещё»: the line, «Проверить», the count and the
+// source.
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
+import { addByPath as addFile, chooseRow } from "./documents";
 
 // a line of text on the page: the pattern step (lit-20) makes it the title, and a card with a title can be looked up
 const pdf = (text: string) =>
@@ -18,9 +20,7 @@ const pdf = (text: string) =>
 async function addByPath(page: Page, name: string, title: string) {
   const file = join(mkdtempSync(join(tmpdir(), "amemo-lookup-")), name);
   writeFileSync(file, Buffer.from(`${pdf(title)}%${randomUUID()}\n`));
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addFile(page, file);
 }
 
 const job = (total: number) => ({
@@ -35,8 +35,9 @@ const job = (total: number) => ({
   finished_at: new Date().toISOString(),
 });
 
-/** The search itself is answered here; the plan (no net) goes on to the service. */
-async function answerSearch(page: Page, sent: unknown[]) {
+/** The search itself is answered here; the plan (no net) goes on to the service. years — one answer for each: a single
+ * one is sure, of several the person takes one. */
+async function answerSearch(page: Page, sent: unknown[], years: number[]) {
   await page.route("**/api/v1/documents/lookup", async (route: Route) => {
     const body = route.request().postDataJSON() as { cards: string[]; search?: boolean };
     if (!body.search) return route.continue();
@@ -46,14 +47,12 @@ async function answerSearch(page: Page, sent: unknown[]) {
       label: { en: "Wind loads" },
       state: "found",
       to: "title",
-      candidates: [
-        {
-          csl: { title: "Wind loads on facades", DOI: `10.1234/${card.slice(0, 4)}` },
-          line: "Ivanov I. Wind loads on facades. 2019.",
-          score: 95,
-          sure: true,
-        },
-      ],
+      candidates: years.map((year) => ({
+        csl: { title: "Wind loads on facades", DOI: `10.1234/${card.slice(0, 4)}.${year}` },
+        line: `Ivanov I. Wind loads on facades. ${year}.`,
+        score: 95,
+        sure: years.length === 1,
+      })),
     }));
     return route.fulfill({ json: { job: job(body.cards.length), results } });
   });
@@ -61,7 +60,8 @@ async function answerSearch(page: Page, sent: unknown[]) {
 
 test("«В сети» names the recipient before «Искать», for one card and for a set", async ({ page }) => {
   const sent: unknown[] = [];
-  await answerSearch(page, sent);
+  const years = [2019];
+  await answerSearch(page, sent, years);
   await page.goto("./documents");
   const tag = randomUUID().slice(0, 6);
   const wind = `Wind loads ${tag}`;
@@ -69,9 +69,10 @@ test("«В сети» names the recipient before «Искать», for one card 
   await addByPath(page, `wind-${tag}.pdf`, wind);
   await addByPath(page, `snow-${tag}.pdf`, snow);
 
-  // one card: the header button; the line names Crossref; nothing is searched before the press
+  // one card: the row of «Ещё»; the line names Crossref; nothing is searched before the press
   await page.getByRole("link", { name: wind, exact: true }).click();
-  await page.getByRole("button", { name: "В сети" }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Найти в сети" }).click();
   const dialog = page.getByRole("dialog", { name: "В сети" });
   await expect(dialog.getByText("Название уйдёт в Crossref.")).toBeVisible();
   expect(sent).toEqual([]);
@@ -81,16 +82,39 @@ test("«В сети» names the recipient before «Искать», for one card 
   await dialog.getByRole("button", { name: "Не то" }).click();
   await expect(dialog).toHaveCount(0);
 
-  // a set: the bar of chosen rows opens the same window with a line per recipient
   await page.goto("./documents");
-  // the row box is the app's Check: its input lies under the drawn box, the person presses the label
-  await page.getByRole("checkbox", { name: wind }).locator("xpath=ancestor::label[1]").click();
-  await page.getByRole("checkbox", { name: snow }).locator("xpath=ancestor::label[1]").click();
-  await page.locator(".docs-select").getByRole("button", { name: "В сети" }).click();
-  await expect(dialog.getByText("2 названия уйдут в Crossref.")).toBeVisible();
+  await chooseRow(page, wind);
+  await chooseRow(page, snow);
+  await page.locator(".docs-select").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Заполнить карточки…" }).click();
+  const fill = page.getByRole("dialog", { name: "Заполнить карточки?" });
+  await expect(fill.getByText("2 названия уйдут в Crossref.")).toBeVisible();
+  await fill.getByRole("button", { name: "Отмена" }).click();
+  expect(sent).toHaveLength(1);
+
+  const taken: unknown[] = [];
+  await page.route("**/api/v1/documents/lookup/apply", (route) => {
+    taken.push(route.request().postDataJSON().picks[0].candidate);
+    return route.fulfill({ json: { applied: 1, refused: [] } });
+  });
+  await page.locator(".docs-select").getByRole("button", { name: "Снять выбор" }).click();
+  await page.getByRole("link", { name: wind, exact: true }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Найти в сети" }).click();
   await dialog.getByRole("button", { name: "Искать" }).click();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-  expect(sent).toHaveLength(2);
+  await dialog.getByRole("button", { name: "Верно" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // of two answers the person takes one
+  years.push(2020);
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Найти в сети" }).click();
+  await dialog.getByRole("button", { name: "Искать" }).click();
+  const which = page.getByRole("dialog", { name: "Какая это работа?" });
+  await which.getByText("Ivanov I. Wind loads on facades. 2020.").click();
+  await which.getByRole("button", { name: "Принять" }).click();
+  await expect(which).toHaveCount(0);
+  expect(taken).toEqual([0, 1]);
 });
 
 test("«Отозванные» under «Ещё»: the line, then «Проверить», the count and the source", async ({ page }) => {
@@ -110,12 +134,12 @@ test("«Отозванные» under «Ещё»: the line, then «Провери
   });
   await page.goto("./documents");
   await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("button", { name: "Отозванные" }).click();
+  await page.getByRole("menuitem", { name: "Отозванные работы…" }).click();
   const dialog = page.getByRole("dialog", { name: "Отозванные" });
-  await expect(dialog.getByText("Список скачается с GitLab.")).toBeVisible();
+  await expect(dialog.getByText("Сравним с открытым списком, документы никуда не уйдут.")).toBeVisible();
   expect(checked).toBe(0);
   await dialog.getByRole("button", { name: "Проверить" }).click();
-  await expect(dialog.getByText("Отозвано: 0")).toBeVisible();
-  await expect(dialog.getByText("Источник: gitlab.com/crossref/retraction-watch-data")).toBeVisible();
+  await expect(dialog.getByText("Отозванных нет")).toBeVisible();
+  await expect(dialog.getByText("Сравнили 2 документа с номером DOI")).toBeVisible();
   expect(checked).toBe(1);
 });

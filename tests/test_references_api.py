@@ -1,7 +1,14 @@
 """Список литературы: служба и инструмент (литература 8.4, lit-23b; П8.29, П8.30, П11.7). Тесты идут только в CI."""
-from amemo import folders, merges, objects, reference_list
+from pathlib import Path
+
+import pytest
+
+from amemo import exchange, folders, merges, objects, reference_list
+from amemo.cite import styles as cite_styles
+from amemo.ids import uuid7
+from amemo.service import http_references
 from test_mcp import call, connect, sync
-from test_service_write import MD, PERSON, QUOTE, fact, written
+from test_service_write import MD, PERSON, QUOTE, fact, ref_of, written
 
 pytest_plugins = ["test_service_write", "test_cli"]
 
@@ -28,6 +35,66 @@ def setup(kb, store, docs):
     return ids
 
 
+def note_without_a_card(kb, store, docs) -> str:
+    """Заметка с цитатой из файла other.md, у которого нет карточки."""
+    (docs / "other.md").write_text((docs / MD).read_text(encoding="utf-8") + "\nКонец.\n", encoding="utf-8")
+    file = objects.ingest(kb, store, docs, "other.md", agent=PERSON)
+    return ref_of(written(kb, store, docs, fact(label="Кронштейн из другого файла", sources=[
+        {"object": file.ref, "object_version": file.n, "digest": file.digest, "quote": QUOTE,
+         "selectors": [{"type": "heading", "value": "Кронштейн"}]}]), agent=PERSON))
+
+
+class _Counted:
+    """A connection that counts its questions."""
+
+    def __init__(self, conn):
+        self.conn, self.n = conn, 0
+
+    def execute(self, *a, **kw):
+        self.n += 1
+        return self.conn.execute(*a, **kw)
+
+
+def test_a_long_choice_goes_whole_and_one_over_the_limit_is_refused_before_the_base():
+    refs = [f"atm:r{n}" for n in range(6000)]
+    assert exchange._source({"refs": refs}) == {"refs": refs}
+    with pytest.raises(reference_list.ListError) as e:
+        http_references.run(None, {"refs": ["atm:a"] * (reference_list.MAX_ASKED + 1)})
+    assert e.value.code == "too_large" and http_references._refuse(e.value).status == 413
+
+    class Base:                                 # 6 000 records, and it keeps to the LIMIT of a question
+        def execute(self, sql, _params=None):
+            return [(n,) for n in range(10 if "LIMIT" in sql else 6000)]
+
+    assert len(reference_list._in_folder(Base(), "Статья")) == len(reference_list._with_tag(Base(), "узлы")) == 6000
+
+
+def test_a_long_list_asks_as_often_as_a_short_one_and_the_newest_work_is_in_it(kb, store, docs):
+    """The cards of a record were looked for one record at a time, and a limit of 5 000 dropped the newest ones."""
+    note, card, _ = setup(kb, store, docs)
+
+    def asked(**source):
+        conn = _Counted(kb)
+        return [c["id"] for c in reference_list.collect(conn, **source)], conn.n
+    short = {name: asked(**source) for name, source in (
+        ("refs", {"refs": [note]}), ("folder", {"folder": "Статья"}), ("tag", {"tag": "узлы"}))}
+    assert {name: ids for name, (ids, _) in short.items()} == {name: [card] for name in short}
+    more = written(kb, store, docs, *[fact(ref=f"@n{i}", label=f"Кронштейн номер {i}", tags=["узлы"])
+                                      for i in range(12)], agent=PERSON)
+    late = written(kb, store, docs, {"ref": "@l", "kind": "document", "label": {"ru": "x"}, "tags": ["узлы"],
+                                     "bib": {"type": "book", "title": "Snow on roofs"}}, agent=PERSON)
+    more, late = [f"atm:{r['record_id']}" for r in more.records], f"atm:{late.records[0]['record_id']}"
+    folders.move_many(kb, [*more, late], "Статья", agent=PERSON)
+    for name, source, want in (("refs", {"refs": [late, *more, note, late]}, [late, card]),
+                               ("folder", {"folder": "Статья"}, [card, late]), ("tag", {"tag": "узлы"}, [card, late])):
+        ids, n = asked(**source)
+        assert ids == want and n <= short[name][1] + 2, (name, n, short[name][1])
+    gone = f"atm:{uuid7()}"
+    with pytest.raises(reference_list.ListError) as e:
+        reference_list.collect(kb, refs=[note, gone])
+    assert (e.value.code, e.value.details) == ("not_found", {"ref": gone})
+
+
 def test_p8_30_a_list_from_records_a_folder_and_a_tag_has_the_cards_of_their_sources(start, kb, store, docs):
     note, card, standard = setup(kb, store, docs)
     client = start(person=True)
@@ -45,17 +112,35 @@ def test_p8_30_a_list_from_records_a_folder_and_a_tag_has_the_cards_of_their_sou
     assert styles["last"] == "gost-2018" and len(styles["styles"]) == 9
 
 
+def test_settings_choose_the_style_and_one_list_can_use_another(start, kb, store, docs):
+    _, card, _ = setup(kb, store, docs)
+    client = start(person=True)
+    path = f"{V1}/references/styles"
+    assert client.post(f"{path}/ieee/use").json()["last"] == "ieee"
+    assert client.post(f"{path}/absent/use").status_code == 404
+    body = {"refs": [card], "style": "gost-2018", "remember": False}
+    assert client.post(f"{V1}/references/list", json=body).json()["style"] == "gost-2018"
+    table = client.get(path, params={"examples": "ru"}).json()
+    assert table["last"] == "ieee"
+    assert all("2020" in row["example"] for row in table["styles"])
+
+
 def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed_style(start, kb, store, docs, env):
     note, card, _ = setup(kb, store, docs)
+    lone = note_without_a_card(kb, store, docs)
     window = start(person=True).post(f"{V1}/references/list", json={"refs": [note], "style": "apa"}).json()
-    kb.execute("INSERT INTO bib_style (id, origin, removed_at) VALUES ('ieee', 'shipped', now())")
+    cite_styles.add(kb, (Path(__file__).parent / "fixtures" / "csl" / "nature.csl").read_bytes())
+    cite_styles.remove(kb, "nature")
 
     async def main():
         async with connect(env) as client:
             error, same = await call(client, "amemo_references", refs=[note], style="apa")
             assert not error and same["lines"] == window["lines"] and same["text"] == window["text"]
-            error, refused = await call(client, "amemo_references", refs=[note], style="ieee")
-            assert error and refused["code"] == "style_unknown" and "ieee" not in refused["styles"]
+            error, refused = await call(client, "amemo_references", refs=[note], style="nature")
+            assert error and refused["code"] == "style_unknown" and "nature" not in refused["styles"]
+            # a file of the cards names what is not in it, as the list does
+            error, file = await call(client, "amemo_references", refs=[note, lone], format="bibtex")
+            assert not error and (file["count"], file["missing"], file["left"]) == (1, [], ["other.md"])
     sync(main)
 
 

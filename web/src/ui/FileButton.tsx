@@ -15,6 +15,7 @@ export function FileButton({
   chosen,
   onFiles,
   variant = "outline",
+  plain,
 }: {
   /** The words on the button («Выбрать файл»). */
   children: ReactNode;
@@ -28,14 +29,22 @@ export function FileButton({
   chosen?: string | null;
   onFiles: (files: File[]) => void;
   variant?: "outline" | "secondary" | "primary";
+  /** Inside a line of text: the class of its button, which has no frame. */
+  plain?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <span className="uifile">
-      <Button size="sm" variant={variant} isDisabled={disabled} onPress={() => input.current?.click()}>
-        <Icon name="upload" size={14} />
-        {children}
-      </Button>
+      {plain ? (
+        <button type="button" className={plain} disabled={disabled} onClick={() => input.current?.click()}>
+          {children}
+        </button>
+      ) : (
+        <Button size="sm" variant={variant} isDisabled={disabled} onPress={() => input.current?.click()}>
+          <Icon name="upload" size={14} />
+          {children}
+        </Button>
+      )}
       <input
         ref={input}
         type="file"
@@ -53,7 +62,7 @@ export function FileButton({
         }}
       />
       {chosen && (
-        <span className="uifile__name" title={chosen}>
+        <span className="uifile__name" data-tip="">
           {chosen}
         </span>
       )}

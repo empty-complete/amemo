@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ontology_support import activate_library
+from ontology_support import activate_library, release_a19
 
 from amemo import check, db, forms, mine
-from amemo.ontology import registry
+from amemo.model_v1 import Concept, Template
+from amemo.ontology import own, registry
 
 PACKS = Path(__file__).with_name("packs")
 PERSON = "person:ann"
@@ -82,9 +83,9 @@ def test_same_draft_changes_nothing_other_draft_bumps(kb):
     assert _versions(kb) == ("1.0.2", "0.0.3")
 
 
-@pytest.mark.parametrize("code", ["fact", "has_label"])
+@pytest.mark.parametrize("code", ["fact", "has_label", "object", "formula"])
 def test_code_of_a_file_pack_is_taken(kb, code):
-    """Код вида пакета-файла и код шаблона-интерфейса заняты."""
+    """Код вида пакета-файла, код шаблона-интерфейса и коды двух видов из коробки заняты."""
     with pytest.raises(mine.MineError) as e:
         mine.put(kb, code, draft(), agent=PERSON)
     assert e.value.code == "exists" and _versions(kb) == (None, None)
@@ -114,7 +115,7 @@ def test_two_quantities_keep_their_required_through_the_form(kb):
     body = kb.execute("SELECT body FROM template WHERE code = 'weighing'").fetchone()[0]
     assert {f["path"]: f.get("required") for f in body["ui"]["fields"] if "[property=" in f["path"]} == {
         "content.values[property=mass]": True, "content.values[property=length]": False}
-    echo = {k: view[k] for k in mine.DRAFT_KEYS}
+    echo = {k: view[k] for k in mine.DRAFT_KEYS if k in view}
     again = mine.put(kb, "weighing", echo, agent=PERSON)
     assert _versions(kb) == ("1.0.0", "0.0.1") and again["form"] == view["form"]
 
@@ -143,6 +144,16 @@ def test_bad_code(kb, code):
     ({"label": {"en": 1}}, "label.en"),
     ({"body": "maybe"}, "body"),
     ({"widgets": ["sources", "sources"]}, "widgets"),
+    ({"start": {"ru": "а" * 20_001}}, "start.ru"),
+    ({"start": "## Ход"}, "start"),
+    # a name and a starting text go into every new record: nothing hidden may be in them, not even half a mark
+    ({"start": {"ru": "Код ворот <private>1234</private>"}}, "start.ru"),
+    ({"start": {"en": "Gate code <private>1234"}}, "start.en"),
+    ({"label": {"ru": "Вес <private>мачты</private>"}}, "label.ru"),
+    ({"label": {"ru": "Вес мачты</private>"}}, "label.ru"),
+    ({"form": [{"key": "x", "path": "tags", "label": {"ru": "<private>Т</private>"}, "type": "tags"}]},
+     "form[0].label.ru"),
+    ({"form": [{"key": "x", "path": "tags", "label": {"ru": "<private>Т"}, "type": "tags"}]}, "form[0].label.ru"),
 ])
 def test_draft_failing_the_check_is_invalid_with_issues(kb, change, path):
     with pytest.raises(mine.MineError) as e:
@@ -371,8 +382,7 @@ def test_text_property_of_my_kind_is_created_and_records_pass(kb, store, docs):
     origin, data = _prop(kb)
     assert origin == "mine" and data["label"] == {"ru": "Что нашли", "en": "Found"} and "unit" not in data
     assert [f["label"] for f in view["form"] if f["key"] == "what_found"] == [{"ru": "Что нашли", "en": "Found"}]
-    assert registry.concept(kb, None, "property", "what_found") is None
-    activate_library(kb)
+    assert registry.concept(kb, None, "property", "what_found")       # and the crystal knows it at once
     done = check.submit(kb, store, docs, [check.Proposal("atom", _walk("Обход 10 ноября", "растяжка ослабла"))],
                         agent=PERSON)
     assert done.state != "rejected", done.report["issues"]
@@ -477,3 +487,132 @@ def test_model_cannot_bring_my_property_by_import(kb, pg2, tmp_path):
     assert e.value.code == "forbidden"
     assert _prop(pg2) is None
 
+
+# --- a save over a stored kind: what the draft does not say stays ---
+
+RICH = {
+    "code": "weighing", "version": "1.0.0", "target": "atom", "applies_to": "weighing", "extends": ["note"],
+    "description": {"ru": "Масса изделия на дату."}, "high_risk": ["always"],
+    "fields": [
+        {"path": "about", "required": True, "kinds": ["artifact"], "severity": "warning",
+         "message": {"ru": "Не сказано, что взвесили."}},
+        {"path": "tags", "min_count": 2, "severity": "info"},
+        {"path": "content.values[].unit", "ucum": True, "severity": "warning"},
+        {"path": "sources[].selectors", "required": True, "selector_types": ["page"], "skip_if_set": "basis"},
+    ],
+    "links": {"allowed": ["see_also", "about"],
+              "required": [{"rel": "see_also", "to_kinds": ["note"], "severity": "warning"}]},
+    "parameters": [{"property": "mass", "required": True}],
+    "ui": {"body": "wanted", "widgets": ["sources"], "style": {"font": "mono"},
+           "fields": [{"path": "about", "label": {"ru": "Что взвесили"}, "type": "object"}]},
+}
+
+
+def _adopt(conn, template: dict, **concept) -> dict:
+    """An own kind that came with a bundle: its template says what no draft can. The view the settings read."""
+    data = {"scheme": "kind", "code": template["code"], "label": {"ru": "Взвешивание"}, "family": "source", **concept}
+    mine.adopt(conn, [(Concept.model_validate(data), Template.model_validate(template))], agent=PERSON)
+    [view] = forms.views(conn, code=template["code"], library=True)
+    return view
+
+
+def sent_back(view: dict, **changes) -> dict:
+    """What the settings send: the kind as they read it, with these changes."""
+    return {k: view[k] for k in mine.DRAFT_KEYS if k in view} | changes
+
+
+def _stored(conn, code="weighing") -> tuple[dict, dict]:
+    kind = own.kinds(conn, code)[code]
+    return kind.concept, {**kind.template, "version": ""}
+
+
+def test_a_save_keeps_every_rule_the_draft_cannot_say(kb):
+    text = RICH["description"]
+    view = _adopt(kb, RICH, naming="none", broader="fact", definition=text)
+    concept, template = _stored(kb)
+    renamed = {"ru": "Контрольное взвешивание"}
+    view = mine.put(kb, "weighing", sent_back(view, label=renamed), agent=PERSON)
+    assert _stored(kb) == ({**concept, "label": renamed}, template)
+    # a tick taken off takes nothing else: the words of the rule and the kinds it accepts stay
+    form = [{**f, "required": False} if f["key"] == "about" else f for f in view["form"]]
+    view = mine.put(kb, "weighing", sent_back(view, form=form), agent=PERSON)
+    about, *others = template["fields"]
+    assert _stored(kb)[1]["fields"] == [{k: v for k, v in about.items() if k != "required"}, *others]
+    # a line taken out of the form goes with its rule, what the form never shows stays
+    form = [f for f in view["form"] if f["key"] != "about"]
+    mine.put(kb, "weighing", sent_back(view, form=form), agent=PERSON)
+    left = _stored(kb)[1]
+    assert left["fields"] == others and "fields" not in left["ui"]
+
+
+def test_a_save_keeps_the_kinds_a_line_accepts_and_the_family_of_a_thing(kb):
+    """The kinds came under their name of before 0.3.0 (entity_classes)."""
+    about = {"key": "about", "path": "about", "label": {"ru": "Часть чего"}, "type": "object",
+             "accepts": {"entity_classes": ["artifact"], "kinds": []}}
+    view = mine.put(kb, "rig", draft(family="object", form=[about]), agent=PERSON)
+    concept, template = _stored(kb, "rig")
+    assert template["fields"] == [{"path": "about", "kinds": ["artifact"]}] and template["extends"] == ["object"]
+    mine.put(kb, "rig", sent_back(view, label={"ru": "Мачта"}), agent=PERSON)
+    assert _stored(kb, "rig") == ({**concept, "label": {"ru": "Мачта"}}, template)
+
+
+def test_the_starting_text_stays_until_it_is_taken_out(kb):
+    start = {"ru": "\n  \n## Ход осмотра\n\n- мачта\n  \n"}
+    view = mine.put(kb, "inspection", {**inspection(), "start": start}, agent=PERSON)
+    assert view["start"] == {"ru": "## Ход осмотра\n\n- мачта"}
+    rules, fields = _stored(kb, "inspection")[1]["fields"], _stored(kb, "inspection")[1]["ui"]["fields"]
+    assert {"path": "body"} in rules and {"path": "body", "hint": view["start"]} in fields
+    # the same text, and no word about the text, change nothing
+    mine.put(kb, "inspection", {**inspection(), "start": start}, agent=PERSON)
+    assert mine.put(kb, "inspection", inspection(), agent=PERSON)["start"] == view["start"]
+    assert _versions(kb, "inspection") == ("1.0.0", "0.0.1")
+    view = mine.put(kb, "inspection", sent_back(view, start={"ru": "## Ход"}), agent=PERSON)      # the text alone
+    assert _versions(kb, "inspection") == ("1.0.1", "0.0.2")
+    view = mine.put(kb, "inspection", sent_back(view, start=None), agent=PERSON)
+    assert "start" not in view and _versions(kb, "inspection") == ("1.0.2", "0.0.3")
+    template = _stored(kb, "inspection")[1]
+    assert not [f for f in template["fields"] + template["ui"]["fields"] if f["path"] == "body"]
+    for empty in ({}, {"ru": " \n", "en": None}):
+        view = mine.put(kb, "inspection", sent_back(view, start={"ru": "## Ход"}), agent=PERSON)
+        view = mine.put(kb, "inspection", sent_back(view, start=empty), agent=PERSON)
+        assert "start" not in view
+
+
+def test_a_kind_without_a_text_field_gets_one_with_its_starting_text(kb):
+    view = mine.put(kb, "inspection", {**inspection(), "body": "none"}, agent=PERSON)
+    view = mine.put(kb, "inspection", sent_back(view, start={"ru": "## Ход осмотра"}), agent=PERSON)
+    assert view["body"] == "wanted"
+
+
+def test_a_starting_text_takes_no_place_of_the_rule_that_asks_for_a_text(kb):
+    view = _adopt(kb, {"code": "weighing", "version": "1.0.0", "target": "atom", "applies_to": "weighing",
+                       "extends": ["note"]})
+    asks = forms.acting_rules(kb, "weighing")["body"]
+    assert asks["required"] and asks["message"]
+    mine.put(kb, "weighing", sent_back(view, start={"ru": "## Показания весов"}), agent=PERSON)
+    assert forms.acting_rules(kb, "weighing")["body"] == asks
+
+
+def test_a_save_over_a_kind_changed_meanwhile_writes_nothing(kb):
+    first = mine.put(kb, "inspection", inspection(), agent=PERSON)
+    mine.put(kb, "inspection", sent_back(first, label={"ru": "Осмотр"}), agent=PERSON)      # another window
+    stored, versions, state = _stored(kb, "inspection"), _versions(kb, "inspection"), registry.state(kb, None)
+    for code in ("inspection", "walk"):                      # and a kind that is not there (any more)
+        with pytest.raises(mine.MineError) as e:
+            mine.put(kb, code, sent_back(first, start={"ru": "## Ход"}), agent=PERSON)
+        assert e.value.code == "changed"
+    assert (_stored(kb, "inspection"), _versions(kb, "inspection"), registry.state(kb, None)) == (
+        stored, versions, state)
+    # a draft without a stamp is saved as before: the last one wins
+    assert mine.put(kb, "inspection", inspection(), agent=PERSON)["label"] == {"ru": "Обход"}
+
+
+def test_an_own_formula_from_an_earlier_release_stays_the_persons(pg, monkeypatch):
+    """The code is taken for new kinds only."""
+    with release_a19(monkeypatch):
+        db.prepare(pg)
+        mine.put(pg, "formula", inspection(), agent=PERSON)
+    db.prepare(pg)
+    view = mine.put(pg, "formula", {**inspection(), "label": {"ru": "Выкладка"}}, agent=PERSON)
+    assert view["editable"] and view["label"] == {"ru": "Выкладка"}
+    assert registry.concept(pg, None, "kind", "formula")[0]["label"] == {"ru": "Выкладка"}

@@ -2,16 +2,23 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
+import { stillProfile } from "./e2e/russian-profile";
 
 const state = join(tmpdir(), `amemo-map-benchmark-${process.pid}`);
-// the connection wizard opens by itself on a fresh service; the measured pages must not have it on top
+// the first launch opens by itself on a fresh service; the measured pages must not have it on top
 mkdirSync(state, { recursive: true });
+writeFileSync(join(state, "pass-card.json"), '{"card": 999}\n');
 writeFileSync(join(state, "connections-wizard.json"), '{"wizard": 999}\n');
 export default defineConfig({
   testDir: "bench",
   workers: 1,
   timeout: 180_000,
-  use: { baseURL: "http://127.0.0.1:8778/ui/", viewport: { width: 1440, height: 900 }, locale: "en-US" },
+  use: {
+    baseURL: "http://127.0.0.1:8778/ui/",
+    viewport: { width: 1440, height: 900 },
+    locale: "en-US",
+    storageState: stillProfile("http://127.0.0.1:8778"),
+  },
   webServer: {
     command: `"${process.env.AMEMO_PYTHON}" -m amemo.service --port 8778`,
     env: {

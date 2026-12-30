@@ -1,12 +1,14 @@
 // Документы и их карточки (литература, lit-15): строки страницы «Документы», карточка, типы, предложения, «Верно»,
-// «Создать», «Убрать». Документ любого рода (книга, стандарт, отчёт, каталог, письмо) — строка и карточка, также
-// когда о нём известно мало; файл старой базы без карточки — строка по имени. GET /documents с offset — прежний
-// список файлов боковой панели (до lit-17b).
+// «Создать», «Убрать», «Вернуть». Документ любого рода (книга, стандарт, отчёт, каталог, письмо) — строка и
+// карточка, также когда о нём известно мало; файл старой базы без карточки — строка по имени. GET /documents
+// с offset — прежний список файлов боковой панели (до lit-17b). Забота о документах — care.ts, эти же строки.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { db, graphEdges } from "./db";
+import { CLOUD_REF } from "./versions";
 
 type S = components["schemas"];
-type Row = S["DocumentRow"];
+export type Row = S["DocumentRow"];
 type Proposal = S["CardProposal"];
 
 const id = (n: number) => `0190f0a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -94,6 +96,7 @@ const START: Row[] = [
 ];
 
 let rows: Row[] = START.map((r) => ({ ...r }));
+let removed: Row[] = [];
 let proposals: Proposal[] = [];
 const resetProposals = () => {
   proposals = [
@@ -111,12 +114,53 @@ resetProposals();
 /** Моки к исходному виду (тесты). */
 export function resetDocuments() {
   rows = START.map((r) => ({ ...r }));
+  removed = [];
+  documentRows.zotero = null;
+  documentRows.style = "ieee";
   resetProposals();
 }
 
-const FILTERS: Record<string, (r: Row) => boolean> = {
+/** The rows as the care of documents counts and changes them. */
+export const documentRows = {
+  zotero: null as S["ZoteroSettings"] | null,
+  style: "ieee",
+  get listed() {
+    return rows;
+  },
+  get removed() {
+    return removed;
+  },
+  get proposals() {
+    return proposals;
+  },
+  set(next: Row[]) {
+    rows = next;
+    if (db.show) {
+      db.show.documents = rows;
+      proposals = db.show.proposals ?? [];
+      db.show.proposals = proposals;
+    }
+  },
+};
+
+/** «Создать»: a card for every file without one; how many. */
+export function makeCards() {
+  let created = 0;
+  rows = rows.map((r) => {
+    if (r.card !== null) return r;
+    created++;
+    const n = 100 + created;
+    return { ...r, id: id(n), card: id(n), type: "document", status: "draft" };
+  });
+  return created;
+}
+
+export const FILTERS: Record<string, (r: Row) => boolean> = {
   all: () => true,
   drafts: (r) => r.card !== null && r.status !== "checked" && !r.cloud,
+  scans: (r) => !!r.scan,
+  no_card: (r) => !r.card,
+  zotero_trash: (r) => !!r.zotero?.trash,
   not_found: (r) => r.state === "not_found",
   copy: (r) => r.state === "copy",
   proposals: (r) => r.proposals > 0,
@@ -124,11 +168,14 @@ const FILTERS: Record<string, (r: Row) => boolean> = {
 };
 
 function list(url: URL): S["DocumentRows"] {
-  const filter = FILTERS[url.searchParams.get("filter") ?? "all"] ?? (() => true);
+  if (db.show) for (const row of rows) row.records = citedBy(row.id).length;
+  const name = url.searchParams.get("filter") ?? "all";
+  const filter = FILTERS[name] ?? (() => true);
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
   const limit = Number(url.searchParams.get("limit") ?? 50);
   const cursor = url.searchParams.get("cursor");
-  const found = rows
+  const from: Row[] = name === "removed" ? removed.map((r) => ({ ...r, state: null, status: null })) : rows;
+  const found = from
     .filter(filter)
     .filter((r) => !q || [r.label, r.name, r.author].some((v) => v?.toLowerCase().includes(q)));
   const start = cursor ? found.findIndex((r) => r.id === cursor) + 1 : 0;
@@ -141,7 +188,21 @@ function list(url: URL): S["DocumentRows"] {
   };
 }
 
+export function bibliography(r: Row) {
+  const saved = db.show && db.views[`atm:${r.card}`]?.payload;
+  const bib = saved && "bib" in saved ? (saved.bib as Record<string, unknown>) : {};
+  return {
+    ...bib,
+    type: r.type ?? "document",
+    ...(r.status ? { title: r.label } : {}),
+    ...(db.show && r.author ? { author: [{ literal: r.author }] } : {}),
+    ...(db.show && r.year ? { issued: { "date-parts": [[Number(r.year)]] } } : {}),
+  };
+}
+
 function card(r: Row): S["DocumentCard"] {
+  const path =
+    db.show && r.object ? db.objects[r.object]?.logical_paths[0] : `D:\\Документы\\${r.name ?? r.label}`;
   return {
     id: r.id,
     card: r.card ?? r.id,
@@ -149,10 +210,10 @@ function card(r: Row): S["DocumentCard"] {
     label: r.label,
     type: r.type,
     status: r.status === "checked" ? "checked" : "draft",
-    bib: { type: r.type ?? "document", ...(r.status ? { title: r.label } : {}) },
+    bib: bibliography(r),
     bib_en: null,
     bib_by: r.status ? { title: "file" } : {},
-    records: r.records,
+    records: db.show ? citedBy(r.id).length : r.records,
     proposals: r.proposals,
     files:
       r.object && r.kind
@@ -166,13 +227,15 @@ function card(r: Row): S["DocumentCard"] {
               pages: r.pages,
               digest: null,
               state: r.state,
+              ...(r.state === "no_place" || !path ? {} : { path }),
+              ...(r.name === "scan_0042.pdf" ? { scan: true } : {}),
             },
           ]
         : [],
   };
 }
 
-const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+export const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   HttpResponse.json(
     { type: "about:blank", title: code, status, code, ...extra },
     { status, headers: { "content-type": "application/problem+json" } },
@@ -251,7 +314,168 @@ const TYPES: S["DocumentTypes"] = {
   ],
 };
 
+const available: S["ReferenceStyle"] = {
+  id: "apa",
+  name: "APA",
+  name_en: "APA",
+  origin: "added",
+  sorts: true,
+  own_locale: false,
+};
+
+function styles(): S["ReferenceStyles"] {
+  if (db.show?.styles) return { last: documentRows.style, styles: db.show.styles };
+  const styles: S["ReferenceStyle"][] = [
+    {
+      id: "ieee",
+      name: "IEEE",
+      name_en: "IEEE",
+      origin: "shipped",
+      purpose: null,
+      example: "[1] 2020.",
+      sorts: false,
+      own_locale: false,
+    },
+  ];
+  if (db.show)
+    styles.push({
+      id: "gost-2018",
+      name: "ГОСТ Р 7.0.100–2018",
+      name_en: "GOST R 7.0.100–2018",
+      origin: "shipped",
+      purpose: "list",
+      sorts: true,
+      own_locale: true,
+      example: "Белова А. Наблюдения на метеоплощадке. — 2022.",
+    });
+  if (db.show) db.show.styles = styles;
+  return { last: documentRows.style, styles };
+}
+
+function includeStyle(style: S["ReferenceStyle"], replace = false) {
+  const table = styles();
+  const existing = table.styles.find((s) => s.id === style.id);
+  if (existing && !replace) return problem(409, "style_known");
+  if (existing) table.styles.splice(table.styles.indexOf(existing), 1);
+  table.styles.push(style);
+  db.save();
+  return HttpResponse.json({ ...table, added: [style] });
+}
+
+export function citedBy(id: string) {
+  const file = rows.find((r) => r.card === id)?.object ?? id;
+  return db.records
+    .filter((r) => !db.show || r.ref !== CLOUD_REF)
+    .filter((r) => db.views[r.ref]?.sources.some((s) => s.object === file))
+    .map(({ ref, label }) => ({ id: ref.slice(4), label }));
+}
+
+async function setZotero({ request }: { request: Request }) {
+  const state = documentRows.zotero;
+  if (!state) return;
+  const { groups: _groups, ...fields } = (await request.json()) as Partial<S["ZoteroSettings"]>;
+  return HttpResponse.json(Object.assign(state, fields));
+}
+
+export function selected(refs?: string[]) {
+  if (!refs) return rows;
+  const wanted = new Set(refs.map((ref) => ref.replace(/^atm:/, "")));
+  return rows.filter((r) => wanted.has(r.id) || citedBy(r.id).some((item) => wanted.has(item.id)));
+}
+
+function references(input: Partial<S["ReferenceList"]> & { refs?: string[] }): S["ReferenceList"] {
+  const { style = documentRows.style, order = "cited", language = "ru" } = input;
+  const cited = [...selected(input.refs)];
+  if (order === "alpha") cited.sort((a, b) => (a.author ?? "").localeCompare(b.author ?? ""));
+  const lines = cited.map((r, i): S["ReferenceLine"] => {
+    const prefix = style === "ieee" ? `[${i + 1}] ` : "";
+    const text = `${prefix}${r.author}. ${r.label}. ${r.year}.`;
+    const html = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const marks: S["ReferenceLine"]["marks"] = r.status === "draft" ? ["draft"] : [];
+    return { id: `atm:${r.card}`, text, html, latex: text, marks };
+  });
+  return {
+    style,
+    order,
+    language,
+    sorts: style !== "ieee",
+    cyrillic: true,
+    lines,
+    missing: [],
+    text: lines.map((l) => l.text).join("\n"),
+    html: lines.map((l) => `<p>${l.html}</p>`).join(""),
+    latex: lines.map((l) => l.latex).join("\n"),
+  };
+}
+
 export const handlersDocuments = [
+  http.get("*/api/v1/references/styles", () => HttpResponse.json(styles())),
+  http.post("/api/v1/references/styles/fetch", async ({ request }) => {
+    if (!db.show) return;
+    const { id } = (await request.json()) as { id: string };
+    return id === available.id ? includeStyle(available) : problem(503, "style_offline");
+  }),
+  http.post("/api/v1/references/styles", async ({ request }) => {
+    if (!db.show) return;
+    const { body, replace } = (await request.json()) as { body: string; replace: boolean };
+    const name = body.match(/<title>([^<]+)<\/title>/)?.[1];
+    const id = body
+      .match(/<id>([^<]+)<\/id>/)?.[1]
+      ?.split("/")
+      .at(-1);
+    if (!name || !id || !body.includes("<bibliography")) return problem(422, "style_broken");
+    return includeStyle({ ...available, id, name, name_en: name }, replace);
+  }),
+  http.delete("/api/v1/references/styles/:id", ({ params }) => {
+    if (!db.show) return;
+    const table = styles();
+    const removed = table.styles.find((s) => s.id === params.id);
+    if (!removed || table.styles.length <= 1) return problem(409, "style_last");
+    table.styles.splice(table.styles.indexOf(removed), 1);
+    if (removed.id === table.last) documentRows.style = table.styles[0]?.id ?? "ieee";
+    db.show.hiddenStyles ??= [];
+    db.show.hiddenStyles.push(removed);
+    db.save();
+    return HttpResponse.json({ ...styles(), removed });
+  }),
+  http.post("/api/v1/references/styles/:id/undo", ({ params }) => {
+    if (!db.show) return;
+    const hidden = db.show.hiddenStyles ?? [];
+    const style = hidden.find((s) => s.id === params.id);
+    if (!style) return problem(409, "style_unknown");
+    hidden.splice(hidden.indexOf(style), 1);
+    styles().styles.push(style);
+    db.save();
+    return HttpResponse.json(styles());
+  }),
+  http.post("/api/v1/references/styles/restore", () => {
+    if (!db.show) return;
+    const hidden = db.show.hiddenStyles ?? [];
+    styles().styles.push(...hidden.filter((s) => s.origin === "shipped"));
+    db.show.hiddenStyles = hidden.filter((s) => s.origin !== "shipped");
+    db.save();
+    return HttpResponse.json(styles());
+  }),
+  http.post("*/api/v1/references/styles/:id/use", ({ params }) => {
+    documentRows.style = String(params.id);
+    return HttpResponse.json(styles());
+  }),
+  http.post("*/api/v1/references/list", async ({ request }) => {
+    const body = (await request.json()) as Parameters<typeof references>[0];
+    return HttpResponse.json(references(body));
+  }),
+  http.get("*/api/v1/references/styles/find", () => {
+    const local = styles().styles;
+    const more = db.show && !local.some((s) => s.id === available.id) ? [available] : [];
+    const items = [...local, ...more].map(({ id, name }) => ({
+      id,
+      title: name,
+      updated: null,
+      parent: null,
+      here: local.some((s) => s.id === id),
+    }));
+    return HttpResponse.json({ items });
+  }),
   http.get("*/api/v1/documents", ({ request }) => {
     const url = new URL(request.url);
     if (url.searchParams.has("offset")) return HttpResponse.json({ items: [], next: null });
@@ -260,17 +484,58 @@ export const handlersDocuments = [
   http.get("*/api/v1/documents/types", () => HttpResponse.json(TYPES)),
   // the switch «Zotero» is off in the sample: «Отправить в Zotero» does not show (lit-34a joins)
   http.get("*/api/v1/zotero", () =>
-    HttpResponse.json({
-      enabled: false,
-      picked: [],
-      whole: false,
-      notes: false,
-      read_at: null,
-      groups: [],
-      job: null,
-      zotero: null,
-    }),
+    HttpResponse.json(
+      documentRows.zotero ?? {
+        enabled: false,
+        picked: [],
+        whole: false,
+        notes: false,
+        read_at: null,
+        groups: [],
+        job: null,
+        zotero: null,
+      },
+    ),
   ),
+  http.get("*/api/v1/zotero/collections", () =>
+    HttpResponse.json({ groups: [], collections: [{ key: "STATION1", name: "Метеостанция", parent: null }] }),
+  ),
+  http.put("*/api/v1/zotero", setZotero),
+  http.post("*/api/v1/zotero/pick", setZotero),
+  http.post("*/api/v1/zotero/read", () => {
+    if (!documentRows.zotero) return;
+    documentRows.zotero.read_at = new Date().toISOString();
+    return HttpResponse.json(documentRows.zotero, { status: 202 });
+  }),
+  http.post("*/api/v1/zotero/send/preview", async ({ request }) => {
+    const body = (await request.json()) as S["ZoteroSendChoice"];
+    const cards = selected(body.records);
+    const attached = cards.filter((r) => r.state === "in_place");
+    const bytes = attached.reduce((n, r) => n + (r.size ?? 0), 0);
+    const files = attached.length;
+    const there = cards.filter((r) => r.zotero).length;
+    const create = cards.length - there;
+    return HttpResponse.json({ create, there, files, bytes, linkable: files, group: false });
+  }),
+  http.post("*/api/v1/zotero/send", async ({ request }) => {
+    const body = (await request.json()) as S["ZoteroSendChoice"];
+    const cards = selected(body.records);
+    const there = cards.filter((r) => r.zotero).length;
+    for (const r of cards) r.zotero ??= { library: "user", item: r.id.slice(-8), trash: false };
+    const created = cards.length - there;
+    return HttpResponse.json({ created, there, not_sent: 0, not_linked: 0, remember: false });
+  }),
+  http.get("*/api/v1/documents/:id/atoms", ({ params }) =>
+    HttpResponse.json({ items: citedBy(String(params.id)), next: null }),
+  ),
+  http.get("*/api/v1/documents/:id/graph", ({ params }) => {
+    const items = citedBy(String(params.id));
+    const refs = new Set(items.map((r) => `atm:${r.id}`));
+    const edges = graphEdges()
+      .filter(({ src, dst }) => refs.has(src) && refs.has(dst))
+      .map(({ src, dst, rel }) => ({ src: src.slice(4), dst: dst.slice(4), rel }));
+    return HttpResponse.json({ items, edges });
+  }),
   // jobs with a count (lit-7): none running in the sample
   http.get("*/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
   // the sample files carry no highlights (lit-36)
@@ -283,6 +548,16 @@ export const handlersDocuments = [
     const ids = new Set(body.items.map((i) => i.id));
     const done = proposals.filter((p) => ids.has(p.id));
     proposals = proposals.filter((p) => !ids.has(p.id));
+    if (db.show) {
+      db.show.proposals = proposals;
+      for (const p of done) {
+        const row = rows.find((r) => r.card === p.card);
+        const view = db.views[`atm:${p.card}`];
+        if (!row || !view) continue;
+        const fields = Object.fromEntries(p.fields.map((f) => [f.name, f.value]));
+        Object.assign(view.payload, { bib: { ...bibliography(row), ...fields } });
+      }
+    }
     const cards = [...new Set(done.map((p) => p.card))];
     for (const r of rows)
       if (r.card && cards.includes(r.card)) r.proposals = proposals.filter((p) => p.card === r.card).length;
@@ -292,6 +567,7 @@ export const handlersDocuments = [
     const { ids } = (await request.json()) as { ids: string[] };
     const before = proposals.length;
     proposals = proposals.filter((p) => !ids.includes(p.id));
+    if (db.show) db.show.proposals = proposals;
     for (const r of rows) if (r.card) r.proposals = proposals.filter((p) => p.card === r.card).length;
     return HttpResponse.json({ declined: before - proposals.length });
   }),
@@ -305,22 +581,13 @@ export const handlersDocuments = [
       }
     return HttpResponse.json({ checked });
   }),
-  http.post("*/api/v1/documents/cards", () => {
-    let created = 0;
-    rows = rows.map((r) => {
-      if (r.card !== null) return r;
-      created++;
-      const n = 100 + created;
-      return { ...r, id: id(n), card: id(n), type: "document", status: "draft" };
-    });
-    return HttpResponse.json({ created, left: 0 });
-  }),
+  http.post("*/api/v1/documents/cards", () => HttpResponse.json({ created: makeCards(), left: 0 })),
   // «Удалить» of held bytes (lit-8): the row «Без места» goes
   http.delete("*/api/v1/documents/held/:digest", ({ params }) => {
     const before = rows.length;
     rows = rows.filter((r) => r.digest !== params.digest);
     if (rows.length === before) return problem(404, "not_found", {});
-    return HttpResponse.json({ deleted: 1 });
+    return HttpResponse.json({ deleted: 1, left: rows.filter((r) => r.state === "no_place").length });
   }),
   http.post("*/api/v1/documents/remove", async ({ request }) => {
     const { ids } = (await request.json()) as { ids: string[] };
@@ -328,12 +595,41 @@ export const handlersDocuments = [
     const records = chosen.reduce((sum, r) => sum + r.records, 0);
     if (records > 0) return problem(409, "document_cited", { records });
     rows = rows.filter((r) => !ids.includes(r.id));
-    return HttpResponse.json({ removed: chosen.length });
+    if (db.show) db.show.documents = rows;
+    removed = [...removed, ...chosen];
+    const count = (state: Row["state"]) => chosen.filter((r) => r.state === state).length;
+    const kept = { files: count("in_place"), copies: count("copy"), waiting: count("no_place") };
+    return HttpResponse.json({ removed: chosen.length, kept });
+  }),
+  http.post("*/api/v1/documents/restore", async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const back = removed.filter((r) => ids.includes(r.id));
+    if (back.length < ids.length) return problem(404, "not_found");
+    removed = removed.filter((r) => !ids.includes(r.id));
+    rows = [...rows, ...back];
+    if (db.show) db.show.documents = rows;
+    return HttpResponse.json({ restored: back.length });
   }),
   http.get("*/api/v1/documents/:id", ({ params }) => {
     // only a card id: other paths of /documents (jobs and later ones) go to their own mocks
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(params.id))) return undefined;
     const r = rows.find((x) => x.id === params.id || x.card === params.id);
+    const file = db.show && db.objects[String(params.id)];
+    if (file) {
+      const version = file.versions.at(-1);
+      return HttpResponse.json({
+        id: file.id,
+        kind: file.kind,
+        name: file.original_name,
+        url: file.url,
+        version: version?.n ?? 1,
+        size: version?.size ?? null,
+        count: citedBy(file.id).length,
+        manage: true,
+        archived: false,
+        state: version?.state,
+      });
+    }
     if (!r?.card) return problem(404, "not_found");
     return HttpResponse.json(card(r));
   }),

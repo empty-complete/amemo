@@ -7,7 +7,13 @@ name: desktop
 #   релиза, в папку данных с кириллицей, с Claude: плагин и Claude Code получают путь запускателя; запуск в фоне —
 #   /health службы, смысловой поиск, хук через запускатель; второй запуск не создаёт второй процесс; --quit
 #   останавливает службу и PostgreSQL; обновление N → N+1 (вторая сборка с версией N+1, latest.json со своего
-#   сервера): приложение, затем комплект с бэкапом, база та же; удаление убирает всё, кроме папки данных.
+#   сервера): приложение, затем комплект с бэкапом, база та же; удаление убирает всё, кроме папки данных. Перед
+#   обновлением — «вор» (web/tools/webview-thief.mjs): страница со скриптами из записи пробует выйти из своей рамки
+#   всеми путями; один открытый путь или WebView2 старше Chromium 152 — красный шаг, таблица — в сводке job.
+# - «вор» отдельно: `thief: true` (gh workflow run desktop.yml -f thief=true) — сборка одной версии, установка и он.
+# - probe: только вручную, `probe: true` (gh workflow run desktop.yml -f probe=true): взгляд в установленный WebView2 —
+#   клавиши, второе окно, глобальные сочетания (web/tools/webview-probe.mjs) — таблица в сводке job. Обычные jobs тогда
+#   не идут, кроме runtime; сборка со своим помощником (feature `probe` cargo) никуда не загружается.
 # release.yml зовёт его на метке v* с release: true (D8): один выпуск, только ключом владельца; файлы — артефакты
 # desktop-windows-x64 и runtime-windows-x64 этого запуска.
 #
@@ -18,13 +24,25 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ["desktop/**", ".github/workflows/desktop.yml", "web/public/favicon.svg", "web/src/setup/**",
-            "web/setup.html", "web/vite.setup.config.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
+            "web/setup.html", "web/vite.setup.config.ts", "web/vite.locales.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
             "amemo/localpg.py", "amemo/agents/**", "tools/release.py", "tools/runtime.py", "tools/carousel.py",
-            "docs/assets/readme/**", "tools/orca-plugin/**", "web/tools/installed-webview.mjs", ".github/workflows/runtime.yml"]
+            "docs/assets/readme/**", "tools/orca-plugin/**", "web/tools/installed-webview.mjs", ".github/workflows/runtime.yml",
+            "web/tools/webview-thief.mjs", "web/src/features/text/run.ts", "web/src/features/text/HtmlRun.tsx", "web/src/api/word.ts",
+            "amemo/service/http_run.py", "amemo/service/ui.py"]
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "web/tools/installed-webview.mjs", "tools/orca-plugin/**"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "web/tools/installed-webview.mjs", "web/tools/webview-thief.mjs",
+            "tools/orca-plugin/**"]
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "только взгляд в WebView2 (web/tools/webview-probe.mjs): таблица ответов вместо обычных проверок"
+        type: boolean
+        default: false
+      thief:
+        description: "только «вор» (web/tools/webview-thief.mjs): страница со скриптами пробует выйти из своей рамки"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -49,25 +67,29 @@ permissions:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ !inputs.probe && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - &checkout
+        uses: actions/checkout@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: |
             desktop/package-lock.json
             web/package-lock.json
-      - uses: actions/setup-python@v5
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable, 2026-12-10
+      - &rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable, 2026-12-10
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0   # v2.9.3
@@ -75,20 +97,25 @@ jobs:
           workspaces: |
             desktop/src-tauri -> target
             desktop/launcher -> target
-      - run: npm ci
-      - name: npm ci (web — pages of the wizard)
+      - &npm
+        run: npm ci
+      - &npm-web
+        name: npm ci (web — pages of the wizard)
         working-directory: web
         run: npm ci
-      - uses: actions/cache@v4
+      - &carousel-cache
+        uses: actions/cache@v4
         with:
           path: web/src/setup/media
           key: carousel-${{ hashFiles('docs/assets/readme/*/demo-*.gif', 'tools/carousel.py') }}
-      - name: Carousel — README animations as WebP (tools/carousel.py), GIFs stay out of the installer
+      - &carousel
+        name: Carousel — README animations as WebP (tools/carousel.py), GIFs stay out of the installer
         run: |
           python -m pip install --quiet pillow
           python ../tools/carousel.py
           if ($LASTEXITCODE) { exit 1 }
-      - name: Icons from web/public/favicon.svg
+      - &icons
+        name: Icons from web/public/favicon.svg
         run: |
           npx tauri icon ../web/public/favicon.svg -o src-tauri/icons
           if ($LASTEXITCODE) { exit 1 }
@@ -108,6 +135,7 @@ jobs:
           OWNER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           OWNER_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           RELEASE: ${{ inputs.release && '1' || '' }}
+          THIEF: ${{ inputs.thief && '1' || '' }}
         run: |
           python -m pip install --quiet packaging
           $version = python ../tools/release.py semver
@@ -147,7 +175,7 @@ jobs:
           if (-not (Test-Path "$($setup.FullName).sig")) { throw "нет подписи обновления $($setup.Name).sig" }
           Copy-Item "$($setup.FullName)*" out/
           $lines = @("APP_VERSION=$version", "AMEMO_VERSION=$env:AMEMO_VERSION")
-          if ($insecure) {
+          if ($insecure -and -not $env:THIEF) {
             # N+1 — та же сборка со следующей версией: на ней job check проверяет обновление и переход на комплект
             $next = python -c "import sys; from packaging.version import Version; v = Version(sys.argv[1]); r = (list(v.release) + [0, 0])[:3]; print(f'{r[0]}.{r[1]}.{r[2]}{v.pre[0]}{v.pre[1] + 1}' if v.pre else f'{r[0]}.{r[1]}.{r[2] + 1}')" $env:AMEMO_VERSION
             $nextApp = python ../tools/release.py semver $next
@@ -163,7 +191,14 @@ jobs:
           }
           $lines | Set-Content -Encoding utf8NoBOM out/version.txt
           Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4                # the lock file for git is taken from here, not written by hand
+        with:
+          name: desktop-cargo-lock
+          path: desktop/src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14
       - name: cargo test (desktop app; after tauri build, which makes the pages it embeds)
+        if: ${{ !inputs.thief }}
         working-directory: desktop/src-tauri
         run: |
           cargo test
@@ -175,7 +210,7 @@ jobs:
           retention-days: 14
 
   orca-plugin:
-    if: ${{ (!inputs.release) && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !inputs.probe && !inputs.thief && !inputs.release && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -207,7 +242,7 @@ jobs:
     uses: ./.github/workflows/runtime.yml
 
   check:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ !inputs.probe && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs: [build, runtime]
     runs-on: windows-latest
     defaults:
@@ -224,11 +259,13 @@ jobs:
         with:
           name: desktop-windows-x64
           path: setup
-      - uses: actions/download-artifact@v4
+      - &runtime-files
+        uses: actions/download-artifact@v4
         with:
           name: runtime-windows-x64
           path: release
-      - name: Silent install for the current user
+      - &install
+        name: Silent install for the current user
         run: |
           $v = ConvertFrom-StringData (Get-Content "$env:SETUP\version.txt" -Raw)
           $version = $v.APP_VERSION
@@ -252,6 +289,7 @@ jobs:
           "APP_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
           "UNINSTALL_KEY=$($key.PSPath)" >> $env:GITHUB_ENV
       - name: Orca plugin is bundled in the Windows installer and available on its own
+        if: ${{ !inputs.thief }}
         run: |
           $standalone = "$env:RUNNER_TEMP\orca-package"
           Expand-Archive "$env:SETUP\amemo-orca-plugin.zip" $standalone
@@ -266,18 +304,23 @@ jobs:
             $standaloneHash = (Get-FileHash "$standalone\amemo-orca\$file" -ErrorAction Stop).Hash
             if ($bundledHash -ne $standaloneHash) { throw "Orca plugin file differs: $file" }
           }
-      - name: Wizard install without a window — runtime and model of this branch from a local server
+      - &wizard
+        name: Wizard install without a window — runtime and model of this branch from a local server
         run: |
           Get-ChildItem $env:RELEASE | Format-Table Name, Length
           $server = Start-Process python -ArgumentList "-m", "http.server", "8790", "--bind", "127.0.0.1", "--directory", $env:RELEASE -PassThru -WindowStyle Hidden
           "SERVER_PID=$($server.Id)" >> $env:GITHUB_ENV
-          Start-Sleep 2
+          # холодный раннер поднимает сервер дольше двух секунд: ждём ответа, а не времени
+          foreach ($try in 1..30) {
+            try { Invoke-WebRequest "http://127.0.0.1:8790/" -TimeoutSec 5 | Out-Null; break } catch { Start-Sleep 1 }
+          }
           # кириллица вне кодовой страницы ANSI раннера (1252): мастер проверяет путь, amemo setup даёт PostgreSQL
           # короткие имена 8.3
           $data = "$env:USERPROFILE\Проверка приложения\amemo-data"
-          # Claude: Claude Code — прямо (команды claude на раннере нет — установщик правит файлы), приложение Claude —
-          # zip плагина в «Загрузках»
-          @{ lang = "ru"; dataDir = $data; docsDir = $null; ocr = @(); agents = @("claude") } | ConvertTo-Json |
+          # «claude» — выбор прежних версий: Claude Code, прямо (команды claude на раннере нет — установщик правит файлы);
+          # приложение Claude — его файлом настроек
+          New-Item -ItemType Directory -Force "$env:APPDATA\Claude" | Out-Null
+          @{ lang = "ru"; dataDir = $data; docsDir = $null; ocr = @(); agents = @("claude", "claude-desktop") } | ConvertTo-Json |
             Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\choices.json"
           Remove-Item Env:PGPASSWORD, Env:PGUSER, Env:PGROOT, Env:PGBIN, Env:PGDATA -ErrorAction SilentlyContinue
           $env:AMEMO_RELEASE_BASE = "http://127.0.0.1:8790/"
@@ -297,29 +340,16 @@ jobs:
             if ($done[$stage] -ne $expected[$stage]) { throw "шаг ${stage}: $($done[$stage]), ожидалось $($expected[$stage])" }
           }
           if (Test-Path "$env:APP_DIR\downloads") { throw "загрузки не убраны после установки" }
-          # Claude Code — постоянный путь запускателя, а не python этой версии комплекта; плагин — без путей машины:
-          # сервер MCP по адресу службы, хуки — вызовы инструмента amemo_hook
+          # программы получают постоянный путь запускателя, а не python этой версии комплекта; плагина мастер не собирает
           $launcher = "$env:APP_DIR\bin\amemo.exe"
-          $zip = "$env:USERPROFILE\Downloads\amemo-plugin.zip"
-          if (-not (Test-Path $zip)) { throw "нет плагина $zip" }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-          $names = $archive.Entries.FullName
-          $read = { param($name) $r = [IO.StreamReader]::new($archive.GetEntry($name).Open()); $t = $r.ReadToEnd(); $r.Close(); $t | ConvertFrom-Json }
-          $server = (& $read ".mcp.json").mcpServers.amemo
-          $hooks = (& $read "hooks/hooks.json").hooks
-          $archive.Dispose()
-          Write-Output "плагин: $($names -join ', ')"
-          if ($server.type -ne "http" -or $server.url -ne '${AMEMO_URL:-http://127.0.0.1:8767}/mcp' -or $server.command) { throw "сервер MCP плагина: $($server | ConvertTo-Json)" }
-          if ((($hooks.PSObject.Properties.Name | Sort-Object) -join ",") -ne "SessionStart,Stop,UserPromptSubmit") { throw "события хуков плагина: $($hooks | ConvertTo-Json -Depth 6)" }
-          foreach ($event in "SessionStart", "UserPromptSubmit", "Stop") {
-            $hook = $hooks.$event[0].hooks[0]
-            if ($hook.type -ne "mcp_tool" -or $hook.tool -ne "amemo_hook" -or $hook.input.event -ne $event -or $hook.command) { throw "хук ${event} плагина: $($hook | ConvertTo-Json -Depth 6)" }
-          }
           $settings = Get-Content "$env:USERPROFILE\.claude\settings.json" -Raw | ConvertFrom-Json
           if ($settings.hooks.SessionStart[0].hooks[0].command -ne $launcher) { throw "хук Claude Code: $($settings.hooks.SessionStart | ConvertTo-Json -Depth 6)" }
           $mcp = (Get-Content "$env:USERPROFILE\.claude.json" -Raw | ConvertFrom-Json).mcpServers.amemo
           if ($mcp.command -ne $launcher) { throw "сервер MCP Claude Code: $($mcp.command), ожидался $launcher" }
+          $mcp = (Get-Content "$env:APPDATA\Claude\claude_desktop_config.json" -Raw | ConvertFrom-Json).mcpServers.amemo
+          if ($mcp.command -ne $launcher) { throw "сервер MCP приложения Claude: $($mcp.command), ожидался $launcher" }
+          if (Test-Path "$env:USERPROFILE\Downloads\amemo-plugin.zip") { throw "мастер собрал плагин" }
+          if (-not (Get-Content "$env:APP_DIR\state.json" -Raw | ConvertFrom-Json).claude_code) { throw "нет отметки Claude Code в state.json" }
           Write-Output "комплект: $(Get-Content "$env:APP_DIR\runtime\current")"
           # повторная установка («Повторить» в мастере) — с места: ничего не качается заново, setup переиспользует базу
           $again = Start-Process $env:APP_EXE -ArgumentList "--setup-unattended", "`"$env:RUNNER_TEMP\choices.json`"" `
@@ -328,6 +358,7 @@ jobs:
           & "$env:APP_DIR\bin\amemo.exe" pg stop          # фон приложение поднимет само
           if ($LASTEXITCODE) { exit 1 }
       - name: Background start — PostgreSQL, service /health, launcher, single instance, --quit
+        if: ${{ !inputs.thief }}
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8          # вывод amemo — UTF-8 (имена проверок doctor)
           $app = Start-Process $env:APP_EXE -ArgumentList "--background" -PassThru
@@ -372,15 +403,19 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: src/web/package-lock.json
+      - name: npm ci (web — Playwright of the two steps below)
+        working-directory: src/web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          exit $LASTEXITCODE
       - name: Installed WebView2 — keyboard capture, durable offline draft and restart delivery
+        if: ${{ !inputs.thief }}
         working-directory: src/web
         timeout-minutes: 15
         env:
           WEBVIEW_REPORT: ${{ runner.temp }}\installed-webview-report
           AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node tools/installed-webview.mjs
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
@@ -390,8 +425,24 @@ jobs:
           path: ${{ runner.temp }}/installed-webview-report/
           if-no-files-found: ignore
           retention-days: 7
+      - name: The thief — a page with scripts of a record tries every way out of its frame
+        working-directory: src/web
+        timeout-minutes: 20
+        env:
+          THIEF_REPORT: ${{ runner.temp }}\webview-thief
+          AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
+        run: |
+          node tools/webview-thief.mjs
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-thief
+          path: ${{ runner.temp }}/webview-thief/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Update N → N+1 — app by the updater, then its runtime with a backup; the base is kept
-        if: ${{ !inputs.release }}             # выпуск собирает одну версию
+        if: ${{ !inputs.release && !inputs.thief }}    # выпуск и «вор» собирают одну версию
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $v = ConvertFrom-StringData (Get-Content "$env:SETUP\version.txt" -Raw)
@@ -457,6 +508,7 @@ jobs:
           if (-not $quit.WaitForExit(60000)) { throw "--quit не завершился за минуту" }
           for ($i = 0; $i -lt 30 -and (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($env:APP_EXE)) -ErrorAction SilentlyContinue | Where-Object Path -eq $env:APP_EXE); $i++) { Start-Sleep 1 }
       - name: Uninstall
+        if: ${{ !inputs.thief }}
         run: |
           # программы, которые amemo подключает адресом (Gemini, Cursor, Kimi): удаление убирает и их записи
           $programs = @{ gemini = "$env:USERPROFILE\.gemini\settings.json"; cursor = "$env:USERPROFILE\.cursor\mcp.json"; kimi = "$env:USERPROFILE\.kimi-code\mcp.json" }
@@ -480,13 +532,16 @@ jobs:
           if ($run.amemo) { throw "после удаления остался автозапуск: $($run.amemo)" }
           $claude = Get-Content "$env:USERPROFILE\.claude.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
           if ($claude.mcpServers.amemo) { throw "после удаления в Claude Code остался сервер amemo" }
+          $claude = Get-Content "$env:APPDATA\Claude\claude_desktop_config.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+          if ($claude.mcpServers.amemo) { throw "после удаления в приложении Claude остался сервер amemo" }
           foreach ($p in $programs.Keys) {
             $servers = (Get-Content $programs[$p] -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).mcpServers
             if ($servers.amemo) { throw "после удаления в $p остался сервер amemo" }
           }
           if (-not (Test-Path "$env:USERPROFILE\Проверка приложения\amemo-data\pg\PG_VERSION")) { throw "удаление тронуло папку данных" }
           Write-Output "установка и удаление без прав администратора: ок; папка данных цела"
-      - if: always()
+      - &logs
+        if: always()
         run: |
           if ($env:SERVER_PID) { Stop-Process -Id $env:SERVER_PID -ErrorAction SilentlyContinue }
           foreach ($log in "app.log", "setup.log", "serve.log") {
@@ -495,3 +550,60 @@ jobs:
           }
           Write-Output "=== postgresql.log"
           Get-Content "$env:USERPROFILE\Проверка приложения\amemo-data\pg\log\postgresql.log" -Tail 40 -ErrorAction SilentlyContinue
+
+  # A look by hand, never a check: one runner builds the program with the helper of the probe, installs it as `check`
+  # does and asks. Red only when the program does not build, install or start.
+  probe:
+    if: ${{ inputs.probe }}
+    needs: runtime
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    env:
+      SETUP: ${{ github.workspace }}\desktop\out
+      RELEASE: ${{ github.workspace }}\release
+    steps:
+      - *checkout
+      - *node
+      - *python
+      - *rust
+      - *npm
+      - *npm-web
+      - *carousel-cache
+      - *carousel
+      - *icons
+      - name: tauri build with the helper of the probe — not signed, not uploaded
+        run: |
+          python -m pip install --quiet packaging
+          $version = python ../tools/release.py semver
+          if ($LASTEXITCODE) { exit 1 }
+          $env:AMEMO_VERSION = (Select-String -Path ../amemo/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          @{ version = $version; bundle = @{ createUpdaterArtifacts = $false } } | ConvertTo-Json -Depth 5 |
+            Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\tauri.probe.json"
+          npx tauri build --ci --features probe --config "$env:RUNNER_TEMP\tauri.probe.json"
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/amemo_${version}_x64-setup.exe" out/
+          "APP_VERSION=$version" | Set-Content -Encoding utf8NoBOM out/version.txt
+      - *runtime-files
+      - *install
+      - *wizard
+      - name: Look into WebView2 — keys, the second window, global shortcuts
+        working-directory: web
+        timeout-minutes: 60
+        env:
+          PROBE_REPORT: ${{ runner.temp }}\webview-probe
+          AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
+        run: |
+          node tools/webview-probe.mjs
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-probe
+          path: ${{ runner.temp }}/webview-probe/
+          if-no-files-found: ignore
+          retention-days: 14
+      - *logs

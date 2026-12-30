@@ -9,6 +9,11 @@ session.Guard.
 Секреты — случайные 256 бит с приставкой; в базе — только sha256. Код и ручка страницы ожидания одноразовые по
 смыслу: повтор кода и повтор обновления отзывают весь выданный доступ (grant). Токены действуют, пока доступ не
 отозван и адрес ресурса тот же: смена публичного адреса гасит всё выданное.
+
+Ключ доступа (create_key) — та же выдача без входа через браузер, для приложения, которое входа не умеет: человек
+называет его, выбирает право в каждом кристалле, ключ виден один раз. Ключ не привязан к адресу и действует, пока его не
+удалят; outside=False — только на этом компьютере, с публичного адреса его не принимают. Ключ — не токен OAuth: точки
+токенов и отзыва его не знают, а authenticate_key не берёт ничего, кроме ключа.
 """
 from __future__ import annotations
 
@@ -32,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-from . import settings as settings_
+from . import rights, settings as settings_
 from .ids import uuid7
 
 READ, WRITE, OFFLINE = "amemo.read", "amemo.write", "offline_access"
@@ -50,6 +55,9 @@ LAST_USED_EVERY = timedelta(minutes=1)
 # её ещё не использовали; иначе повтор — отзыв всей цепочки
 REFRESH_GRACE = timedelta(seconds=30)
 ACCESS_PREFIX, REFRESH_PREFIX, CODE_PREFIX, HANDLE_PREFIX, CLIENT_PREFIX = "amo_", "amor_", "amoc_", "amow_", "amcl_"
+KEY_PREFIX = "amk_"              # ключ доступа: /mcp на обоих портах (session.Guard)
+MAX_KEYS = 20                     # действующих ключей одновременно
+KEY_NAME = 60                     # знаков в названии ключа
 CONFIRM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # без 0/O и 1/I
 LOOPBACK_REDIRECT_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 CIMD_LIMIT = 64 * 1024
@@ -118,11 +126,11 @@ class Client:
 
 @dataclass(frozen=True)
 class Principal:
-    """Облачный клиент запроса /mcp: выданный доступ и его объём."""
+    """Приложение запроса /mcp, вошедшее по OAuth или с ключом доступа: выданный доступ и его объём."""
     grant_id: uuid.UUID
     agent: str
     client_name: str
-    write: bool
+    write: bool                            # пишет хоть в одном кристалле; в каком — amemo/rights.py
     crystals: frozenset = frozenset()      # кристаллы выдачи (amemo/cloud_scope.py)
 
 
@@ -162,7 +170,7 @@ def public_url(text) -> str:
     except ValueError:
         raise CloudError("the port of the public address is wrong") from None
     if port not in (None, 443):
-        raise CloudError("cloud chats connect only on port 443: remove the port from the address")
+        raise CloudError("apps connect only on port 443: remove the port from the address")
     host = (parts.hostname or "").lower().rstrip(".")
     try:
         ipaddress.ip_address(host)
@@ -465,16 +473,16 @@ def scope_of(text) -> str:
     return f"{READ} {WRITE}" if WRITE in words else READ
 
 
-WINDOW = timedelta(minutes=10)    # окно «Подключить чат»
+WINDOW = timedelta(minutes=10)    # сколько ждём сайт
 APPROVE_WITHIN = timedelta(minutes=2)   # пустить можно только свежий запрос: старый мог начать не человек
 
 
 class WindowClosed(NoRedirect):
-    """Запрос входа пришёл, когда окно «Подключить чат» закрыто."""
+    """Запрос входа пришёл, когда сайта никто не ждёт."""
 
 
 def open_window(conn: psycopg.Connection) -> Cloud:
-    """Человек нажал «Подключить чат»: входы принимаются WINDOW минут или до первого одобрения."""
+    """Человек пошёл подключать сайт: входы принимаются WINDOW минут или до первого одобрения."""
     conn.execute("UPDATE cloud_access SET window_until = now() + %s", (WINDOW,))
     return state(conn)
 
@@ -484,12 +492,11 @@ def close_window(conn: psycopg.Connection) -> None:
 
 
 def room(conn: psycopg.Connection) -> None:
-    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): окно
-    «Подключить чат» открыто человеком в приложении и в списке ожидания есть место."""
+    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): человек
+    пошёл подключать сайт (open_window) и в списке ожидания есть место."""
     open_until = conn.execute("SELECT window_until FROM cloud_access").fetchone()
     if open_until is None or open_until[0] is None or open_until[0] <= _now():
-        raise WindowClosed("window_closed", "open amemo on your computer and press «Connect a chat», then sign in "
-                           "again")
+        raise WindowClosed("window_closed", "start the sign-in in amemo on your computer: Settings → Apps")
     waiting_now = conn.execute("SELECT count(*) FROM oauth_request WHERE decision IS NULL AND expires_at > now()"
                                ).fetchone()[0]
     if waiting_now >= MAX_WAITING:
@@ -572,7 +579,7 @@ def wait(conn: psycopg.Connection, handle, cloud: Cloud) -> dict:
     request_id, approved_at, name, uri, state_, decision, code_hash, expires = row
     if decision is None:
         if expires <= _now():
-            return {"state": "expired"}
+            return {"state": "expired", "client_name": name}
         # одобрен в приложении — страница просит код из приложения; иначе ждёт
         return {"state": "code" if approved_at is not None else "waiting", "client_name": name}
     if decision == "denied":
@@ -630,7 +637,7 @@ def waiting(conn: psycopg.Connection) -> list[dict]:
     """Запросы входа, ждущие решения человека, — для приложения: с возрастом запроса (пустить можно только свежий)
     и отметкой approved — одобрен, ждёт кода на странице входа. Кода здесь нет: его отдаёт только decide."""
     rows = conn.execute(
-        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.scope, r.created_at, r.expires_at, r.approved_at "
+        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.created_at, r.expires_at, r.approved_at "
         "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
         "WHERE r.decision IS NULL AND r.expires_at > now() ORDER BY r.created_at").fetchall()
     out = []
@@ -639,10 +646,9 @@ def waiting(conn: psycopg.Connection) -> list[dict]:
         out.append({"id": str(r[0]), "redirect_host": host, "client_name": r[1],
                     "known": host in KNOWN_HOSTS, "name_unverified": name_unverified(r[1], host),
                     "client_host": urllib.parse.urlsplit(r[3]).hostname if r[2] == "cimd" else None,
-                    "write_requested": WRITE in r[5].split(),
-                    "created_at": r[6].isoformat(), "expires_at": r[7].isoformat(),
-                    "age_seconds": max(int((_now() - r[6]).total_seconds()), 0),
-                    "approved": r[8] is not None})
+                    "created_at": r[5].isoformat(), "expires_at": r[6].isoformat(),
+                    "age_seconds": max(int((_now() - r[5]).total_seconds()), 0),
+                    "approved": r[7] is not None})
     return out
 
 
@@ -653,105 +659,114 @@ def _same_code(typed, confirm: str) -> bool:
     return secrets.compare_digest(clean.encode(), confirm.replace("-", "").encode())
 
 
-def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False, crystals=None) -> dict:
-    """Решение человека в приложении. Отказ — сразу. «Пустить» — только свежий запрос (APPROVE_WITHIN): выбор
-    (объём и кристаллы) запоминается, окно «Подключить чат» закрывается, а ответ несёт код сверки — приложение
-    показывает его человеку («никому не сообщайте»), и человек вводит его на странице входа (confirm). Доступ
-    появляется только после верного кода на той странице, что держит ручку запроса."""
+def decide(conn: psycopg.Connection, request_id, *, approve: bool, own: str = rights.RULE["own"],
+           cloud: str = rights.RULE["cloud"], crystals=None) -> dict:
+    """Решение человека в приложении. Отказ — сразу. «Разрешить» — только свежий запрос (APPROVE_WITHIN): выбор
+    (given: право в каждом кристалле, как оно стояло на экране) запоминается, новых входов amemo не ждёт, а
+    ответ несёт код сверки — приложение показывает его человеку («никому не сообщайте»), и человек вводит его на
+    странице входа (confirm). Доступ появляется только после верного кода на той странице, что держит ручку запроса."""
     try:
         rid = request_id if isinstance(request_id, uuid.UUID) else uuid.UUID(str(request_id))
     except ValueError:
         raise LookupError("no such sign-in request") from None
     with conn.transaction():
-        outcome = _decide_step(conn, rid, approve=approve, write=write, chosen=crystals)
+        outcome = _decide_step(conn, rid, approve=approve, own=own, cloud=cloud, chosen=crystals)
     if isinstance(outcome, Exception):
         raise outcome
     return outcome
 
 
-def crystal_choices(conn: psycopg.Connection) -> list[dict]:
-    """Кристаллы для экрана согласия: основной первым (отмечен по умолчанию); team — подключённый командный
-    кристалл: в нём записи других людей."""
-    from . import crystals as crystals_
-
-    team = set()
-    if conn.execute("SELECT to_regclass('remote')").fetchone()[0] is not None:
-        team = {str(r[0]) for r in conn.execute("SELECT crystal FROM remote WHERE crystal IS NOT NULL")}
-    return [{"id": str(c["id"]), "name": c["name"], "main": bool(c["main"]), "team": str(c["id"]) in team}
-            for c in crystals_.listing(conn)]
-
-
-def granted_crystals(conn: psycopg.Connection, chosen) -> list[uuid.UUID]:
-    """Кристаллы выдачи: названные человеком действующие кристаллы; не названы — только основной."""
-    from . import crystals as crystals_
-
-    if chosen is None:
-        main = crystals_.main_id(conn)
-        if main is None:
-            raise LookupError("the base has no main crystal yet")
-        return [main]
-    if not isinstance(chosen, (list, tuple)) or not chosen or len(chosen) > 100:
-        raise ValueError("crystals: a list of 1 to 100 crystal ids")
-    out = []
-    active = {c["id"] for c in crystals_.listing(conn)}
-    for value in chosen:
+def given(conn: psycopg.Connection, own: str, cloud: str, chosen) -> rights.Grant:
+    """Что человек дал приложению: chosen — {id кристалла: право}, каждый кристалл поимённо, как он стоял на экране;
+    own и cloud — право всех своих и всех облачных. Кристалл, которого в списке нет (сделан в ту же секунду), закрыт:
+    молчание не открывает ничего. Отличается от своей группы — выбран отдельно, и выбор для группы его не тронет."""
+    if own not in rights.MODES or cloud not in rights.MODES:
+        raise ValueError("own and cloud: deny, read or service")
+    if not isinstance(chosen, dict):
+        raise ValueError("crystals: name each crystal id with its right")
+    sorts = dict(conn.execute("SELECT id, amemo_crystal_sort(id) FROM crystal WHERE retired_at IS NULL").fetchall())
+    modes: dict[uuid.UUID, str] = {}
+    for value, mode in chosen.items():
         try:
             cid = uuid.UUID(str(value))
         except ValueError:
             raise ValueError(f"crystals: {value!r} is not a crystal id") from None
-        if str(cid) not in {str(a) for a in active}:
+        if cid not in sorts:
             raise ValueError(f"crystals: {cid} is not an active crystal")
-        if cid not in out:
-            out.append(cid)
-    return out
+        if mode not in rights.MODES:
+            raise ValueError(f"crystals: the right of {cid} is deny, read or service")
+        modes[cid] = mode
+    group = {"own": own, "cloud": cloud}
+    return _some(rights.Grant(own, cloud, frozenset(c for c, mode in modes.items() if mode != "deny"),
+                              frozenset(c for c, mode in modes.items() if mode == "service"),
+                              frozenset(c for c, mode in modes.items() if mode != group[sorts[c]])))
+
+
+def _some(grant: rights.Grant) -> rights.Grant:
+    """Вход и новый ключ без единого кристалла ничего не значат; закрыть всё у выданного доступа можно (rights)."""
+    if not grant.crystals:
+        raise ValueError("crystals: give at least one crystal")
+    return grant
+
+
+def _scope(grant: rights.Grant) -> str:
+    """Слово протокола (RFC 6749, 3.3): «write», пока есть кристалл, в который приложение пишет."""
+    return f"{READ} {WRITE}" if grant.write else READ
 
 
 class TooOld(LookupError):
-    """Запрос старше APPROVE_WITHIN: его не пускают — пусть чат начнёт вход снова."""
+    """Запрос старше APPROVE_WITHIN: его не пускают — пусть приложение начнёт вход снова."""
 
 
-def _decide_step(conn, rid, *, approve, write, chosen=None):
+def _decide_step(conn, rid, *, approve, own, cloud, chosen):
     row = conn.execute(
-        "SELECT r.scope, r.confirm, r.created_at, r.approved_at FROM oauth_request r "
+        "SELECT r.confirm, r.created_at, r.approved_at FROM oauth_request r "
         "WHERE r.id = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r", (rid,)).fetchone()
     if row is None:
         return LookupError("the sign-in request is gone: it was decided or it expired")
-    scope, code, created, approved_at = row
+    code, created, approved_at = row
     if not approve:
         conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE id = %s", (rid,))
         return {"id": str(rid), "decision": "denied"}
     if approved_at is None and created < _now() - APPROVE_WITHIN:
-        return TooOld("the sign-in request is older than 2 minutes: start the sign-in in the chat again")
-    granted = f"{READ} {WRITE}" if write and WRITE in scope.split() else READ
+        return TooOld("the sign-in request is older than 2 minutes: start the sign-in in the app again")
+    # объём решает человек, а не просьба чата; какой выдан — называет каждый ответ токенов (RFC 6749, 3.3)
     try:
-        crystal_ids = granted_crystals(conn, chosen)
-    except (ValueError, LookupError) as e:
-        return ValueError(str(e))
-    conn.execute("UPDATE oauth_request SET approved_at = now(), approved_scope = %s, approved_crystals = %s "
-                 "WHERE id = %s", (granted, crystal_ids, rid))
+        grant = given(conn, own, cloud, chosen)
+    except ValueError as e:
+        return e
+    conn.execute("UPDATE oauth_request SET approved_at = now(), approved_scope = %s, approved_own = %s, "
+                 "approved_cloud = %s, approved_crystals = %s::uuid[], approved_write = %s::uuid[], "
+                 "approved_named = %s::uuid[] WHERE id = %s", (_scope(grant), *_columns(grant), rid))
     # одно одобрение — один вход: прочие ждущие запросы отклоняются, окно закрывается (повтор ревью NEW-6)
     conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE decision IS NULL "
                  "AND approved_at IS NULL AND id <> %s", (rid,))
     close_window(conn)
-    return {"id": str(rid), "decision": "approved", "confirm": code, "scope": granted,
-            "crystals": [str(c) for c in crystal_ids]}
+    return {"id": str(rid), "decision": "approved", "confirm": code, "scope": _scope(grant),
+            "crystals": [str(c) for c in sorted(grant.crystals)]}
+
+
+def _columns(grant: rights.Grant) -> tuple:
+    """Право выдачи по столбцам oauth_grant: own_mode, cloud_mode, crystals, write_crystals, named_crystals; у
+    одобренного запроса — approved_own и так далее, в том же порядке."""
+    return grant.own, grant.cloud, sorted(grant.crystals), sorted(grant.write), sorted(grant.named)
 
 
 def confirm(conn: psycopg.Connection, handle, typed) -> dict:
-    """Код из приложения, введённый на странице входа (ручка handle). Верный — выдача доступа (её агент, объём и
-    кристаллы — из одобрения); неверный — попытка, CONFIRM_TRIES — отказ запросу. Ответ: {"state": granted |
+    """Код из приложения, введённый на странице входа (ручка handle). Верный — выдача доступа (её агент и права в
+    кристаллах — из одобрения); неверный — попытка, CONFIRM_TRIES — отказ запросу. Ответ: {"state": granted |
     retry | denied | unknown, "left": …}."""
     if not isinstance(handle, str) or not handle.startswith(HANDLE_PREFIX) or len(handle) > 128:
         return {"state": "unknown"}
     with conn.transaction():
         row = conn.execute(
             "SELECT r.id, r.client, c.name, r.resource, r.confirm, r.confirm_tries, r.redirect_uri, r.approved_at, "
-            "r.approved_scope, r.approved_crystals FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
+            "r.approved_scope FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
             "WHERE r.handle_hash = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r",
             (digest(handle),)).fetchone()
         if row is None or row[7] is None:
             return {"state": "unknown"}
-        rid, client_id, name, resource, code, tries, uri, _, scope, crystal_ids = row
+        rid, client_id, name, resource, code, tries, uri, _, scope = row
         if not _same_code(typed, code):
             tries += 1
             if tries >= CONFIRM_TRIES:
@@ -762,11 +777,17 @@ def confirm(conn: psycopg.Connection, handle, typed) -> dict:
             return {"state": "retry", "left": CONFIRM_TRIES - tries}
         grant_id = uuid7()
         host = _host(uri)
-        conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, resource) "
-                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                     (grant_id, client_id, name, host, agent_for(host, grant_id), scope, crystal_ids, resource))
+        conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, resource, "
+                     "own_mode, cloud_mode, crystals, write_crystals, named_crystals) SELECT %s::uuid, %s::text, "
+                     "%s::text, %s::text, %s::text, %s::text, %s::text, r.approved_own, r.approved_cloud, "
+                     "r.approved_crystals, r.approved_write, r.approved_named FROM oauth_request r WHERE r.id = %s",
+                     (grant_id, client_id, name, host, agent_for(host, grant_id), scope, resource, rid))
         conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
                      (grant_id, rid))
+        # приложение вошло снова: его доступы, выключенные восстановлением копии, больше не показываются. Одного адреса
+        # возврата мало: у программ этого компьютера он общий (127.0.0.1), и строка чужой программы должна остаться
+        conn.execute("UPDATE oauth_grant SET revoked_why = 'person' WHERE revoked_why = 'restored' "
+                     "AND client_host = %s AND client_name = %s", (host, name))
     return {"state": "granted", "grant": str(grant_id)}
 
 
@@ -789,6 +810,82 @@ def revoke_grant(conn: psycopg.Connection, grant_id, why: str) -> bool:
                         "AND revoked_at IS NULL RETURNING id", (why, grant_id)).fetchone()
     conn.execute("DELETE FROM oauth_token WHERE grant_id = %s", (grant_id,))
     return done is not None
+
+
+# --- ключи доступа ---
+
+class TooManyKeys(ValueError):
+    """Действующих ключей уже MAX_KEYS: сначала удалить лишний."""
+
+
+class BadKeyName(ValueError):
+    """Название ключа пустое или длиннее KEY_NAME."""
+
+
+def create_key(conn: psycopg.Connection, *, name=None, own: str | None = None, cloud: str | None = None,
+               crystals=None, outside: bool | None = None, replaces=None) -> tuple[dict, str]:
+    """Сделать ключ доступа: (доступ, как в grants; сам ключ — единственный раз, в базе остаётся sha256). Без выбора
+    ключ годится только на этом компьютере, а право в каждом кристалле называется поимённо (given).
+
+    replaces — ключ, выключенный восстановлением копии: чего не назвали, берётся у него (без crystals — права целиком,
+    в кристаллах, которые ещё есть), а он уходит из списка. Нет такого ключа — LookupError; кристаллы не названы или
+    чужие — ValueError."""
+    with conn.transaction():
+        grant = None
+        if replaces is not None:
+            old = conn.execute("SELECT client_name, outside, own_mode, cloud_mode, crystals, write_crystals, "
+                               "named_crystals FROM oauth_grant WHERE id = %s AND kind = 'key' "
+                               "AND revoked_why = 'restored' FOR UPDATE", (replaces,)).fetchone()
+            if old is None:
+                raise LookupError("no such key switched off by a restore")
+            name = old[0] if name is None else name
+            outside = old[1] if outside is None else outside
+            own, cloud = own or old[2], cloud or old[3]
+            if crystals is None:
+                active = {row[0] for row in conn.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
+                grant = _some(rights.Grant(own, cloud, *(active.intersection(ids) for ids in old[4:])))
+            conn.execute("UPDATE oauth_grant SET revoked_why = 'person' WHERE id = %s", (replaces,))
+        clean = _name(name, "")
+        if not clean or len(clean) > KEY_NAME:
+            raise BadKeyName(f"name: 1 to {KEY_NAME} characters")
+        if grant is None:
+            grant = given(conn, own or rights.RULE["own"], cloud or rights.RULE["cloud"], crystals)
+        live = conn.execute("SELECT count(*) FROM oauth_grant WHERE kind = 'key' AND revoked_at IS NULL").fetchone()[0]
+        if live >= MAX_KEYS:
+            raise TooManyKeys(f"there are {live} keys already: delete one first")
+        key, grant_id = KEY_PREFIX + secrets.token_urlsafe(32), uuid7()
+        # «key-» отделяет агента ключа от приложения, которое вошло само: model:cloud-claude.ai-…
+        conn.execute("INSERT INTO oauth_grant (id, kind, client_name, agent, key_tail, outside, scope, own_mode, "
+                     "cloud_mode, crystals, write_crystals, named_crystals) VALUES (%s, 'key', %s, %s, %s, %s, %s, "
+                     "%s, %s, %s::uuid[], %s::uuid[], %s::uuid[])",
+                     (grant_id, clean, agent_for(f"key-{clean}", grant_id), key[-4:], bool(outside), _scope(grant),
+                      *_columns(grant)))
+        # срока у ключа нет: приложение не должно замолчать само; expires_at бесконечен, в Python его не читают
+        conn.execute("INSERT INTO oauth_token (hash, grant_id, kind, expires_at) VALUES (%s, %s, 'key', 'infinity')",
+                     (digest(key), grant_id))
+    return next(g for g in grants(conn) if g["id"] == str(grant_id)), key
+
+
+def authenticate_key(conn: psycopg.Connection, value, *, outside: bool, touch: bool = True) -> Principal | None:
+    """Приложение по ключу доступа: ключ не удалён и не истёк; outside — запрос пришёл из интернета, и ключ этого
+    компьютера не годится. Публичный адрес не сверяется: его смена ключа не касается. touch=False — ключом
+    обратилась сама служба (проверка нового ключа): приложение ещё не приходило, время обращения не трогается."""
+    if not isinstance(value, str) or not value.startswith(KEY_PREFIX) or len(value) > 128:
+        return None
+    row = conn.execute(
+        "SELECT g.id, g.agent, g.client_name, g.scope, g.last_used_at, g.crystals FROM oauth_token t "
+        "JOIN oauth_grant g ON g.id = t.grant_id WHERE t.hash = %s AND t.kind = 'key' AND t.expires_at > now() "
+        "AND g.kind = 'key' AND g.revoked_at IS NULL AND (g.outside OR NOT %s)", (digest(value), outside)).fetchone()
+    return None if row is None else _principal(conn, *row, touch=touch)
+
+
+def _principal(conn: psycopg.Connection, grant_id, agent: str, name: str, scope: str, last: datetime | None,
+               crystals, *, touch: bool = True) -> Principal:
+    """Вход выданного доступа; время последнего обращения пишется не чаще раза в LAST_USED_EVERY."""
+    if touch and (last is None or last < _now() - LAST_USED_EVERY):
+        conn.execute("UPDATE oauth_grant SET last_used_at = now() WHERE id = %s", (grant_id,))
+    return Principal(grant_id=grant_id, agent=agent, client_name=name, write=WRITE in scope.split(),
+                     crystals=frozenset(crystals))
 
 
 def pkce_ok(verifier, challenge: str) -> bool:
@@ -887,9 +984,8 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
         return OAuthError("invalid_grant", "the refresh token expired or the access was revoked")
     if form.get("resource") is not None and not resource_ok(form.get("resource"), cloud):
         return OAuthError("invalid_target", "resource names another server")
-    asked = form.get("scope")
-    if isinstance(asked, str) and asked.strip() and not set(asked.split()) - {OFFLINE} <= set(scope.split()):
-        return OAuthError("invalid_scope", "the refresh cannot widen the access")
+    # объём, названный при обновлении, ничего не меняет: его дал человек и мог сменить после входа (rights.choose), а
+    # клиент повторяет то, что просил сначала. Ответ называет настоящий объём (RFC 6749, 3.3), отказа нет
     conn.execute("DELETE FROM oauth_token WHERE grant_id = %s AND kind = 'access' AND expires_at <= now()",
                  (grant_id,))
     return _issue(conn, grant_id, scope, parent=hashed)
@@ -897,11 +993,11 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
 
 def revoke_token(conn: psycopg.Connection, value) -> None:
     """RFC 7009: отзыв токена клиентом. Обновление отзывает весь доступ, токен доступа — только себя. Неизвестный
-    токен — тоже успех (ответ не выдаёт, был ли он)."""
+    токен — тоже успех (ответ не выдаёт, был ли он). Ключ доступа — не токен OAuth: удаляет его только человек."""
     if not isinstance(value, str) or len(value) > 128:
         return
     row = conn.execute("SELECT grant_id, kind FROM oauth_token WHERE hash = %s", (digest(value),)).fetchone()
-    if row is None:
+    if row is None or row[1] == "key":
         return
     if row[1] == "refresh":
         revoke_grant(conn, row[0], "client")
@@ -915,15 +1011,12 @@ def authenticate(conn: psycopg.Connection, value, cloud: Cloud) -> Principal | N
             or cloud.resource is None:
         return None
     row = conn.execute(
-        "SELECT g.id, g.agent, g.client_name, g.scope, g.resource, g.last_used_at, g.crystals FROM oauth_token t "
+        "SELECT g.resource, g.id, g.agent, g.client_name, g.scope, g.last_used_at, g.crystals FROM oauth_token t "
         "JOIN oauth_grant g ON g.id = t.grant_id WHERE t.hash = %s AND t.kind = 'access' AND t.expires_at > now() "
         "AND g.revoked_at IS NULL", (digest(value),)).fetchone()
-    if row is None or row[4] != cloud.resource:
+    if row is None or row[0] != cloud.resource:
         return None
-    if row[5] is None or row[5] < _now() - LAST_USED_EVERY:
-        conn.execute("UPDATE oauth_grant SET last_used_at = now() WHERE id = %s", (row[0],))
-    return Principal(grant_id=row[0], agent=row[1], client_name=row[2], write=WRITE in row[3].split(),
-                     crystals=frozenset(row[6]))
+    return _principal(conn, *row[1:])
 
 
 def live_secret(conn: psycopg.Connection, form) -> bool:
@@ -950,13 +1043,54 @@ def known_token(conn: psycopg.Connection, value) -> bool:
 
 # --- выданный доступ и чистка ---
 
+_GRANT = ("SELECT id, kind, client_name, client_host, agent, scope, created_at, last_used_at, crystals, key_tail, "
+          "outside, coalesce(resource <> (SELECT public_url || '/mcp' FROM cloud_access), false), "
+          "(SELECT r.id FROM oauth_request r WHERE r.grant_id = oauth_grant.id), own_mode, cloud_mode, "
+          "write_crystals, named_crystals FROM oauth_grant ")
+
+
+def _grant_view(r) -> dict:
+    """Доступ для приложения. У ключа нет адреса возврата, а название дал человек, поэтому оно не «непроверенное»;
+    outdated — вход выдан для прежнего публичного адреса, его токены уже не действуют."""
+    key = r[1] == "key"
+    return {"id": str(r[0]), "kind": r[1], "client_name": r[2], "redirect_host": r[3],
+            "known": r[3] in KNOWN_HOSTS, "name_unverified": not key and name_unverified(r[2], r[3]), "agent": r[4],
+            "write": WRITE in r[5].split(), "created_at": r[6].isoformat(),
+            "last_used_at": r[7].isoformat() if r[7] else None, "crystals": [str(c) for c in r[8]],
+            "key_tail": r[9], "outside": r[10], "outdated": r[11],
+            **({"request_id": str(r[12])} if r[12] else {})}
+
+
+def _had(r, sorts: dict) -> dict:
+    """Права выключенного доступа (строка _GRANT), как их показывали «Кристаллы»: amemo_right_chosen (0099) о нём уже не
+    отвечает. Правило то же: не шире права всех своих или всех облачных, если кристалл не выбран отдельно. sorts —
+    действующие кристаллы; не назван — закрыт."""
+    own, cloud, write, named = r[13:]
+    group, modes = {"own": own, "cloud": cloud}, {}
+    for cid in r[8]:
+        if cid in sorts:
+            mode = "service" if cid in write else "read"
+            modes[str(cid)] = mode if cid in named else min(mode, group[sorts[cid]])     # deny < read < service
+    return {"own": own, "cloud": cloud, "crystals": modes}
+
+
 def grants(conn: psycopg.Connection) -> list[dict]:
-    rows = conn.execute("SELECT id, client_name, client_host, agent, scope, created_at, last_used_at, crystals "
-                        "FROM oauth_grant WHERE revoked_at IS NULL ORDER BY created_at DESC").fetchall()
-    return [{"id": str(r[0]), "client_name": r[1], "redirect_host": r[2], "known": r[2] in KNOWN_HOSTS,
-             "name_unverified": name_unverified(r[1], r[2]), "agent": r[3], "write": WRITE in r[4].split(),
-             "created_at": r[5].isoformat(), "last_used_at": r[6].isoformat() if r[6] else None,
-             "crystals": [str(c) for c in r[7]]} for r in rows]
+    """Действующие доступы: входы приложений и ключи, новые первыми."""
+    return [_grant_view(r) for r in conn.execute(_GRANT + "WHERE revoked_at IS NULL ORDER BY created_at DESC")]
+
+
+def switched_off(conn: psycopg.Connection) -> list[dict]:
+    """Доступы, которые выключило восстановление копии (amemo/backup.py): человек видит, почему приложение молчит,
+    и делает ключ заново (create_key, replaces) или убирает строку (dismiss). rights — что ему было открыто."""
+    sorts = dict(conn.execute("SELECT id, amemo_crystal_sort(id) FROM crystal WHERE retired_at IS NULL").fetchall())
+    rows = conn.execute(_GRANT + "WHERE revoked_why = 'restored' ORDER BY created_at DESC")
+    return [{**_grant_view(r), "rights": _had(r, sorts)} for r in rows]
+
+
+def dismiss(conn: psycopg.Connection, grant_id) -> bool:
+    """Убрать из списка доступ, выключенный восстановлением: он и так не действует."""
+    return conn.execute("UPDATE oauth_grant SET revoked_why = 'person' WHERE id = %s AND revoked_why = 'restored'",
+                        (grant_id,)).rowcount == 1
 
 
 def last_used(conn: psycopg.Connection) -> datetime | None:
@@ -964,11 +1098,13 @@ def last_used(conn: psycopg.Connection) -> datetime | None:
 
 
 def prune(conn: psycopg.Connection) -> int:
-    """Истёкшие токены, давние запросы и давно отозванный доступ — долой."""
+    """Истёкшие токены, давние запросы и давно отозванный доступ — долой; выключенный восстановлением копии ждёт
+    человека (switched_off)."""
     removed = conn.execute("DELETE FROM oauth_token WHERE expires_at < now() - interval '1 day'").rowcount
     removed += conn.execute("DELETE FROM oauth_request WHERE expires_at < now() - interval '1 day' "
                             "AND (code_expires_at IS NULL OR code_expires_at < now() - interval '1 day')").rowcount
-    removed += conn.execute("DELETE FROM oauth_grant WHERE revoked_at < now() - interval '30 days'").rowcount
+    removed += conn.execute("DELETE FROM oauth_grant WHERE revoked_at < now() - interval '30 days' "
+                            "AND revoked_why IS DISTINCT FROM 'restored'").rowcount
     removed += conn.execute("DELETE FROM oauth_client c WHERE c.created_at < now() - %s AND NOT EXISTS "
                             "(SELECT 1 FROM oauth_grant g WHERE g.client = c.id) AND NOT EXISTS "
                             "(SELECT 1 FROM oauth_request r WHERE r.client = c.id)", (CLIENT_TTL,)).rowcount

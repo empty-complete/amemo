@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 
 type Vector = {
   x: number;
@@ -30,7 +31,7 @@ declare global {
   }
 }
 
-test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "no-preference" });
+test.use({ storageState: stillProfile(MOCK_APP), reducedMotion: "no-preference" });
 
 async function openHome(page: Page, selectFirst = false) {
   // Observe real painted frames without changing the engine or any node coordinates.

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 
 // Против настоящей изолированной службы (playwright.linking.config.ts): связь answers опубликована обычным
 // жизненным циклом — предложение связывателя на claude-opus-5-5, независимое принятие рецензентом на
@@ -62,73 +63,85 @@ async function fits(page: Page, selector: string) {
   return m;
 }
 
+/** The row of a link on the page of a record: its relation, the other record and «⋯». */
+const row = (page: Page, other: string) => page.locator(".facts__row--links dd").filter({ hasText: other });
+
+/** «⋯» of the row of a link, by the keyboard. */
+async function linkMenu(page: Page, other: string, menu = "Меню") {
+  const more = row(page, other).getByRole("button", { name: menu });
+  await expect(more).toBeVisible({ timeout: 20_000 }); // общая тестовая PostgreSQL бывает нагружена
+  await more.focus();
+  await page.keyboard.press("Enter");
+  return page.getByRole("menu", { name: menu });
+}
+
+/** «Почему связаны» → история связи. */
+async function openHistory(page: Page, other: string) {
+  await (await linkMenu(page, other)).getByRole("menuitem", { name: "Почему связаны" }).click();
+  return page.getByRole("region", { name: `История связи с «${other}»` });
+}
+
 async function openLinkHistory(page: Page, ref: string, other: string) {
   await page.goto(atom(ref));
-  const why = page.getByRole("button", { name: `Почему есть связь с «${other}»` });
-  await expect(why).toBeVisible({ timeout: 20_000 }); // общая тестовая PostgreSQL бывает нагружена
-  await why.focus();
-  await page.keyboard.press("Enter");
-  await expect(why).toHaveAttribute("aria-expanded", "true");
-  return page.getByRole("region", { name: `История связи с «${other}»` });
+  return openHistory(page, other);
+}
+
+/** «Убранные связи» в «Сведениях» рядом с записью. */
+async function goneLinks(page: Page) {
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Сведения" }).click();
+  return page.getByRole("complementary", { name: "Сведения" }).getByRole("list", { name: "Убранные связи" });
 }
 
 async function signIn(page: Page, token: string) {
   await page.goto(`${info.token_url}/ui/`);
-  const dlg = page.getByRole("dialog", { name: "Вход в общую службу" });
-  await dlg.getByLabel("Токен").fill(token);
+  const dlg = page.getByRole("dialog", { name: "Вход", exact: true });
+  await dlg.getByLabel("Ключ доступа").fill(token);
   await dlg.getByRole("button", { name: "Войти" }).click();
   await expect(dlg).toBeHidden();
 }
 
 test.describe.configure({ mode: "serial" });
 
-test("история опубликованной связи: обе цитаты с версиями, основание, кто предложил и кто проверил", async ({
-  page,
-}) => {
+test("почему связаны: обе цитаты с названиями, причина и дата", async ({ page }) => {
   const panel = await openLinkHistory(page, info.question, "Два слова на закладке");
-  await expect(panel.getByText("Установлена: проверена другой моделью по обоим текстам.")).toBeVisible();
-  await expect(panel.getByText("Опубликована")).toBeVisible();
-  await expect(panel.getByText("Эта запись · версия 1")).toBeVisible();
+  await expect(panel.getByText(/^Каталист ·/)).toBeVisible();
+  await expect(panel.getByText("Где я остановился в книге?")).toBeVisible();
   await expect(panel.getByText("место, где остановился", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Другая запись · версия 1")).toBeVisible();
+  await expect(panel.getByText("Два слова на закладке")).toBeVisible();
   await expect(panel.getByText("по ним нашёл нужный абзац", { exact: true })).toBeVisible();
   await expect(
     panel.getByText("Наблюдение отвечает на вопрос: два слова помогли найти абзац."),
   ).toBeVisible();
-  await expect(panel.getByText("claude-opus-5-5")).toBeVisible();
-  await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
-  await expect(panel.getByText("(модель сообщена запуском)")).toHaveCount(2);
-  await expect(panel.getByText("принял")).toBeVisible();
-  await expect(panel.getByText("Результат записан и закрывает вопрос полностью.")).toBeVisible();
-  await expect(panel.getByText("Правила связывания linking/1")).toBeVisible();
+  await expect(panel.getByText(/claude-/)).toHaveCount(0);
   await fits(page, ".lev");
   await shot(page, "history-ru");
 
   // со стороны другой записи — те же цитаты, «эта» и «другая» меняются местами
   const back = await openLinkHistory(page, info.answer, "Где я остановился в книге?");
-  await expect(back.getByText("Эта запись · версия 1")).toBeVisible();
+  await expect(back.getByText("Два слова на закладке")).toBeVisible();
   const quotes = back.locator(".lev__quote blockquote");
   await expect(quotes.nth(0)).toHaveText("по ним нашёл нужный абзац");
   await expect(quotes.nth(1)).toHaveText("место, где остановился");
 });
 
-test("машинная связь без проверки — «статус неизвестен», не «установлена»", async ({ page }) => {
+test("машинная связь без проверки", async ({ page }) => {
   const panel = await openLinkHistory(page, info.question, "Ключ от мастерской");
-  await expect(panel.getByText(/^Статус неизвестен: машинная связь без проверки/)).toBeVisible();
-  await expect(panel.getByText("Для этой связи нет доступной истории проверки.")).toBeVisible();
+  await expect(panel.getByText(/^Не проверена/)).toBeVisible();
+  // истории у неё нет, и об этом ничего не говорится
+  await expect(panel.getByRole("status")).toHaveCount(0);
+  await expect(panel.getByRole("listitem")).toHaveCount(0);
 });
 
 test("по-английски: та же история с английскими подписями и исходными цитатами", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("amemo.locale", "en"));
   await page.goto(atom(info.question));
-  const why = page.getByRole("button", { name: "Why this link to “Два слова на закладке”" });
-  await why.click();
+  await (await linkMenu(page, "Два слова на закладке", "Menu"))
+    .getByRole("menuitem", { name: "Why linked" })
+    .click();
   const panel = page.getByRole("region", { name: "History of the link to “Два слова на закладке”" });
-  await expect(panel.getByText("Established: checked by another model against both texts.")).toBeVisible();
-  await expect(panel.getByText("This note · version 1")).toBeVisible();
+  await expect(panel.getByText(/^Catalyst ·/)).toBeVisible();
   await expect(panel.getByText("место, где остановился", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Proposed by")).toBeVisible();
-  await expect(panel.getByText("accepted", { exact: true })).toBeVisible();
   await fits(page, ".lev");
   await shot(page, "history-en");
 });
@@ -136,124 +149,116 @@ test("по-английски: та же история с английским�
 test("читатель по токену видит историю, но не «Убрать связь» и не кнопки обслуживания", async ({ page }) => {
   await signIn(page, info.reader_token);
   await page.goto(`${info.token_url}/ui/${atom(info.question)}`);
-  await page.getByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }).click();
+  const menu = await linkMenu(page, "Два слова на закладке");
+  await expect(menu.getByRole("menuitem", { name: "Почему связаны" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Убрать связь" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Почему связаны" }).click();
   const panel = page.getByRole("region", { name: "История связи с «Два слова на закладке»" });
-  await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
-  await page.goto(`${info.token_url}/ui/settings`);
-  await page.getByRole("button", { name: "Каталист", exact: true }).click();
-  await expect(page.getByText("Менять настройки Каталиста может только владелец.")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Запустить сейчас" })).toHaveCount(0);
+  await expect(panel.getByText("по ним нашёл нужный абзац")).toBeVisible();
+  // «Каталист» — место владельца: у читателя его нет в списке, а адрес ведёт в «Профиль»
+  await openPlace(page, "keeper", `${info.token_url}/ui/`);
+  await expect(page.locator('.setwin [data-sec="profile"]')).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('.setwin [data-sec="keeper"]')).toHaveCount(0);
 });
 
 test("другой человек с правом записи не владелец: «Убрать связь» скрыта", async ({ page }) => {
   await signIn(page, info.writer_token);
   await page.goto(`${info.token_url}/ui/${atom(info.question)}`);
-  await page.getByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }).click();
-  await expect(
-    page
-      .getByRole("region", { name: "История связи с «Два слова на закладке»" })
-      .getByText("claude-opus-5-5"),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
+  const menu = await linkMenu(page, "Два слова на закладке");
+  await expect(menu.getByRole("menuitem", { name: "Почему связаны" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Убрать связь" })).toHaveCount(0);
 });
 
-test("настройки Каталиста: состояние простыми словами, включение, пауза, продолжение, проход", async ({
-  page,
-}) => {
-  await page.goto("settings");
-  await page.getByRole("button", { name: "Каталист", exact: true }).click();
-  const sec = page.locator(".keeper-set");
-  await expect(sec.getByRole("status").first()).toHaveText(/Выключена|Ждёт следующего прохода|На паузе/);
-  // в изолированном окружении нет ни Claude Code, ни Codex: проверка честно недоступна
-  await expect(
-    sec.getByText("Программа не найдена. Установите её или выберите другую.").first(),
-  ).toBeVisible();
-  await fits(page, ".keeper-set");
+test("«Работа в фоне»: включение, проход и выключение", async ({ page }) => {
+  const place = await openPlace(page, "keeper/background");
+  const work = place.getByRole("switch", { name: "Работать в фоне" });
+  if (!(await work.isChecked())) await work.click();
+  await expect(work).toBeChecked();
+  // в изолированном окружении нет ни Claude Code, ни Codex: об этом сказано у самой работы
+  await expect(place.getByText("Программа не установлена", { exact: true })).toBeVisible();
+  await expect(place.getByRole("button", { name: "Запустить", exact: true })).toHaveCount(0);
+  await fits(page, ".setview__rows");
   await shot(page, "settings-before");
+  await place.getByRole("button", { name: "Выбрать программу", exact: true }).click();
+  await expect(place.getByRole("button", { name: /Отвечает/ })).toBeVisible();
 
-  const background = sec.getByRole("switch", { name: "Фоновая работа" });
-  if (!(await background.isChecked())) await background.click();
-  await expect(sec.getByText("Ждёт следующего прохода")).toBeVisible();
-  // включение пробует установить расписание; в стенде регистрация запрещена прослойкой systemctl —
-  // служба отвечает 200 с ошибкой, и экран показывает её дословно с кнопкой повтора
-  await expect(sec.getByText("Не удалось установить расписание. Ответ системы:")).toBeVisible();
-  await expect(sec.getByText(/registration disabled in this test fixture/)).toBeVisible();
-  await sec.getByRole("button", { name: "Повторить" }).click();
-  await expect(sec.getByText(/registration disabled in this test fixture/)).toBeVisible();
-  const pause = sec.getByRole("switch", { name: "Пауза" });
-  await expect(pause).toBeEnabled(); // повтор установки закончился
-  await pause.click();
-  await expect(sec.getByText("На паузе", { exact: true })).toBeVisible();
-  await expect(sec.getByRole("button", { name: "Запустить сейчас" })).toBeDisabled();
-  await pause.click();
-  await expect(sec.getByText("Ждёт следующего прохода")).toBeVisible();
-  await sec.getByRole("button", { name: "Запустить сейчас" }).click();
-  await expect(sec.getByText("Проход запущен.")).toBeVisible();
+  // Для проверки запуска показываем установленную программу. Сам запрос проходит через службу.
+  await page.route(/\/api\/v1\/maintenance(\/run)?$/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.executors.linker, { available: true, reason: null });
+    await route.fulfill({ response, json });
+  });
+  await openPlace(page, "keeper/background");
+  await place.getByRole("button", { name: "Запустить", exact: true }).click();
+  await expect(place.getByText("Начинает работу")).toBeVisible();
   // проход ушёл в заглушку службы через обычный вход владельца — агент не запускался
-  const passes = readFileSync(info.pass_log, "utf8").trim().split("\n");
-  expect(passes.length).toBeGreaterThanOrEqual(1);
-  // перезагрузка: состояние хранит служба, а не страница
-  await page.reload();
-  await page.getByRole("button", { name: "Каталист", exact: true }).click();
-  await expect(page.locator(".keeper-set").getByText("Ждёт следующего прохода")).toBeVisible();
+  await expect.poll(() => readFileSync(info.pass_log, "utf8").trim()).not.toBe("");
+  // страница загружена заново: состояние хранит служба, а не она
+  const again = await openPlace(page, "keeper/background");
+  await expect(again.getByRole("switch", { name: "Работать в фоне" })).toBeChecked();
   await shot(page, "settings-after");
-  await page.locator(".keeper-set").getByRole("switch", { name: "Фоновая работа" }).click();
-  await expect(page.locator(".keeper-set").getByText("Выключена", { exact: true })).toBeVisible();
+  await again.getByRole("switch", { name: "Работать в фоне" }).click();
+  await expect(again.getByRole("switch", { name: "Работать в фоне" })).not.toBeChecked();
+  await expect(again.getByRole("switch", { name: "Прибирать записи" })).toBeDisabled();
 });
 
-test("владелец убирает связь и возвращает её; возврат не публикует связь заново", async ({ page }, ti) => {
+test("владелец убирает связь без вопроса; «Убранные связи» возвращают её", async ({ page }, ti) => {
   test.skip(ti.project.name !== "desktop", "меняет данные: один раз, последним проектом");
-  const panel = await openLinkHistory(page, info.question, "Два слова на закладке");
-  await panel.getByRole("button", { name: "Убрать связь" }).click();
-  const reason = panel.getByRole("textbox", { name: "Почему убрать?" });
-  await expect(panel.getByRole("button", { name: "Убрать", exact: true })).toBeDisabled();
-  await reason.fill("Это разные случаи");
-  await panel.getByRole("button", { name: "Убрать", exact: true }).click();
-  const withdrawn = page.getByRole("region", { name: "1 связь убрана владельцем" });
-  await expect(withdrawn).toBeVisible();
-  await expect(withdrawn.getByText(/Это разные случаи/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Почему есть связь с «Два слова на закладке»" })).toHaveCount(
-    0,
-  );
-  await shot(page, "withdrawn");
+  const other = "Два слова на закладке";
+  await page.goto(atom(info.question));
+  await (await linkMenu(page, other)).getByRole("menuitem", { name: "Убрать связь" }).click();
+  await expect(page.getByText("Связь убрана", { exact: true })).toBeVisible();
+  await expect(row(page, other)).toHaveCount(0);
+  await expect(row(page, "Ключ от мастерской")).toBeVisible();
   // перезагрузка: решение хранит служба
   await page.reload();
-  const again = page.getByRole("region", { name: "1 связь убрана владельцем" });
-  await expect(again).toBeVisible();
-  // история предложения теперь — «убрана владельцем» (со стороны второй записи — ссылка на запрет по вопросу)
-  const restore = again.getByRole("button", { name: "Вернуть" });
-  await restore.focus();
+  const gone = await goneLinks(page);
+  await expect(gone.getByRole("listitem")).toHaveCount(1);
+  await expect(gone.getByRole("link", { name: other })).toBeVisible();
+  await shot(page, "withdrawn");
+  await gone.getByRole("button", { name: "Вернуть" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("region", { name: /убрана владельцем/ })).toHaveCount(0);
-  // возврат лишь снимает запрет: опубликованной связи нет до новой проверки или ручной связи
-  await expect(page.getByRole("button", { name: "Почему есть связь с «Два слова на закладке»" })).toHaveCount(
-    0,
-  );
-  await expect(page.getByRole("button", { name: "Почему есть связь с «Ключ от мастерской»" })).toBeVisible();
+  await expect(gone).toHaveCount(0);
+  // связь снова здесь, и теперь её сделал человек: проверка прежней к ней не относится
+  await expect(row(page, other)).toBeVisible();
+  const history = await openHistory(page, other);
+  await expect(history.locator("p.muted")).toBeVisible();
+  await expect(history.locator(".lev__quote")).toHaveCount(0);
 });
 
-test("устаревшая страница: повторный «Вернуть» из старой вкладки — понятное объяснение и обновление", async ({
+test("«Отменить» возвращает связь на место, «Вернуть» убирает её снова", async ({ page }, ti) => {
+  test.skip(ti.project.name !== "desktop", "после снятия и возврата");
+  const other = "Ключ от мастерской";
+  await page.goto(atom(info.question));
+  await (await linkMenu(page, other)).getByRole("menuitem", { name: "Убрать связь" }).click();
+  await expect(row(page, other)).toHaveCount(0);
+  await page.getByRole("button", { name: "Отменить" }).click();
+  await expect(row(page, other)).toBeVisible();
+  await page
+    .getByText("Отменено", { exact: true })
+    .locator("..")
+    .getByRole("button", { name: "Вернуть" })
+    .click();
+  await expect(row(page, other)).toHaveCount(0);
+});
+
+test("устаревшая страница: «Вернуть» из старой вкладки — понятное объяснение и обновление", async ({
   page,
   context,
 }, ti) => {
   test.skip(ti.project.name !== "desktop", "после снятия и возврата");
-  // снять связь see_also в одной вкладке, вернуть во второй, затем нажать «Вернуть» в первой ещё раз
-  const panel = await openLinkHistory(page, info.question, "Ключ от мастерской");
-  await panel.getByRole("button", { name: "Убрать связь" }).click();
-  await panel.getByRole("textbox", { name: "Почему убрать?" }).fill("Омоним");
-  await panel.getByRole("button", { name: "Убрать", exact: true }).click();
-  const stale = page.getByRole("region", { name: "1 связь убрана владельцем" });
-  await expect(stale).toBeVisible();
+  // связь see_also убрана прошлым тестом: вернуть во второй вкладке, затем нажать «Вернуть» в первой
+  await page.goto(atom(info.question));
+  const stale = await goneLinks(page);
+  await expect(stale.getByRole("listitem")).toHaveCount(1);
   const other = await context.newPage();
   await other.goto(atom(info.question));
-  await other
-    .getByRole("region", { name: "1 связь убрана владельцем" })
-    .getByRole("button", { name: "Вернуть" })
-    .click();
-  await expect(other.getByRole("region", { name: /убрана владельцем/ })).toHaveCount(0);
+  const fresh = await goneLinks(other);
+  await fresh.getByRole("button", { name: "Вернуть" }).click();
+  await expect(fresh).toHaveCount(0);
   await stale.getByRole("button", { name: "Вернуть" }).click();
-  await expect(page.getByRole("alert")).toContainText("Связь изменилась. Проверьте списки");
-  await expect(page.getByRole("region", { name: /убрана владельцем/ })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("Уже возвращено.");
+  await expect(stale).toHaveCount(0);
+  await expect(row(page, "Ключ от мастерской")).toBeVisible();
 });

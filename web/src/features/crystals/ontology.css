@@ -1,0 +1,56 @@
+/* The kinds of a crystal: the wizard in its row of the settings (OntologyWizard) and what will change (OntologyImpact,
+   also in the talk). */
+.crykinds,
+.crykinds__in,
+.crykinds__in fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-sm);
+  min-width: 0;
+}
+.crykinds {
+  margin: var(--s-xs) 0 var(--s-sm);
+  padding: var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.crykinds__in fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.crykinds :is(h3, p, ul) {
+  margin: 0;
+}
+.crykinds h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.crykinds__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.ontology-impact {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.ontology-impact ul {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: var(--s-xs) 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+/* a short fingerprint with its copy icon */
+.ontology-print {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  vertical-align: middle;
+}

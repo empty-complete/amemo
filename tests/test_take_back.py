@@ -1,4 +1,4 @@
-"""«Забрать файл» (lit-31, литература 10.7; П10.14): отправитель или администратор убирает байты файла с сервера,
+"""«Убрать из облака» (lit-31, литература 10.7; П10.14): отправитель или администратор убирает байты файла с сервера,
 другой участник — нет; запись остаётся. Тесты с базой идут только в CI."""
 import pytest
 
@@ -38,7 +38,7 @@ def test_p10_14_the_sender_takes_the_file_back_another_member_may_not_and_the_re
 
 
 def test_p10_32_a_members_copy_stays_when_the_author_takes_the_file_back(two, tmp_path):
-    """B opened the file and kept a copy before A took it back: the copy stays, B sees «Автор забрал файл: 1»,
+    """B opened the file and kept a copy before A took it back: the copy stays, B sees «Файл убран из облака»,
     the view cache lets the file go; «Оставить» keeps the copy and the line goes."""
     from amemo import api, cloud_file, copies, objects, view_cache
     a, b = two["a"], two["b"]
@@ -83,11 +83,14 @@ def test_a_taken_file_answers_with_a_plain_line(two):
 
     line = http_v1._cloud_line(Request(), b.conn, None)
     assert line.status_code == 404 and line.media_type.startswith("text/plain")
-    assert line.body.decode() == "Автор забрал файл."
+    assert line.body.decode() == "Файл убран из облака."
+    request = Request()
+    request.headers = {"accept-language": "en"}
+    assert http_v1._cloud_line(request, b.conn, None).body.decode() == "The file was removed from the cloud."
 
 
 def test_a_file_that_never_went_is_not_told_as_taken_back(two):
-    """A document cited without «Отправить файл» stays with its author: nobody took it back, and nobody says so."""
+    """A document cited without «Отправить» stays with its author: nobody took it back, and nobody says so."""
     from amemo import view_cache
     from amemo.service import http_copies, http_v1
     from test_files_optional import cite, publish
@@ -200,8 +203,8 @@ def test_a_file_taken_back_leaves_the_full_backup_of_the_server_possible(two, tm
 
 
 def test_read8_copies_files_0_taken_back_never_drops_the_persons_own_file(two, tmp_path):
-    """The author's own document gets no «Автор забрал файл», and «Убрать» on a colleague's file keeps the bytes
-    when they are the only file of the person's own twin document."""
+    """The author's own document gets no «Файл убран из облака». «Удалить у себя» on a colleague's file keeps
+    the bytes when they are the only file of the person's own twin document."""
     from amemo import api, cloud_file, copies, objects, view_cache
     from amemo.ids import uuid7
     a, b = two["a"], two["b"]
@@ -272,7 +275,7 @@ def test_read9_files_import_0_a_colleague_without_the_tick_keeps_no_file_after_t
 
 
 def test_read9_files_import_2_a_taken_file_goes_again_with_a_new_tick_and_not_with_an_edit(two):
-    """After «Забрать файл» an edit of the record leaves the file with its author; a new record with the tick sends
+    """After «Убрать из облака» an edit of the record leaves the file with its author; a new record with the tick sends
     it again, and the server keeps it."""
     import hashlib
     from test_files_optional import TEXT, cite, publish

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -11,7 +11,7 @@ const B = "atm:019a0000-0000-7000-8000-000000000002";
 const ITEM = "5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4eff";
 const side = (ref: string) => ({ ref, revision: 1, label: "Пальчиковский В.В.", kind: "person" });
 
-test("пара из ответа Каталиста: обе записи, признак, «Объединить», «Это разные» и ссылка на пункт очереди", async () => {
+test("пара из ответа Каталиста: обе записи и два дела — «Оставить обе» и «Объединить»", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("*/api/v1/duplicates/distinct", async ({ request }) => {
@@ -29,15 +29,20 @@ test("пара из ответа Каталиста: обе записи, при
   );
   expect(await screen.findByRole("list", { name: "Пары дубликатов" })).toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: "Пальчиковский В.В." })).toHaveLength(2);
-  expect(screen.getByText(/Одно название/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Объединить" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Сравнить" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Это разные" }));
-  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  const card = screen.getByRole("region", { name: "Пальчиковский В.В. · Пальчиковский В.В." });
+  expect(card.querySelector(".chatdup__date")).toBeNull();
+  expect(within(card).queryByText(/Одно название/)).toBeNull();
+  const actions = within(card).getAllByRole("button");
+  expect(actions.map((b) => b.textContent)).toEqual(["Оставить обе", "Объединить"]);
+  for (const button of actions) expect(button).toHaveClass("button--outline");
+  // «Новое» с той же парой ссылкой не открывается: оба дела здесь
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Оставить обе" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Остались обе$/);
   expect(sent).toEqual([{ a: A, b: B, review_item: ITEM }]);
 });
 
-test("пара, ещё не предложенная в очереди, — без ссылки на пункт; «Объединить» открывает окно объединения", async () => {
+test("«Объединить» открывает окно объединения и у пары, ещё не предложенной в очереди", async () => {
   const user = userEvent.setup();
   await renderWithApp(
     <DuplicatePairs
@@ -46,13 +51,11 @@ test("пара, ещё не предложенная в очереди, — бе
       ]}
     />,
   );
-  expect(await screen.findByText(/Одна фамилия/)).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Сравнить" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Объединить" }));
+  await user.click(await screen.findByRole("button", { name: "Объединить" }));
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
 });
 
-test("a decided pair shows its outcome from the server, with no actions, and a model's reason is shown", async () => {
+test("a decided pair shows its outcome, with no actions, and a model's guess is left out", async () => {
   await renderWithApp(
     <DuplicatePairs
       pairs={[
@@ -79,24 +82,31 @@ test("a decided pair shows its outcome from the server, with no actions, and a m
     />,
   );
   expect(await screen.findByText("Записи объединены.")).toBeInTheDocument();
-  expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
-  expect(screen.getByText("Модель считает, что это разные: Отец и сын.")).toBeInTheDocument();
+  expect(screen.getByText("Остались обе", { selector: "[role=status] span" })).toBeInTheDocument();
+  expect(screen.queryByText(/Отец и сын/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "Объединить" })).toHaveLength(1);
 });
 
-test("a card names its pair for its actions and tells the two records apart by their creation time", async () => {
+test("a card names its pair and tells the two records apart by the date and the first line", async () => {
+  const other = "atm:0193b7c2-5e1a-7d40-9f2e-000000000016";
   await renderWithApp(
     <DuplicatePairs
       pairs={[
-        { a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: false, state: "open", claim: null },
+        {
+          a: side(A),
+          b: side(other),
+          rule: "same_name",
+          item: ITEM,
+          clear: false,
+          state: "open",
+          claim: null,
+        },
       ]}
     />,
   );
-  const group = await screen.findByRole("group", { name: "Пальчиковский В.В. · Пальчиковский В.В." });
-  expect(group).toHaveClass("chatdup__acts");
-  for (const link of screen.getAllByRole("link", { name: "Пальчиковский В.В." }))
-    expect(link).not.toHaveClass("navlink");
-  const dates = [...document.querySelectorAll(".chatdup__date")].map((d) => d.textContent);
+  const card = await screen.findByRole("region", { name: "Пальчиковский В.В. · Пальчиковский В.В." });
+  expect(await within(card).findByText(/^Когда на решётке В-2 иней/)).toBeInTheDocument();
+  const dates = [...card.querySelectorAll(".chatdup__date")].map((d) => d.textContent);
   expect(dates).toEqual([expect.stringMatching(/\d/), expect.stringMatching(/\d/)]);
 });
 
@@ -125,11 +135,11 @@ test("a card follows the server again after a merge is undone while the chat sta
   );
   const user = userEvent.setup();
   await renderWithApp(<Panel />);
-  await user.click(await screen.findByRole("button", { name: "Это разные" }));
-  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Оставить обе" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Остались обе$/);
   await user.click(screen.getByRole("button", { name: "server" })); // история перечитана: разные
-  expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(screen.getByText("Остались обе", { selector: "[role=status] span" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "server" })); // отметку сняли на странице записи
-  expect(await screen.findByRole("button", { name: "Это разные" })).toBeInTheDocument();
-  expect(screen.queryByText("Запомнено: это разные записи.")).toBeNull();
+  expect(await screen.findByRole("button", { name: "Оставить обе" })).toBeInTheDocument();
+  expect(screen.queryByRole("status")).toBeNull();
 });

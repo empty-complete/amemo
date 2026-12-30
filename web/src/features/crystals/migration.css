@@ -1,38 +1,16 @@
-/* «Переезд из Obsidian» (M-01…M-07): inline in the settings section, actions in the flow, no footer bar */
 .migr {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  --field-height: var(--set-h);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
   min-width: 0;
-}
-.migr__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-  min-height: 32px;
-}
-.migr__head h3 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--t-section);
-  line-height: 25px;
-  font-weight: 600;
-}
-.migr__back svg {
-  rotate: 180deg;
-}
-.migr__status {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  white-space: nowrap;
 }
 .migr__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: var(--s-xs);
   min-width: 0;
   color: var(--foreground);
@@ -49,45 +27,35 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.migr__tile {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  min-width: 0;
-  padding: var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  background: var(--surface);
-}
-.migr__tiletext {
+.migr .uifold__in {
   display: grid;
-  flex: 1;
-  min-width: 0;
-  font-weight: 500;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-2xs);
 }
-.migr__tiletext .migr__meta {
-  font-weight: 400;
-}
+/* a long path: its beginning is cut, the last folder stays */
 .migr__path {
-  margin-top: var(--s-xs);
-  font-family: var(--mono, monospace);
-  font-weight: 400;
-}
-.migr__source {
   display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-  min-height: 32px;
-}
-.migr__source code {
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
+}
+.migr__path > span:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.migr__path > span:last-child {
+  flex: none;
+  max-width: 100%;
+  white-space: normal;
   overflow-wrap: anywhere;
-  color: var(--ink-2);
-  font-family: var(--mono, monospace);
-  font-size: var(--t-meta);
-  line-height: 18px;
+}
+@container window (max-width: 27.99rem) {
+  .migr .settings__hint:has(.migr__path) {
+    --keep: 0rem;
+    --lift: 0rem;
+  }
 }
 .migr__sub {
   margin: 0;
@@ -124,14 +92,10 @@
   gap: var(--s-xs);
   padding: var(--s-2xs) 0;
 }
-.migr__warn > svg,
 .migr__empty > svg,
 .migr__done > svg {
   flex-shrink: 0;
   margin-top: 2px;
-}
-.migr__warn > svg {
-  color: var(--warning);
 }
 .migr__warn > div {
   display: grid;
@@ -152,6 +116,10 @@
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
+/* the rest of the list goes on under its first line with the step of the list */
+.migr__warn .migr__all {
+  padding-top: calc(var(--s-xs) - var(--s-3xs));
+}
 .migr__all,
 .migr__rejected {
   display: grid;
@@ -168,25 +136,30 @@
   padding: var(--s-xs) 0;
   border-bottom: 1px solid var(--separator);
 }
-.migr__rejected code {
+.migr__rejected li > span:first-child {
   color: var(--foreground);
-  font-family: var(--mono, monospace);
-  font-size: var(--t-meta);
+  font-size: var(--t-label);
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
-.migr__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
+.migr__rejected .migr__meta::first-letter {
+  text-transform: uppercase;
 }
-.migr__name .fld {
-  flex: 1 1 14rem;
+.migr__form {
+  display: contents;
+}
+.migr__target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-sm);
+  padding-top: var(--s-sm);
+  border-top: 1px solid var(--separator);
+}
+.migr__changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
   min-width: 0;
-}
-.migr__buttons {
-  display: flex;
-  gap: var(--s-xs);
 }
 .migr__actions {
   display: flex;
@@ -237,120 +210,10 @@
   background: var(--press);
   transition: width var(--dur-micro) var(--ease);
 }
-@media (max-width: 40rem) {
-  /* a phone: the step goes under the title, tiles stack, the main action comes first */
-  .migr__status {
-    flex-basis: 100%;
-    order: 3;
-  }
-  .migr__tile {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .migr__tiletext {
-    width: 100%;
-  }
-  .migr__buttons {
-    flex-direction: row-reverse;
-  }
-}
-/* the app to move from: three tiles in a row, one column on a phone */
-.migr__apps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.migr__app {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--s-sm) var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--foreground);
-  cursor: pointer;
-  outline: none;
-}
-.migr__app[data-hovered] {
-  background: var(--surface-secondary);
-}
-.migr__app[data-selected] {
-  border-color: var(--accent);
-}
-.migr__app[data-focus-visible] {
-  box-shadow: 0 0 0 2px var(--focus);
-}
-.migr__appname {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  font-weight: 600;
-}
-.migr__appname svg {
-  color: var(--accent);
-}
-@media (max-width: 40rem) {
-  .migr__apps {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* куда переносить: новый кристалл или снова в существующий (подтянуть изменения) */
-.migr__target {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin-top: var(--s-md);
-}
-/* position: the hidden radio input of React Aria sits inside its pill; otherwise it lands far up in the scroll box
-   of Settings, and focusing it (keyboard, a tap through a screen reader) scrolls the page away from the choice */
-.migr__choice {
-  position: relative;
-  padding: var(--s-2xs) var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--foreground);
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.migr__choice[data-hovered] {
-  background: var(--surface-secondary);
-}
-.migr__choice[data-selected] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.migr__choice[data-focus-visible] {
-  box-shadow: 0 0 0 2px var(--focus);
-}
-.migr__choice[data-disabled] {
-  opacity: 0.5;
-  cursor: default;
-}
-.migr__into {
-  display: grid;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.migr__into > .uisel {
-  max-width: 24rem;
-}
 .migr__overwrite {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
   margin: var(--s-xs) 0;
   font-size: var(--t-label);
-}
-/* «Как?» after the first line: a link to the guide, underlined like «Показать все» */
-.migr__muted a {
-  color: var(--link, var(--foreground));
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 }

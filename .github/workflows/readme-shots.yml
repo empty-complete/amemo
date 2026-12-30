@@ -89,6 +89,8 @@ jobs:
       - name: Seed the sample
         run: |
           mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
+          # the first step «Ваша Pass Card» is passed: it would lie over every picture (amemo/card_step.py)
+          echo '{"card": 999}' > "$AMEMO_STATE/pass-card.json"
           if [ -n "$SHOT_PACKS" ]; then echo "AMEMO_PACKS=$GITHUB_WORKSPACE/$SHOT_PACKS" >> "$GITHUB_ENV"; fi
           if [ -n "$SHOT_PACKS" ]; then export AMEMO_PACKS="$GITHUB_WORKSPACE/$SHOT_PACKS"; fi
           /tmp/amemo/bin/python "$SHOT_SEED"
@@ -101,6 +103,7 @@ jobs:
         run: /tmp/amemo/bin/python tools/readme_agent_session.py "$AGENT_TRANSCRIPT" --query "$SHOT_QUERY" --prompt "$SHOT_PROMPT"
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      - run: sh tools/picture_fonts.sh
       - name: Screens
         working-directory: web
         run: node tools/readme-shots.mjs http://127.0.0.1:8770 "$SHOT_LANG"

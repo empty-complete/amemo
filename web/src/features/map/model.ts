@@ -1,4 +1,4 @@
-// Модель карты: чистые функции без DOM — атомы, соседи, приглушение, подписи без наложений, переход стрелками.
+// Модель карты: чистые функции без DOM — записи, соседи, подписи без наложений, переход стрелками.
 import type { components } from "../../api/schema";
 
 type Graph = components["schemas"]["GraphResult"];
@@ -10,8 +10,6 @@ export interface MapNode {
   kind: string;
   family: Family;
   status: string;
-  pending: boolean;
-  object: boolean;
   degree: number;
   depth: number;
   r: number;
@@ -31,6 +29,8 @@ export interface MapModel {
   links: Link[];
   byId: Map<string, MapNode>;
   neighbours: Map<string, Set<string>>;
+  /** Up to twelve records in label order, with their zero-based ranks. */
+  hubs: ReadonlyMap<string, number>;
   total: number;
   truncated: boolean;
 }
@@ -45,6 +45,22 @@ export const POINT_RADIUS = 2.6;
  */
 export function nodeRadius(neighbours: number) {
   return Math.min(4 * POINT_RADIUS, POINT_RADIUS + 1.2 * (Math.sqrt(1 + neighbours) - 1));
+}
+
+const bySize = (a: MapNode, b: MapNode) => b.r - a.r || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export function hubsOf(nodes: MapNode[]) {
+  const ranked = [...nodes].sort(bySize);
+  return new Map(ranked.slice(0, 12).map((n, i) => [n.id, i]));
+}
+
+/** Keyboard navigation starts at the most connected record, including links outside this map. */
+export function mostConnected(nodes: MapNode[]) {
+  let best: MapNode | undefined;
+  for (const n of nodes) {
+    if (!best || n.degree > best.degree || (n.degree === best.degree && n.id < best.id)) best = n;
+  }
+  return best?.id;
 }
 
 export function buildMap(g: Graph): MapModel {
@@ -67,7 +83,6 @@ export function buildMap(g: Graph): MapModel {
     neighbours.get(dst)?.add(src);
   }
   const nodes: MapNode[] = Array.from(records.values(), (n) => {
-    const object = n.family === "object";
     const degree = n.degree ?? neighbours.get(n.ref)?.size ?? 0;
     return {
       id: n.ref,
@@ -75,8 +90,6 @@ export function buildMap(g: Graph): MapModel {
       kind: n.kind_or_class,
       family: n.family,
       status: n.status,
-      pending: n.pending ?? n.status === "needs_review",
-      object,
       degree,
       depth: n.depth ?? 0,
       author: n.author ?? "unknown",
@@ -90,44 +103,44 @@ export function buildMap(g: Graph): MapModel {
     links,
     byId: new Map(nodes.map((n) => [n.id, n])),
     neighbours,
+    hubs: hubsOf(nodes),
     total: g.total ?? nodes.length,
     truncated: g.truncated,
   };
 }
 
-export interface Filter {
-  families: Set<Family>;
-  pendingOnly: boolean;
-}
-
-/** Какие атомы приглушить: фильтр не убирает, а гасит (разд. 5.2). Пустой набор семей — все. */
-export function dimmed(model: MapModel, f: Filter): Set<string> {
-  const out = new Set<string>();
-  for (const s of model.nodes) {
-    const famOk = f.families.size === 0 || f.families.has(s.family);
-    if (!famOk || (f.pendingOnly && !s.pending)) out.add(s.id);
-  }
-  return out;
-}
-
-/** At overview scale only the focus is labelled. Close zoom also reveals ordinary notes. */
+/** At close zoom every record has a label if space permits. */
 export const ATOM_LABEL_ZOOM = 2.5;
 
-export function visibleLabels(model: MapModel, selected: string | null, zoom = 1, fitZoom = 0): Set<string> {
+/** Only some records get labels. Every visible marker reserves room. */
+export function labelCandidates(model: MapModel, zoom: number) {
+  return (zoom >= ATOM_LABEL_ZOOM ? model.byId : model.hubs).keys();
+}
+
+export const labelCount = (width: number) => (width <= 640 ? 3 : 5);
+
+export function visibleLabels(model: MapModel, selected: string | null, zoom = 1, fitZoom = 0, keep = 5) {
   const out = new Set<string>();
   if (model.center) out.add(model.center);
   const focus = selected ?? model.center;
   if (focus) out.add(focus);
   // Wide screens and compact layouts can fit hundreds of records at reading zoom.
   const fullOverview = model.nodes.length >= 100 && zoom <= fitZoom * 1.05;
-  if (zoom < 0.6 || fullOverview) return out;
-  for (const s of model.nodes) if (s.object || zoom >= ATOM_LABEL_ZOOM) out.add(s.id);
+  if (zoom < 0.6 || fullOverview) {
+    for (const [id, rank] of model.hubs) if (rank < keep) out.add(id);
+    return out;
+  }
+  for (const id of labelCandidates(model, zoom)) out.add(id);
   if (focus) for (const n of model.neighbours.get(focus) ?? []) out.add(n);
   return out;
 }
 
 export interface LabelItem {
   id: string;
+  keep?: boolean;
+  selected?: boolean;
+  /** Before the minimum painted size enlarges a dot at overview zoom. */
+  rawRadius?: number;
   x: number;
   y: number;
   r: number;
@@ -145,9 +158,14 @@ export interface Placed {
 const hits = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** What a name costs by the records it covers: a small one 1, a larger or a nameable one 3. */
+const SMALL = 1;
+const LARGE = 3;
+
 /**
  * Жадная раскладка подписей в порядке важности (порядок входа): справа → слева → под → над → по диагоналям.
- * Подпись не пересекает поставленные подписи и чужие атомы; места нет — null (подсказка при наведении остаётся).
+ * Крупная и выбранная точки всегда с именем: без свободного места оно стоит там, где закрывает меньше всего, и не
+ * закрывает точку с именем. Остальные имена чужих точек не закрывают.
  */
 export function placeLabels(
   items: LabelItem[],
@@ -155,7 +173,6 @@ export function placeLabels(
   obstacles: LabelItem[] = items,
   bounds?: { x: number; y: number; w: number; h: number },
   separation = 0,
-  focus?: string | null,
 ): Map<string, Placed | null> {
   const inside = (b: Placed) =>
     !bounds ||
@@ -165,14 +182,24 @@ export function placeLabels(
       b.y + b.h <= bounds.y + bounds.h);
   const out = new Map<string, Placed | null>();
   const boxes: Placed[] = [];
+  const nameable = new Set(items.map((s) => s.id));
+  // Records that have a name or are sure to get one. Nothing covers them.
+  const named = new Set(items.filter((s) => s.keep || s.selected).map((s) => s.id));
+  const small = nodeRadius(1);
   const discs = obstacles.map((s) => ({
     id: s.id,
+    cost: (s.rawRadius ?? s.r) <= small && !nameable.has(s.id) ? SMALL : LARGE,
     x: s.x - s.r - 1,
     y: s.y - s.r - 1,
     w: 2 * s.r + 2,
     h: 2 * s.r + 2,
   }));
+  const covered = new Set<string>();
   for (const it of items) {
+    if (covered.has(it.id)) {
+      out.set(it.id, null);
+      continue;
+    }
     const d = (it.r + gap) * 0.7;
     const tries: Placed[] = [
       { side: "right", x: it.x + it.r + gap, y: it.y - it.h / 2, w: it.w, h: it.h },
@@ -184,23 +211,50 @@ export function placeLabels(
       { side: "left", x: it.x - d - it.w, y: it.y + d, w: it.w, h: it.h },
       { side: "left", x: it.x - d - it.w, y: it.y - d - it.h, w: it.w, h: it.h },
     ];
-    let ok = tries.find(
-      (b) => inside(b) && !boxes.some((p) => hits(b, p)) && !discs.some((d) => d.id !== it.id && hits(b, d)),
-    );
-    if (!ok && it.id === focus) {
-      // The focused title is the first label placed. If all sides touch other
-      // nodes, keep it near its own marker on the least obstructed side.
-      let fewest = Infinity;
-      for (const candidate of tries.filter(inside)) {
-        const blocked = discs.filter((d) => d.id !== it.id && hits(candidate, d)).length;
-        if (blocked < fewest) {
-          fewest = blocked;
-          ok = candidate;
+    const keep = it.keep || it.selected;
+    const clear = (b: Placed) => inside(b) && !boxes.some((p) => hits(b, p));
+    let ok: Placed | undefined;
+    let best = Number.POSITIVE_INFINITY;
+    const weigh = (b: Placed) => {
+      if (!clear(b)) return;
+      let cost = 0;
+      for (const p of discs) {
+        if (p.id === it.id || !hits(b, p)) continue;
+        if (!keep || named.has(p.id)) return;
+        cost += p.cost;
+      }
+      if (cost >= best) return;
+      best = cost;
+      ok = b;
+    };
+    for (const b of tries) weigh(b);
+    if (!ok && keep) {
+      const start = it.x - it.w / 2;
+      const x = bounds ? Math.max(bounds.x, Math.min(start, bounds.x + bounds.w - it.w)) : start;
+      // Line by line past the names already there. The first line without a name is the last one on its side: records
+      // do not send a name away from its own.
+      const sides = new Set(["below", "above"] as const);
+      for (let i = 0; !ok && sides.size && i <= boxes.length * 2; i++) {
+        const offset = it.r + gap + i * (it.h + separation);
+        for (const side of sides) {
+          const y = side === "below" ? it.y + offset : it.y - offset - it.h;
+          const b: Placed = { side, x, y, w: it.w, h: it.h };
+          if (boxes.some((p) => hits(b, p))) continue;
+          sides.delete(side);
+          weigh(b);
         }
+      }
+      // The selected record comes first, even on a canvas too narrow for a name beside it.
+      if (!ok && it.selected) {
+        const top = it.y + it.r + gap;
+        const y = bounds ? Math.min(top, bounds.y + bounds.h - it.h) : top;
+        ok = tries.find(clear) ?? { side: "below", x, y, w: it.w, h: it.h };
       }
     }
     out.set(it.id, ok ?? null);
     if (ok) {
+      named.add(it.id);
+      for (const p of discs) if (p.id !== it.id && hits(ok, p)) covered.add(p.id);
       boxes.push({
         ...ok,
         x: ok.x - separation,
@@ -249,16 +303,14 @@ export function arrowNeighbour(
   return best;
 }
 
-/** The current selection and its immediate context take the first free label positions. */
+/** Keep focus first, then label by painted size, with a stable tie break even at reading zoom. */
 export function labelOrder(model: MapModel, selected: string | null, visible: Set<string>): MapNode[] {
-  const neighbours = model.neighbours.get(selected ?? model.center ?? "");
   const rank = (s: MapNode) => {
     if (s.id === selected) return 0;
     if (s.id === model.center) return 1;
-    if (neighbours?.has(s.id)) return 2;
-    return s.object ? 3 + 1 / (1 + s.degree) : 5;
+    return 2;
   };
   return Array.from(visible, (id) => model.byId.get(id))
     .filter((s): s is MapNode => !!s)
-    .sort((a, b) => rank(a) - rank(b));
+    .sort((a, b) => rank(a) - rank(b) || bySize(a, b));
 }

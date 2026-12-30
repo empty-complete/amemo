@@ -37,7 +37,7 @@ function open() {
     </QueryClientProvider>,
   );
   act(() => auth.require());
-  return screen.getByRole("region", { name: "Черновики в этом браузере" });
+  return screen.getByRole("region", { name: "Черновики на этом устройстве" });
 }
 
 test("the text of a draft: title as a heading, summary, body; a stored value that is not a draft stays as is", () => {
@@ -57,7 +57,10 @@ test("without access the sign-in screen lists the drafts with text, copies one a
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   const list = open();
   const rows = within(list).getAllByRole("listitem");
-  expect(rows.map((r) => r.textContent)).toEqual(["Без названия", "Замер у мачты"]);
+  expect(rows.map((r) => r.querySelector(".signin__name")?.textContent)).toEqual([
+    "Без названия",
+    "Замер у мачты",
+  ]);
   await user.click(within(rows[1] as HTMLElement).getByRole("button", { name: "Скопировать" }));
   expect(write).toHaveBeenCalledWith("# Замер у мачты\n\nКратко\n\nВетер 18 м/с.");
   expect(await within(list).findByRole("status")).toHaveTextContent("Скопировано");
@@ -66,7 +69,7 @@ test("without access the sign-in screen lists the drafts with text, copies one a
     expect(localStorage.getItem(key)).not.toBeNull();
 });
 
-test("«Скачать» saves the draft as a text file named after it", async () => {
+test("«Скачать» under ⋯ saves the draft as a text file named after it", async () => {
   seed();
   const made: Blob[] = [];
   const url = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
@@ -82,7 +85,12 @@ test("«Скачать» saves the draft as a text file named after it", async (
   });
   const list = open();
   const row = within(list).getAllByRole("listitem")[1] as HTMLElement;
-  await userEvent.click(within(row).getByRole("button", { name: "Скачать" }));
+  const more = within(row).getByRole("button", { name: "Ещё" });
+  more.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  const item = await screen.findByRole("menuitem", { name: "Скачать" });
+  expect(item).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
   expect(url).toHaveBeenCalledTimes(1);
   expect(click).toHaveBeenCalledTimes(1);
   expect(await made[0]?.text()).toBe("# Замер у мачты\n\nКратко\n\nВетер 18 м/с.");
@@ -96,8 +104,33 @@ test("no drafts: no list", () => {
     </QueryClientProvider>,
   );
   act(() => auth.require());
-  expect(screen.getByRole("dialog", { name: "Вход в общую службу" })).toBeInTheDocument();
+  const box = within(screen.getByRole("dialog", { name: "Вход" }));
+  expect(box.getByLabelText("Ключ доступа")).toHaveFocus();
+  // who gives the key is said by the small mark, not by a line of its own
+  expect(box.getByRole("button", { name: "Подсказка" })).toHaveAccessibleDescription(
+    "Его даёт тот, у кого служба.",
+  );
+  expect(box.getByRole("button", { name: "Войти" })).toBeDisabled();
   expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("a key that did not work: one red line under its field, gone with the next letter", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignIn />
+    </QueryClientProvider>,
+  );
+  act(() => auth.require());
+  await user.type(screen.getByLabelText("Ключ доступа"), "wrong");
+  await user.click(screen.getByRole("button", { name: "Войти" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => auth.require());
+  const field = screen.getByLabelText("Ключ доступа");
+  expect(screen.getByRole("alert")).toHaveTextContent("Ключ не подошёл.");
+  expect(field).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
+  await user.type(field, "a");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("the copy keeps the fields, the extra properties and the sources of a draft", () => {
@@ -155,7 +188,11 @@ test("unsent captures are listed first, newest first, named by their first line;
     ["Замер у мачты", "# Замер у мачты\n\nКратко\n\nВетер 18 м/с."],
   ]);
   const rows = within(open()).getAllByRole("listitem");
-  expect(rows.map((r) => r.textContent)).toEqual(["Новая мысль", "Старая мысль", "Замер у мачты"]);
+  expect(rows.map((r) => r.querySelector(".signin__name")?.textContent)).toEqual([
+    "Новая мысль",
+    "Старая мысль",
+    "Замер у мачты",
+  ]);
 });
 
 test("an unsent shared text is listed: its name and its live text (read-15 live-editor-2)", () => {
@@ -171,7 +208,7 @@ test("an unsent shared text is listed: its name and its live text (read-15 live-
   ]);
 });
 
-test("an editor with unsaved text stays usable: the sign-in waits in a corner and takes no focus", () => {
+test("an editor with unsaved text stays usable: the sign-in waits in a corner and takes no focus", async () => {
   const release = holdSignIn(() => true);
   try {
     render(
@@ -181,11 +218,15 @@ test("an editor with unsaved text stays usable: the sign-in waits in a corner an
     );
     act(() => auth.require());
     expect(screen.queryByRole("dialog")).toBeNull();
-    const box = screen.getByRole("region", { name: "Вход в общую службу" });
-    expect(
-      within(box).getByText("Текст в редакторе остаётся здесь. Запишите его после входа."),
-    ).toBeVisible();
-    expect(document.activeElement).not.toBe(within(box).getByLabelText("Токен"));
+    const box = screen.getByRole("region", { name: "Вход" });
+    expect(within(box).getByText("Текст в редакторе остаётся здесь.")).toBeVisible();
+    expect(within(box).getByLabelText("Ключ доступа")).not.toHaveFocus();
+    // the key stops working while the person writes
+    await userEvent.type(within(box).getByLabelText("Ключ доступа"), "old");
+    await userEvent.click(within(box).getByRole("button", { name: "Войти" }));
+    act(() => auth.require());
+    expect(screen.getByRole("alert")).toHaveTextContent("Ключ не подошёл.");
+    expect(screen.getByLabelText("Ключ доступа")).not.toHaveFocus();
   } finally {
     release();
   }

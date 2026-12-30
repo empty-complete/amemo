@@ -10,38 +10,42 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { SelectionIndicator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { errorText, readError } from "../../api/errors";
 import { q } from "../../api/queries";
+import { useWidth } from "../../app/shell/width";
+import { shortcuts } from "../../app/shortcuts";
 import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
+import { useReducedMotion } from "../../ui/motion/effects";
 import { RegionState } from "../../ui/RegionState";
-import { launchContext, ownerKey, previewEntries, titlesOf } from "../chat/context";
+import { launchContext, ownerKey, previewEntries } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { placeStore } from "../write/place";
 import { mapBus } from "./bus";
-import { useMapColors, useReducedMotion } from "./colors";
+import { CrystalLegend } from "./CrystalLegend";
+import { useMapColors } from "./colors";
 import type { MapCanvasApi } from "./MapCanvas";
 import { MapCard } from "./MapCard";
-import { arrowNeighbour, buildMap, dimmed, type Filter } from "./model";
+import { arrowNeighbour, buildMap, hubsOf, mostConnected } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
 import { induced } from "./selection";
-import type { Shape } from "./shapes";
+import type { ShapePlan } from "./shapes";
 import type { MapView } from "./view";
 import "./map.css";
 import { useKindVocab } from "../crystals/kindVocab";
 
 const MapCanvas = lazy(() => import("./MapCanvas"));
 const Map3D = lazy(() => import("./Map3D"));
-
-const NO_FILTER: Filter = { families: new Set(), pendingOnly: false };
 
 let gl: boolean | undefined;
 /** Есть ли WebGL 2 — проверяется один раз: каждый контекст держит ресурсы видеокарты. */
@@ -62,6 +66,10 @@ const webgl = () => {
 export interface MapSummary {
   atoms: number;
   links: number;
+  /** Not every record of this view is drawn: the counts are of the drawn part. */
+  truncated: boolean;
+  /** Only the records the person picked are drawn. */
+  isolated: boolean;
 }
 
 export interface MemoryMapProps {
@@ -72,7 +80,6 @@ export interface MemoryMapProps {
   depth?: number;
   onDepthChange?: (depth: number) => void;
   height: number | string;
-  filter?: Filter;
   card?: "below" | "floating" | "none";
   selected?: string | null;
   onSelect?: (id: string | null) => void;
@@ -87,7 +94,7 @@ export interface MemoryMapProps {
   /** Only this crystal's records (the crystal switcher); null — every crystal. */
   crystal?: string | null;
   /** Node shape by crystal id when every crystal is shown (shapes.ts). */
-  shapes?: ReadonlyMap<string, Shape>;
+  plan?: ShapePlan | null;
   /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
    * and only the real links among them; positions, selection and the camera stay as they are. */
   group?: MoleculeHighlight;
@@ -123,7 +130,7 @@ export function useMapGraph({
   return narrow ? filtered : layout;
 }
 
-/** Окно карты (разд. 4.4): одно на главной, объекте, записи и в проверке — отличается только центром. */
+/** Окно карты (разд. 4.4): одно на главной, в записи и в проверке — отличается только центром. */
 const mapSelections = new Map<string, string[]>();
 export function MemoryMap(props: MemoryMapProps) {
   const { t, i18n } = useTranslation();
@@ -164,10 +171,7 @@ export function MemoryMap(props: MemoryMapProps) {
         }),
       ),
     onSuccess: (result) => {
-      launchContext(owner, [
-        ...previewEntries(result),
-        { kind: "graph", edges: result.edges, titles: titlesOf(result.nodes) },
-      ]);
+      launchContext(owner, [...previewEntries(result), { kind: "graph", edges: result.edges }]);
       setFull(false);
     },
   });
@@ -177,8 +181,10 @@ export function MemoryMap(props: MemoryMapProps) {
   const setDepth = props.onDepthChange ?? setOwnDepth;
   const [own, setOwn] = useState<string | null>(null);
   const selected = props.selected !== undefined ? props.selected : own;
+  const [folded, fold] = useState<string | null>(null);
   const select = useCallback(
     (id: string | null) => {
+      fold(null);
       setOwn(id);
       props.onSelect?.(id);
     },
@@ -232,7 +238,7 @@ export function MemoryMap(props: MemoryMapProps) {
         kind_or_class: x.node.kind,
         family: x.node.family,
         status: x.node.status as never,
-        pending: x.node.pending,
+        pending: false,
         degree: x.node.degree,
         depth: 1,
       })),
@@ -243,11 +249,7 @@ export function MemoryMap(props: MemoryMapProps) {
     ];
     return buildMap({ ...g, nodes, edges, total: g.total + extra.length });
   }, [graph.data, extra]);
-  const dim = useMemo(
-    () => (model ? dimmed(model, props.filter ?? NO_FILTER) : new Set<string>()),
-    [model, props.filter],
-  );
-  // All / Mine / AI: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
+  // Hidden records keep their place in the layout.
   const hidden = useMemo(
     () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
     [model, props.author],
@@ -272,7 +274,14 @@ export function MemoryMap(props: MemoryMapProps) {
         hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
       ),
     );
-    return { ...model, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
+    return {
+      ...model,
+      nodes,
+      links,
+      byId: new Map(nodes.map((n) => [n.id, n])),
+      neighbours,
+      hubs: hubsOf(nodes),
+    };
   }, [model, hidden]);
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
@@ -315,7 +324,7 @@ export function MemoryMap(props: MemoryMapProps) {
         kind_or_class: node.kind ?? "",
         family: "source",
         status: node.status,
-        pending: node.status === "needs_review",
+        pending: false,
         depth: 0,
         degree: node.degree,
         ...(node.crystal ? { crystal: node.crystal } : {}),
@@ -345,6 +354,37 @@ export function MemoryMap(props: MemoryMapProps) {
   }, [selected, hidden, select]);
   const activeModel = isolated ? isolatedModel : shown;
   const node = selected ? activeModel?.byId.get(selected) : undefined;
+  const card = props.card !== "none" && (props.card !== "floating" || folded !== selected);
+  const foldCard = () => {
+    fold(selected);
+    host.current?.focus({ preventScroll: true });
+  };
+  const carded = card && !!activeModel && !!node;
+  const slim = useWidth() === "slim";
+  const aboveCard = slim && props.card === "floating" && carded;
+  const hadCard = useRef(false);
+  useLayoutEffect(() => {
+    hadCard.current = carded;
+  }, [carded]);
+  const aboveId = aboveCard ? node?.id : null;
+  // Both renderers centre on the part of the map left above the card, also after its links unfold.
+  useLayoutEffect(() => {
+    const map = host.current;
+    const panel = map?.parentElement?.querySelector<HTMLElement>(".home__card");
+    if (!aboveId || !map || !panel) return;
+    const size = () => {
+      const covered = panel.offsetHeight + Number.parseFloat(getComputedStyle(panel).bottom);
+      map.style.setProperty("--map-covered", `${covered}px`);
+    };
+    size();
+    const observer = new ResizeObserver(size);
+    observer.observe(panel);
+    observer.observe(map);
+    return () => {
+      observer.disconnect();
+      map.style.removeProperty("--map-covered");
+    };
+  }, [aboveId]);
   // выбранный атом — место для «N»: запись о ней
   useEffect(() => {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
@@ -358,9 +398,13 @@ export function MemoryMap(props: MemoryMapProps) {
       props.onSummary(null);
       return;
     }
-    // objects are atoms too (objects-as-atoms §2.1): one count of records, no split by family
-    props.onSummary({ atoms: activeModel.nodes.length, links: activeModel.links.length });
-  }, [activeModel, props.onSummary]);
+    props.onSummary({
+      atoms: activeModel.nodes.length,
+      links: activeModel.links.length,
+      truncated: activeModel.truncated,
+      isolated,
+    });
+  }, [activeModel, isolated, props.onSummary]);
 
   // вспышка нового атома по событию части D
   useEffect(
@@ -383,14 +427,13 @@ export function MemoryMap(props: MemoryMapProps) {
       screen: (id: string) => canvas.current?.screen(id) ?? null,
       positions: (ids: string[]) => Object.fromEntries(renderer.current?.positions(ids) ?? []),
       count: () => model.nodes.length,
-      dim: () => [...dim],
       hidden: () => [...hidden],
       group: () => ({ members: [...(group?.members ?? [])], links: [...(group?.links ?? [])] }),
       emit: mapBus.emit,
       world: (ids: string[]) => Object.fromEntries(renderer.current?.world(ids) ?? []),
       live: () => renderer.current?.live() ?? { running: false, scope: 0 },
     };
-  }, [model, dim, hidden, group, renderer]);
+  }, [model, hidden, group, renderer]);
 
   const open = useCallback((id: string) => navigate(recordPath(id)), [navigate]);
 
@@ -399,12 +442,7 @@ export function MemoryMap(props: MemoryMapProps) {
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
       const visible = (id: string | null | undefined) => (id && activeModel.byId.has(id) ? id : null);
-      const from =
-        visible(selected) ??
-        visible(activeModel.center) ??
-        activeModel.nodes.find((n) => n.object)?.id ??
-        activeModel.nodes[0]?.id ??
-        null;
+      const from = visible(selected) ?? visible(activeModel.center) ?? mostConnected(activeModel.nodes);
       if (!from) return;
       if (!visible(selected)) return select(from);
       // arrows follow only visible links: a hidden record is never reached from the keyboard
@@ -416,7 +454,7 @@ export function MemoryMap(props: MemoryMapProps) {
       const next = arrowNeighbour(from, neighbours, pos, e.key);
       if (next) {
         select(next);
-        canvas.current?.focus(next);
+        if (!aboveCard) canvas.current?.focus(next);
       }
     } else if (e.key === "Enter" && selected) {
       e.preventDefault();
@@ -424,13 +462,13 @@ export function MemoryMap(props: MemoryMapProps) {
     } else if (e.key === "Escape") {
       if (full) setFull(false);
       else select(null);
-    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
+    } else if (shortcuts.depth.some((key) => key.code === e.code)) {
       setDepth(Number(e.code.slice(-1)));
-    } else if (e.code === "KeyN" && selected) {
+    } else if (e.code === shortcuts.record.code && selected) {
       e.preventDefault();
       e.stopPropagation();
       placeStore.openQuick(true);
-    } else if (e.code === "KeyF") {
+    } else if (e.code === shortcuts.screen.code) {
       setFull((f) => !f);
     }
   };
@@ -439,7 +477,6 @@ export function MemoryMap(props: MemoryMapProps) {
     ? t("map.announce", {
         kind: kindLabel(vocab.data, node.kind, i18n.language),
         label: node.label,
-        status: node.pending ? t("map.pending") : t(`status.${node.status}`),
         degree: node.degree,
       })
     : "";
@@ -457,11 +494,7 @@ export function MemoryMap(props: MemoryMapProps) {
     <div className="memory-map__skeleton" role="status" aria-label={t("region.loading")} />
   ) : graph.isError ? (
     <div className="memory-map__msg">
-      <RegionState
-        state="error"
-        message={errorText(graph.error, t("region.offline"))}
-        retry={() => graph.refetch()}
-      />
+      <RegionState state="error" message={readError(graph.error)} retry={() => graph.refetch()} />
     </div>
   ) : !model?.nodes.length ? (
     <p className="memory-map__msg memory-map__empty">{t("map.empty")}</p>
@@ -473,7 +506,6 @@ export function MemoryMap(props: MemoryMapProps) {
           initialCamera={view === props.initialView && view.mode === "3d" ? view.camera : undefined}
           model={isolatedModel ?? model}
           selected={selected}
-          dim={dim}
           hidden={hidden}
           group={group}
           colors={colors}
@@ -488,16 +520,17 @@ export function MemoryMap(props: MemoryMapProps) {
           initialCamera={view === props.initialView && view.mode === "2d" ? view.camera : undefined}
           model={isolatedModel ?? model}
           selected={selected}
-          dim={dim}
           hidden={hidden}
           group={group}
           colors={colors}
           reducedMotion={reduced}
           onSelect={select}
           onOpen={open}
+          aboveCard={aboveCard}
+          labelModel={activeModel ?? model}
           labelMax={labelMax}
           sessionKey={sessionKey}
-          shapes={props.shapes}
+          shapes={props.plan?.shapes}
         />
       )}
     </Suspense>
@@ -538,96 +571,103 @@ export function MemoryMap(props: MemoryMapProps) {
             )}
           </p>
         )}
-        <div className="memory-map__bar">
-          {identity.data?.owner && node && (
-            <button
-              type="button"
-              className="chat-textbtn"
-              aria-pressed={picks.includes(node.id)}
-              onClick={() => {
-                const ids = picks.includes(node.id)
-                  ? picks.filter((id) => id !== node.id)
-                  : [...picks, node.id];
-                mapSelections.set(selectionKey, ids);
-                setPicked({ key: selectionKey, ids });
-                if (!ids.length) setIsolated(false);
-              }}
-            >
-              {t("dialogue.select")}
-            </button>
-          )}
-          {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
-            <>
-              <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
-                {t("map.depth")} 0
-              </button>
-              {asked.length > 0 && (
-                <button
-                  type="button"
-                  disabled={ask.isPending}
-                  onClick={() => ask.mutate(isolated && isolatedModel ? asked : exact.ids)}
-                >
-                  {t("dialogue.ask")} ({asked.length})
+        <div className="memory-map__tools">
+          {props.plan && activeModel && <CrystalLegend plan={props.plan} nodes={activeModel.nodes} />}
+          <div className="memory-map__bar">
+            {identity.data?.owner && node && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="memory-map__btn"
+                aria-pressed={picks.includes(node.id)}
+                onPress={() => {
+                  const ids = picks.includes(node.id)
+                    ? picks.filter((id) => id !== node.id)
+                    : [...picks, node.id];
+                  mapSelections.set(selectionKey, ids);
+                  setPicked({ key: selectionKey, ids });
+                  if (!ids.length) setIsolated(false);
+                }}
+              >
+                {t("dialogue.select")}
+              </Button>
+            )}
+            {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
+              <>
+                <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
+                  {t("map.selected_only")}
                 </button>
-              )}
-            </>
-          )}
-          {isolated && missing > 0 && <span role="status">{t("map.exact_missing", { count: missing })}</span>}
-          {(ask.error || (isolated && exactView.error)) && (
-            <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
-          )}
-          {(props.centerRef || props.showDepth) && (
-            <ToggleButtonGroup
+                {asked.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={ask.isPending}
+                    onClick={() => ask.mutate(isolated && isolatedModel ? asked : exact.ids)}
+                  >
+                    {t("dialogue.ask")} ({asked.length})
+                  </button>
+                )}
+              </>
+            )}
+            {isolated && missing > 0 && (
+              <span role="status">{t("map.exact_missing", { count: missing })}</span>
+            )}
+            {(ask.error || (isolated && exactView.error)) && (
+              <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
+            )}
+            {(props.centerRef || props.showDepth) && (
+              <ToggleButtonGroup
+                size="sm"
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={new Set([String(depth)])}
+                onSelectionChange={(k) => {
+                  setIsolated(false);
+                  setDepth(Number([...k][0] ?? 2));
+                }}
+                aria-label={t("map.depth")}
+                className="memory-map__depth"
+              >
+                {["1", "2", "3"].map((d, i) => (
+                  <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
+                    <SelectionIndicator className="memory-map__mark" />
+                    {i > 0 && <ToggleButtonGroup.Separator />}
+                    {d}
+                  </ToggleButton>
+                ))}
+              </ToggleButtonGroup>
+            )}
+            <Button
               size="sm"
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={new Set([String(depth)])}
-              onSelectionChange={(k) => {
-                setIsolated(false);
-                setDepth(Number([...k][0] ?? 2));
-              }}
-              aria-label={t("map.depth")}
-              className="memory-map__depth"
+              variant="ghost"
+              className="memory-map__btn"
+              aria-pressed={three}
+              isDisabled={!three && !webgl()}
+              aria-label={webgl() ? t("map.three") : t("map.three_off")}
+              onPress={() => setView({ mode: three ? "2d" : "3d" })}
             >
-              {["1", "2", "3"].map((d, i) => (
-                <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
-                  {i > 0 && <ToggleButtonGroup.Separator />}
-                  {d}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="memory-map__btn"
-            aria-pressed={three}
-            isDisabled={!three && !webgl()}
-            aria-label={webgl() ? t("map.three") : t("map.three_off")}
-            onPress={() => setView({ mode: three ? "2d" : "3d" })}
-          >
-            3D
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="memory-map__btn"
-            isDisabled={!model?.nodes.length}
-            onPress={() => renderer.current?.fit()}
-            aria-label={t("map.fit")}
-          >
-            <Icon name="search" />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="memory-map__btn"
-            aria-pressed={full}
-            onPress={() => setFull((f) => !f)}
-            aria-label={full ? t("map.close") : t("map.full")}
-          >
-            <Icon name={full ? "cross" : "external"} />
-          </Button>
+              3D
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="memory-map__btn"
+              isDisabled={!model?.nodes.length}
+              onPress={() => renderer.current?.fit()}
+              aria-label={t("map.fit")}
+            >
+              <Icon name="fit" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="memory-map__btn"
+              aria-pressed={full}
+              onPress={() => setFull((f) => !f)}
+              aria-label={full ? t("map.close") : t("map.full")}
+            >
+              <Icon name={full ? "cross" : "expand"} />
+            </Button>
+          </div>
         </div>
         {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
         {activeModel?.truncated && (
@@ -639,17 +679,17 @@ export function MemoryMap(props: MemoryMapProps) {
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      {props.card !== "none" && activeModel && node && (
+      {card && activeModel && node && (
         <MapCard
           key={node.id}
           node={node}
           model={activeModel}
-          floating={props.card === "floating"}
-          authorScope={props.author}
+          after={hadCard}
+          onFold={props.card === "floating" ? foldCard : undefined}
           onAround={props.onAround}
           onFollow={(id) => {
             select(id);
-            canvas.current?.focus(id);
+            if (!aboveCard) canvas.current?.focus(id);
             host.current?.focus({ preventScroll: true });
           }}
         />

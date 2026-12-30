@@ -1,22 +1,28 @@
 """Своя установка amemo без Docker и без прав администратора: setup и pg (amemo/localpg.py).
 
-`amemo setup --pg-bin DIR [--data DIR] [--docs DIR] [--lang ru|en] [--port N] [--embed [--embed-models DIR]]
-[--ocr ЯЗЫКИ] [--agents claude-code,codex,opencode,cowork] [--plugin-out FILE] [--no-auto-update] [--progress]` — всё, что делает установщик (спецификация приложения
-для Windows, D1), одной командой без вопросов:
+`amemo setup --pg-bin DIR [--data DIR] [--docs DIR] [--lang ru|en] [--port N] [--restore DIR]
+[--embed [--embed-models DIR]] [--ocr ЯЗЫКИ] [--agents ПРОГРАММЫ] [--no-auto-update] [--progress]` — всё, что делает
+установщик (спецификация приложения для Windows, D1), одной командой без вопросов:
 1. кластер PostgreSQL в <data>/pg (initdb: роль amemo со случайным паролем, UTF8, только localhost, первый свободный
    порт от 5436), если его ещё нет;
 2. amemo.toml ($AMEMO_CONFIG или ~/.config/amemo/amemo.toml, права 0600): dsn, хранилище <data>/objects, состояние
    <data>/state, бэкапы <data>/backups, docs, lang, pg_bin, pg_data, auto_update;
-3. запуск кластера, база amemo и расширения vector, btree_gist (и в template1 — для backup verify);
+3. запуск кластера, база amemo и расширения vector, btree_gist (и в template1 — для backup verify); с --restore на
+   место пустой базы встаёт последняя целая копия автобэкапа из этой папки (amemo/cli/first_restore.py) — действие
+   человека, как --embed;
 4. миграции, словари и хранилище — как amemo init;
 5. --embed — смысловой поиск, как amemo embed enable (файлы модели из --embed-models или загрузка); --ocr — языки
    распознавания, как amemo ocr install; оба — действия человека: из окружения агента — отказ (код 2) до любых
    изменений;
-6. --agents — amemo install для каждого агента; cowork — zip-плагин для приложения Claude (`--plugin-out`, по
-   умолчанию ~/amemo-plugin.zip), который человек загружает в аккаунт сам.
+6. --agents — подключить программы (AGENTS), каждую как кнопка «Подключить» в настройках. Не подключилась одна —
+   остальные подключаются, а установка кончается как обычно: причина — в ответе, подключить её можно потом. Плагин
+   для аккаунта Claude setup не собирает: это `amemo install cowork [--out FILE]`.
 
 --progress — ход по шагам для приложения amemo для Windows: строки JSON `{"stage": …, "state": …}` в stderr
-(шаги database, store, search, ocr, agents; состояния running, done, skipped), как у экрана установки мастера.
+(шаги database, restore — только с --restore, store, search, ocr, agents; состояния running, done, skipped), как у
+экрана установки мастера. Копию не взяли — restore, failed и причина словом в message (first_restore.Refused); кластер
+и amemo.toml, если их сделал этот же запуск, убираются: папку данных можно выбрать другую. У agents в конце — left:
+программы, которые не подключились (поля нет, когда подключились все).
 
 При повторной настройке явный --lang обновляет язык установки. Без этого аргумента сохраняется прежний выбор.
 Повторный запуск продолжает с того места, где остановился: кластер и amemo.toml, созданные setup, переиспользуются
@@ -41,7 +47,9 @@ from ...portable import O_BINARY, home
 from ..errors import ENV, USAGE, CliError
 from . import add, group
 
-AGENTS = ("claude-code", "codex", "opencode", "cowork")
+# программы этого компьютера, которые подключает amemo: connections.AUTO в порядке семей (families.FAMILIES); те же —
+# у мастера (desktop/src-tauri/src/programs.rs, web/src/setup/bridge.ts)
+AGENTS = ("claude-code", "claude-desktop", "codex", "cursor", "vscode", "opencode", "gemini", "kimi")
 OVERRIDES = ("AMEMO_DSN", "AMEMO_DATA", "AMEMO_STATE", "AMEMO_BACKUPS", "AMEMO_PG_DATA")
 
 
@@ -53,13 +61,13 @@ def register(sub, shared) -> None:
     p.add_argument("--data", metavar="DIR", type=Path, help="data directory (default ~/amemo-data)")
     p.add_argument("--docs", metavar="DIR", type=Path, help="directory containing documents cited by amemo")
     p.add_argument("--port", type=int, help="PostgreSQL port (default: first available port starting at 5436)")
+    p.add_argument("--restore", metavar="DIR", type=Path,
+                   help="begin with the newest whole copy of the auto backup in this folder (person agents only)")
     p.add_argument("--embed", action="store_true", help="enable semantic search (person agents only)")
     p.add_argument("--embed-models", metavar="DIR", type=Path,
                    help="use local model files in fastembed cache layout to skip the download")
     p.add_argument("--ocr", metavar="LANGUAGES", help="enable comma-separated Tesseract languages (person agents only)")
-    p.add_argument("--agents", metavar="LIST", help="comma-separated agents to connect: claude-code,codex,opencode,cowork")
-    p.add_argument("--plugin-out", metavar="FILE", type=Path,
-                   help="output path for the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
+    p.add_argument("--agents", metavar="LIST", help=f"comma-separated programs to connect: {','.join(AGENTS)}")
     p.add_argument("--no-auto-update", action="store_true",
                    help="let the installer handle updates (sets auto_update = false)")
     p.add_argument("--progress", action="store_true",
@@ -150,16 +158,45 @@ def _agents(raw: str | None) -> list[str]:
     wrong = [x for x in names if x not in AGENTS]
     if wrong:
         raise CliError(f"--agents: unknown {', '.join(wrong)} — allowed are {', '.join(AGENTS)}", exit=USAGE,
-                       code="bad_agents")
+                       code="bad_agents",
+                       hint="the plugin for a Claude account: amemo install cowork" if "cowork" in wrong else None)
     return list(dict.fromkeys(names))
+
+
+def _connect(ctx, name: str):
+    """Подключить программу name; ответ — connections.Result, отказ — в нём же.
+
+    Claude Code — прямо или через установленный плагин (install.prefer_plugin). Плагин лишь для приложения Claude
+    не снимает прямую установку в редакторе. Описание amemo, которое человек написал сам, остаётся у любой программы.
+    При годной общей копии плагина (synced) команду в настройки приложения Claude добавляет только кнопка
+    самого приложения (connections.own_button_only)."""
+    from ...agents import connections, install
+
+    env, state = ctx.env, ctx.settings.state
+    if name == "claude-code":
+        try:
+            with connections.connect_lock(env, state):
+                report, _ = install.prefer_plugin(env)
+                connections.keep_off(env, state, False)     # Claude Code is chosen again: «Отключить» no longer holds
+        except (install.InstallError, install.AgentCommandError, OSError) as e:
+            return connections.Result(name, False, error=str(e))
+        return connections.Result(name, True, bool(report.changes or report.commands),
+                                  notes=[*report.notes, *report.warnings])
+    now = connections.row(connections.BY_ID[name], env)
+    if now.way == "manual":
+        return connections.Result(name, True, notes=[install.OWN_ENTRY])
+    if connections.own_button_only(now, env):
+        return connections.Result(name, True, notes=[connections.ACCOUNT_COPY])
+    return connections.connect(name, env, state_dir=state)
 
 
 # --- setup ---
 
 def run_setup(ctx, args) -> int:
     from ... import localpg, settings as settings_
-    from ...agents import cowork, install
+    from .. import first_restore
     from . import embed as embed_cmd, ocr as ocr_cmd
+    from .agents import _result_line
     from .setup import prepare
 
     agents = _agents(args.agents)
@@ -171,14 +208,13 @@ def run_setup(ctx, args) -> int:
             ctx._settings = settings_.load({k: v for k, v in ctx.env.items() if k != "AMEMO_CONFIG"})
         except settings_.SettingsError as e:
             raise CliError(str(e), exit=ENV, code="bad_config") from None
-    if (args.embed or args.ocr) and not ctx.is_person:             # отказ до любых изменений
+    if (args.embed or args.ocr or args.restore) and not ctx.is_person:         # отказ до любых изменений
         from ... import api
 
-        what = "turns on semantic search" if args.embed else "installs OCR languages"
-        raise api.Forbidden(f"only a person (person:) {what}, not {ctx.agent}: setup with --embed or --ocr "
+        what = ("restores a crystal from a copy" if args.restore else
+                "turns on semantic search" if args.embed else "installs OCR languages")
+        raise api.Forbidden(f"only a person (person:) {what}, not {ctx.agent}: setup with --embed, --ocr or --restore "
                             f"is run by a person")
-    if args.plugin_out and "cowork" not in agents:
-        raise CliError("--plugin-out goes only with --agents cowork", exit=USAGE, code="bad_args")
     if args.embed_models and not args.embed:
         raise CliError("--embed-models goes only with --embed", exit=USAGE, code="bad_args")
     overridden = [var for var in OVERRIDES if ctx.env.get(var, "").strip()]
@@ -192,9 +228,9 @@ def run_setup(ctx, args) -> int:
     except localpg.LocalPgError as e:
         raise CliError(str(e), exit=ENV, code="pg_bin") from None
 
-    def stage(name: str, state: str) -> None:
+    def stage(name: str, state: str, **more) -> None:
         if args.progress:
-            print(json.dumps({"stage": name, "state": state}), file=sys.stderr, flush=True)
+            print(json.dumps({"stage": name, "state": state, **more}), file=sys.stderr, flush=True)
 
     previous = _existing(ctx, config, cluster.data)
     steps = []
@@ -236,12 +272,28 @@ def run_setup(ctx, args) -> int:
         ctx._settings = settings_.load(ctx.env)
         from psycopg.conninfo import make_conninfo
 
-        made = localpg.ensure_database(make_conninfo(ctx.dsn(), dbname="postgres"))
-        steps += made
+        admin = make_conninfo(ctx.dsn(), dbname="postgres")
+        ctx._conns.append(first_restore.alone(admin))        # до конца команды: с базой setup работает и дальше
+        steps += localpg.ensure_database(admin)
+        if first_restore.settle(admin, ctx.settings, config):
+            steps.append("Finished the restore that was cut")
+        stage("database", "done")
+        if args.restore:
+            stage("restore", "running")
+            try:
+                copy = first_restore.run(args.restore.expanduser().absolute(), admin, ctx.settings, config)
+            except first_restore.Refused as e:
+                if previous is None:
+                    first_restore.undo(cluster, ctx.settings, config)
+                stage("restore", "failed", message=e.code)
+                raise CliError(str(e), exit=ENV, code=f"restore_{e.code}") from None
+            steps.append(f"Restored from: {copy}" if copy else "The copy is in place already")
+            stage("restore", "done")
+        # копия несёт имя своего человека (agent в amemo.toml): дальше setup работает от него
+        ctx._settings, ctx._agent = settings_.load(ctx.env), None
     except localpg.LocalPgError as e:
         raise CliError(str(e), exit=ENV, code="local_pg") from None
 
-    stage("database", "done")
     stage("store", "running")
     applied, base, root = prepare(ctx)
     stage("store", "done")
@@ -268,23 +320,14 @@ def run_setup(ctx, args) -> int:
         stage("ocr", "done")
     stage("agents", "running" if agents else "skipped")
     for name in agents:
-        try:
-            if name == "cowork":
-                plugin = cowork.build(ctx.env, args.plugin_out)
-                result["agents"].append({"agent": name, "changed": plugin.action is not None,
-                                         "path": str(plugin.path), "warnings": plugin.warnings})
-                continue
-            report = install.install(name, ctx.env)
-            if name == "claude-code":             # the wizard again: Claude Code is chosen, «Отключить» no longer holds
-                from ...agents import connections
-
-                connections.keep_off(ctx.env, ctx.settings.state, False)
-        except (install.InstallError, install.AgentCommandError) as e:
-            raise CliError(f"amemo install {name}: {e}", exit=ENV, code="install_failed") from None
-        result["agents"].append({"agent": name, "changed": bool(report.changes or report.commands),
-                                 "warnings": report.warnings})
+        done = _connect(ctx, name)
+        if args.progress and not done.ok:      # the Windows app reads only stderr: the reason goes to its log
+            ctx.note(f"amemo: {name}: {done.error}")
+        result["agents"].append({"agent": name, **done.to_json()})
     if agents:
-        stage("agents", "done")
+        # link: VS Code без команды code добавит amemo по ссылке, которую открывает человек
+        left = [a["agent"] for a in result["agents"] if not a["ok"] or a["left"] == "link"]
+        stage("agents", "done", **({"left": left} if left else {}))
 
     def text(r):
         lines = [f"amemo is ready: crystal {r['base_id']}, PostgreSQL at 127.0.0.1:{r['port']}",
@@ -295,14 +338,11 @@ def run_setup(ctx, args) -> int:
             got = [x["language"] for x in r["ocr"]["installed"]] + r["ocr"]["already"]
             lines.append(f"  OCR languages: {', '.join(got)}")
         for a in r["agents"]:
-            if a["agent"] == "cowork":
-                lines.append(f"  Claude app plugin: {a['path']} (upload via {cowork.UPLOAD})")
-                continue
-            lines.append(f"  Agent {a['agent']}: " + ("connected" if a["changed"] else "already connected"))
+            lines += [f"  Agent {_result_line(a)}", *(f"    {note}" for note in a["notes"])]
         lines.append("Run amemo serve to open the web interface at http://127.0.0.1:8767/ui/. "
                      "After a reboot, run amemo pg start.")
         return "\n".join(lines)
-    ctx.emit(result, text)
+    ctx.emit(result, text, clean=False)                       # the id of the base stays
     return 0
 
 

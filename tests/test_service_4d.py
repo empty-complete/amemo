@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 
 import contract
-from ontology_support import activate_library
 
 from amemo import db
 
@@ -27,7 +26,7 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 def test_templates(serve, pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "forms"), str(PACKS / "quantities")]))
     db.prepare(pg)
-    client = serve()
+    client = serve(page=True)                  # библиотека заготовок — настройки человека, программе она не видна
     every = contract.check(client.get(f"{V1}/templates"), "/templates")
     assert {v["target"] for v in every} == {"atom"}                   # объект — тоже атом
     atoms = contract.check(client.get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
@@ -44,6 +43,7 @@ def test_templates(serve, pg, monkeypatch):
 # --- PUT / DELETE /packs/mine/templates/{code} (задача 18) ---
 
 MINE = "/packs/mine/templates/{code}"
+PAGE = "/templates/{code}/page"
 DRAFT = {"label": {"ru": "Взвешивание", "en": "Weighing"}, "target": "atom", "family": "source",
          "form": [{"key": "mass", "path": "content.values[property=mass]", "label": {"ru": "Масса"},
                    "type": "quantity", "required": True, "property": "mass"}],
@@ -113,15 +113,50 @@ def test_my_kind_in_use_cannot_be_deleted(serve, pg, monkeypatch):
     contract.check(client.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT), MINE, "put")
     atom = {"kind": "weighing", "label": {"ru": "Кронштейн весит 2 кг"}, "summary_plain": {"ru": "Два килограмма."},
             "basis": "author", "content": {"values": [{"property": "mass", "amount": 2, "unit": "kg"}]}}
-    batch = {"proposals": [{"target": "atom", "payload": atom}]}
-    refused = problem(client.post(f"{V1}/submit", json=batch), 422, "check_rejected", "/submit", "post")
-    assert any(issue["code"] == "unknown_code" and issue["path"] == "kind" for issue in refused["issues"])
-    homes = client.get(f"{V1}/crystals").json()["crystals"]
-    inbox = next(c["id"] for c in homes if c.get("purpose") == "inbox")
-    activate_library(pg, crystal=inbox)
-    submitted = client.post(f"{V1}/submit", json=batch)
+    # a saved kind works at once: nothing is confirmed in the crystal
+    submitted = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": atom}]})
     assert submitted.status_code == 200, submitted.text
     problem(client.delete(f"{V1}/packs/mine/templates/weighing"), 409, "template_in_use", MINE, "delete")
+
+
+def test_a_text_and_lines_of_ones_own_over_a_kind_out_of_the_box(serve, pg):
+    db.prepare(pg)
+    client = _person(serve())
+
+    def library(code: str) -> dict:
+        listed = contract.check(client.get(f"{V1}/templates", params={"view": "library"}), "/templates")
+        return next(v for v in listed if v["code"] == code)
+
+    before = library("decision")
+    assert (before["added"], before["away"]) == ([], 0) and "start" not in before
+    page = {"stamp": before["stamp"], "start": {"ru": "## Решили"},
+            "added": [{"property": "srochnost", "label": {"ru": "Срочность"}}]}
+    contract.check_request(page, PAGE, "put")
+    view = contract.check(client.put(f"{V1}/templates/decision/page", json=page), PAGE, "put")
+    assert view == library("decision") and (view["start"], view["added"]) == (page["start"], page["added"])
+    assert view["stamp"] != before["stamp"]
+    problem(client.put(f"{V1}/templates/decision/page", json=page), 409, "kind_changed", PAGE, "put")
+    page["stamp"] = view["stamp"]
+    hidden = {**page, "start": {"ru": "<private>код</private>"}}
+    refused = problem(client.put(f"{V1}/templates/decision/page", json=hidden), 422, "template_invalid", PAGE, "put")
+    assert refused["issues"][0]["path"] == "start.ru"
+    problem(client.put(f"{V1}/templates/nothing_here/page", json=page), 404, "not_found", PAGE, "put")
+    problem(client.put(f"{V1}/templates/decision/page", json=[1]), 400, "bad_request", PAGE, "put")
+    assert library("decision") == view
+
+    # an own kind has a template of its own: its text goes there, guarded by the same stamp
+    draft = {"label": {"ru": "Обход"}, "target": "atom", "family": "source", "form": [], "body": "wanted",
+             "widgets": [], "start": {"ru": "## Ход осмотра"}}
+    contract.check_request(draft, MINE, "put")
+    own = contract.check(client.put(f"{V1}/packs/mine/templates/walk", json=draft), MINE, "put")
+    assert own["start"] == draft["start"] and "added" not in own
+    problem(client.put(f"{V1}/templates/walk/page", json=page), 409, "template_exists", PAGE, "put")
+    stamp = library("walk")["stamp"]
+    contract.check(client.put(f"{V1}/packs/mine/templates/walk",
+                              json={**draft, "label": {"ru": "Осмотр"}, "stamp": stamp}), MINE, "put")
+    problem(client.put(f"{V1}/packs/mine/templates/walk", json={**draft, "stamp": stamp}), 409, "kind_changed",
+            MINE, "put")
+    assert library("walk")["label"] == {"ru": "Осмотр"}
 
 
 def test_my_kinds_are_not_for_the_model_or_a_read_only_token(serve, pg, monkeypatch, tmp_path):
@@ -132,11 +167,14 @@ def test_my_kinds_are_not_for_the_model_or_a_read_only_token(serve, pg, monkeypa
     model = serve()
     problem(model.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT), 403, "forbidden", MINE, "put")
     problem(model.delete(f"{V1}/packs/mine/templates/weighing"), 403, "forbidden", MINE, "delete")
+    page = {"stamp": "", "start": {"ru": "## Ход"}}
+    problem(model.put(f"{V1}/templates/decision/page", json=page), 403, "forbidden", PAGE, "put")
     path = tokens_file(tmp_path, ("t-read", "person:anna", False))
     reader = serve({"AMEMO_TOKENS": path})
     reader.headers["Authorization"] = "Bearer t-read"
     problem(reader.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT), 403, "read_only", MINE, "put")
     problem(reader.delete(f"{V1}/packs/mine/templates/weighing"), 403, "read_only", MINE, "delete")
+    problem(reader.put(f"{V1}/templates/decision/page", json=page), 403, "read_only", PAGE, "put")
     assert pg.execute("SELECT count(*) FROM concept WHERE origin = 'mine'").fetchone()[0] == 0
 
 
@@ -146,7 +184,8 @@ def test_core_parameter_and_decision_forms(serve, pg):
     """Формы ядра — как их ждёт веб: у параметра значение величины и период, у решения «действует с»;
     правила без required — строгость проверки не меняется."""
     db.prepare(pg)
-    atoms = contract.check(serve().get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
+    atoms = contract.check(serve(page=True).get(f"{V1}/templates", params={"target": "atom", "view": "library"}),
+                           "/templates")
     by = {v["code"]: v for v in atoms}
     parameter = {f["key"]: f for f in by["parameter"]["form"]}
     assert list(parameter) == ["about", "value", "valid", "tags", "codes"]
@@ -345,7 +384,7 @@ def test_tasks_read_only_token(serve, pg, tmp_path):
     assert pg.execute("SELECT count(*) FROM task").fetchone()[0] == 0
 
 
-def test_legacy_template_edit_keeps_two_crystal_pins(serve, pg, monkeypatch):
+def test_a_saved_kind_is_in_every_own_crystal_at_once(serve, pg, monkeypatch):
     from amemo import crystals
     from amemo.ontology import registry
 
@@ -356,14 +395,7 @@ def test_legacy_template_edit_keeps_two_crystal_pins(serve, pg, monkeypatch):
     client = _person(serve())
     response = client.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT)
     assert response.status_code == 200 and contract.check(response, MINE, "put")["editable"]
-    for c in homes:
+    for c, before in zip(homes, state, strict=True):
         forms = client.get(f"{V1}/templates", params={"crystal": str(c)}).json()
-        assert "weighing" not in {f["code"] for f in forms}
-    assert [registry.state(pg, c) for c in homes] == state
-    root = f"{V1}/crystals/{homes[0]}/ontology"
-    preview = client.post(root + "/preview", json={"library": True})
-    assert preview.status_code == 200, preview.text
-    result = client.post(root + "/apply", json={"preview": preview.json()["preview"]})
-    assert result.status_code == 200, result.text
-    assert registry.state(pg, homes[1]) == state[1]
-    assert registry.state(pg, homes[0])["generation"] == state[0]["generation"] + 1
+        assert "weighing" in {f["code"] for f in forms}
+        assert registry.state(pg, c)["generation"] == before["generation"] + 1

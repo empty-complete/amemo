@@ -42,8 +42,7 @@ function FormulaBlock({ f }: { f: Formula }) {
   const { t, i18n } = useTranslation();
   const symbols = f.symbols ?? [];
   return (
-    <section className="widget formula" aria-label={t("content.formula")}>
-      <h2>{t("content.formula")}</h2>
+    <section className="rec__part formula" aria-label={t("content.formula")}>
       <TeX latex={f.latex} fallback={f.plain || f.latex} display />
       {symbols.length > 0 && (
         <dl className="formula__where" aria-label={t("content.where")}>
@@ -86,8 +85,7 @@ function TableBlock({ table }: { table: Table }) {
   const codes = table.columns.map((c) => c.code);
   const rows = table.rows ?? [];
   return (
-    <section className="widget" aria-label={t("content.table")}>
-      <h2>{t("content.table")}</h2>
+    <section className="rec__part" aria-label={t("content.table")}>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: широкую таблицу листают клавиатурой (WCAG 2.1.1) */}
       <section className="ctab" tabIndex={0} aria-label={t("content.table_scroll")}>
         <table>

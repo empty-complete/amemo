@@ -15,10 +15,10 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from .. import enrichment, lang, link_review, private, review, visibility
+from .. import enrichment, lang, link_review, private, review
 from ..catalyst import scope
-from . import runs
-from .scan import INACTIVE, NOT_CARD, TEXT_JOIN, TEXT_TIME
+from . import access, doubles, runs
+from .scan import TEXT_TIME, window_args, window_sql
 
 RECENT = 12
 # what the running run does: the linker reads changed records, the reviewer judges proposals, the verifier checks
@@ -28,10 +28,7 @@ PHASE = {"linker": "reading", "reviewer": "reviewing", "verifier": "verifying"}
 ENRICH_OUTCOME = {"group": "grouped", "classify": "classified", "split": "split"}
 VERDICT_OUTCOME = {"accept": "accepted", "reject": "rejected", "defer": "deferred", "counter": "countered"}
 
-_T = TEXT_TIME           # the window of scan.changed: a renamed record is neither read nor counted again
-_WINDOW = (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} WHERE a.status <> ALL(%s) AND {NOT_CARD} "
-           f"AND {_T} <= %s "
-           f"AND (%s::timestamptz IS NULL OR {_T} > %s)")
+_T = TEXT_TIME           # the order of scan.changed
 
 
 def _iso(v: datetime | None) -> str | None:
@@ -56,8 +53,8 @@ def _scan(conn, run: dict) -> dict:
     since, until = run["interval_start"], run["interval_end"]
     if until is None:
         return {"total": None, "seen": 0, "recent": []}
-    args = (list(INACTIVE), until, since, since)
-    window = _WINDOW + f" AND {visibility.sql('a')} AND {runs.delegated_sql('%s::uuid', 'ARRAY[a.id]')}"
+    args = window_args(since, until)                     # the window of scan.changed itself, so the total agrees
+    window = f"{window_sql()} AND {runs.delegated_sql('%s::uuid', 'ARRAY[a.id]')}"
     if scope.current_step() is not None:
         args += (run["id"],)
     total = conn.execute(f"SELECT count(*) {window}", args).fetchone()[0]
@@ -91,12 +88,19 @@ def _stage(flags) -> int | None:
 def _verified(conn, run: dict, binding: str) -> dict:
     """The verify stage of this pass, over every chunk: its size (the stage:N flag; a run without it counts its own
     batch from maintenance_run.scan_cursor), how many items its runs have answered and the titles of the latest
-    records they answered. The stage's runs are the verifier runs since the latest linker run."""
-    stage = _stage(run["flags"])
+    records they answered. The stage's runs are the verifier runs with the mark of this pass; without a mark (0.1.0a19)
+    those since the latest linker run. The runs over pairs are a stage of their own (doubles.FLAG)."""
+    stage, mark = _stage(run["flags"]), runs.pass_mark(run["flags"])
+    pairs = doubles.flagged(run["flags"])
     if stage is None:
         issued = json.loads(run["scan_cursor"]) if run["scan_cursor"] else None
         ids = [run["id"]]
         total = len(issued) if issued is not None else None
+    elif mark:
+        ids = [r[0] for r in conn.execute(
+            f"SELECT id FROM maintenance_run r WHERE {binding} AND role = 'verifier' AND %s = ANY(flags) "
+            "AND (%s = ANY(flags)) = %s", (mark, doubles.FLAG, pairs)).fetchall()] or [run["id"]]
+        total = stage
     else:
         ids = [r[0] for r in conn.execute(
             f"SELECT id FROM maintenance_run r WHERE {binding} AND role = 'verifier' AND started_at <= %s "
@@ -106,18 +110,13 @@ def _verified(conn, run: dict, binding: str) -> dict:
         if run["id"] not in ids:
             ids.append(run["id"])
         total = stage
-    # the items the stage was given: a refuted record also gets a published recommendation on the semantic_doubt
-    # item the keeper itself creates when its chunk is sealed (verify._seal), and that follow-up is not one more
-    # answer. A doubt item another model left is real work of the stage (verify.NOT_OWN_CHECK issues it) and counts
-    from ..authorship import KEEPER_AGENT as KEEPER
-
+    # the answers of the stage: a refuted record also gets a published recommendation on the semantic_doubt item the
+    # keeper itself creates when its chunk is sealed (verify._seal), and that follow-up is not one more answer
     answered = (" FROM catalyst_verdict v JOIN review_item ri ON ri.id = v.review_item_id "
-                "WHERE v.run_id = ANY(%s::uuid[]) "
-                "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by IS NOT DISTINCT FROM %s) "
-                f"AND {review.visible_item()}")
-    seen = conn.execute("SELECT count(*)" + answered, (ids, KEEPER)).fetchone()[0]
+                f"WHERE v.run_id = ANY(%s::uuid[]) AND v.kind = 'verdict' AND {review.visible_item()}")
+    seen = conn.execute("SELECT count(*)" + answered, (ids,)).fetchone()[0]
     rows = conn.execute("SELECT ri.record_id" + answered + " ORDER BY v.created_at DESC, v.id DESC LIMIT %s",
-                        (ids, KEEPER, RECENT)).fetchall()
+                        (ids, RECENT)).fetchall()
     labels = _labels(conn, [r[0] for r in rows])
     if total is not None:
         seen = min(seen, total)
@@ -127,10 +126,14 @@ def _verified(conn, run: dict, binding: str) -> dict:
 
 def _events(conn, run_ids: list, since: datetime) -> tuple[list[dict], dict]:
     """The latest proposals and verdicts of this pass, each with the record it touched, and the counts."""
-    lp = " FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + link_review.visible_proposal()
-    ep = " FROM enrich_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + enrichment.visible_proposal()
+    counted = access.counted_sql("p.pending_reason")
+    lp = (f" FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND {counted} "
+          f"AND {link_review.visible_proposal()}")
+    ep = (f" FROM enrich_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND {counted} "
+          f"AND {enrichment.visible_proposal()}")
     rv = (" FROM link_review r JOIN link_proposal p ON p.id=r.proposal_id WHERE r.reviewer_run_id=ANY(%s::uuid[]) "
-          f"AND {link_review.visible_proposal()} AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}")
+          f"AND {access.counted_sql('r.void_reason')} AND {link_review.visible_proposal()} "
+          f"AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}")
     links = conn.execute("SELECT id, src_atom, created_at" + lp + " ORDER BY created_at DESC LIMIT %s",
                          (run_ids, RECENT)).fetchall()
     enrich = conn.execute("SELECT id, op, atoms[1], created_at" + ep + " ORDER BY created_at DESC LIMIT %s",
@@ -160,17 +163,10 @@ def progress(conn) -> dict:
     if st and st[0]:
         last = {"result": st[0], "reasons": list(st[1] or []), "finished_at": _iso(st[2])}
     if running is None:
-        if last and last["finished_at"] and last["result"] in ("done", "failed"):
-            # the runs of the pass that finished last: a recorded done or failed result always comes from a pass
-            # that started with its linker run, and every run of it (the reviewer, the verifier's chunks) ends
-            # before the result is written. So the pass is the latest linker run finished by then and what follows
-            # it, however long the reviewer and verify stages took
-            linker = conn.execute(
-                f"SELECT started_at FROM maintenance_run r WHERE {binding} AND role = 'linker' AND finished_at <= %s "
-                "ORDER BY started_at DESC LIMIT 1", (st[2],)).fetchone()
-            ids = [r[0] for r in conn.execute(
-                f"SELECT id FROM maintenance_run r WHERE {binding} AND finished_at <= %s AND started_at >= %s "
-                "ORDER BY started_at", (st[2], linker[0])).fetchall()] if linker else []
+        if last and last["finished_at"] and last["result"] in ("done", "partial", "failed"):
+            # the runs of the pass that finished last: every run of it ends before its result is written, however
+            # long its stages took
+            ids = runs.pass_runs(conn, until=st[2])
             if ids:
                 start = conn.execute("SELECT min(started_at) FROM maintenance_run WHERE id = ANY(%s::uuid[])",
                                      (ids,)).fetchone()[0]

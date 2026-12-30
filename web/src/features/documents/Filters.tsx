@@ -1,50 +1,76 @@
-// The filters and the search of «Документы» (lit-17a): «Все», «Черновики», «Не найдены», «С копией»,
-// «С предложениями», «Без места», and «Поиск». One filter at a time; the search waits for a short pause in typing.
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
-import { type DocumentFilter, FILTERS } from "./useDocuments";
+import { Select } from "../../ui/Select";
+import type { DocumentFilter } from "./useDocuments";
 
 export function Filters({
   filter,
+  counts,
   onFilter,
+  words,
+  onWords,
   onSearch,
 }: {
   filter: DocumentFilter;
+  counts: Partial<Record<DocumentFilter, number>>;
   onFilter: (f: DocumentFilter) => void;
+  words: string;
+  onWords: (text: string) => void;
   onSearch: (q: string) => void;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
   useEffect(() => {
-    const timer = setTimeout(() => onSearch(text.trim()), 250);
+    const timer = setTimeout(() => onSearch(words.trim()), 250);
     return () => clearTimeout(timer);
-  }, [text, onSearch]);
+  }, [words, onSearch]);
+  const tabs: DocumentFilter[] = ["all"];
+  if (counts.removed || filter === "removed") tabs.push("removed");
+  if (!tabs.includes(filter)) tabs.push(filter);
+  const label = (id: DocumentFilter) => [t(`docs.filter.${id}`), counts[id]].join(" ").trim();
   return (
     <div className="docs-filters">
-      <fieldset className="docs-filters__set" aria-label={t("filters.title")}>
-        {FILTERS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            className="docs-filter"
-            aria-pressed={filter === f}
-            onClick={() => onFilter(f)}
-          >
-            {t(`docs.filter.${f}`)}
-          </button>
-        ))}
-      </fieldset>
-      <label className="docs-search">
-        <Icon name="search" size={14} />
+      {tabs.length > 1 && (
+        <>
+          <fieldset className="docs-filters__set" aria-label={t("filters.title")}>
+            {tabs.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="docs-filter"
+                aria-pressed={id === filter}
+                onClick={() => onFilter(id)}
+              >
+                {label(id)}
+              </button>
+            ))}
+          </fieldset>
+          <div className="docs-filters__small">
+            <Select
+              label={t("filters.title")}
+              value={filter}
+              onChange={(id) => onFilter(id as DocumentFilter)}
+            >
+              {tabs.map((id) => (
+                <option key={id} value={id}>
+                  {label(id)}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </>
+      )}
+      <span className="docs-filters__search">
+        <Icon name="search" />
         <input
+          className="fld docs-search"
           type="search"
-          value={text}
-          aria-label={t("docs.search")}
-          placeholder={t("docs.search")}
-          onChange={(e) => setText(e.target.value)}
+          value={words}
+          aria-label={t("docs.page.search")}
+          placeholder={t("docs.page.search")}
+          onChange={(e) => onWords(e.target.value)}
         />
-      </label>
+      </span>
     </div>
   );
 }

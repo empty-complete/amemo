@@ -1,16 +1,21 @@
 """«Прочитать» в разделе Zotero против поддельного Zotero (литература, lit-34a; спецификация 9.1–9.3): П9.1 (чтение),
 П9.2, П9.4, П9.7, П9.17, П9.29. Тесты с базой идут только в CI; настоящий Zotero не нужен."""
+import asyncio
 import hashlib
 import shutil
+import socket
 import time
+from types import SimpleNamespace
 
 import pytest
 
+import contract
 import fake_zotero
-from amemo import objects
+from amemo import doc_jobs, objects
+from amemo.zotero import client, read
 from amemo.zotero import map as zmap
-from amemo.zotero import read
-from test_service_write import PERSON
+from amemo.zotero.client import ZoteroError
+from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
 
@@ -35,7 +40,8 @@ def cards(kb) -> dict:
 
 
 def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
-    assert read.connect(base=zotero.base) == {"state": "ready", "version": "10.0.11"}
+    found = read.connect(base=zotero.base)
+    assert found["state"] == "ready" and found["version"] == "10.0.11" and found["count"] > 0
     zotero.no_version = True
     assert read.connect(base=zotero.base)["state"] == "version"
     zotero.no_version, zotero.status = False, 403
@@ -44,6 +50,46 @@ def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
     assert read.connect(base=zotero.base)["state"] == "silent"        # оборвал — не значит закрыт
     zotero.close()
     assert read.connect(base=zotero.base)["state"] == "closed"
+
+
+def test_the_line_of_the_section_does_not_wait_for_a_silent_zotero(monkeypatch):
+    monkeypatch.setattr(client, "LOOK", 0.2)
+    with socket.create_server(("127.0.0.1", 0)) as quiet:             # соединение есть, ответа нет
+        began = time.monotonic()
+        assert read.connect(base=f"http://127.0.0.1:{quiet.getsockname()[1]}/api/")["state"] == "silent"
+    assert time.monotonic() - began < 5
+
+
+def test_zotero_is_asked_while_no_connection_of_the_database_is_held(monkeypatch):
+    """The switch did not turn on: the open section asked Zotero with a connection of the pool in hand."""
+    from amemo.service import http_zotero, problems
+    held, asked = [], []
+
+    async def call(request, operation):
+        held.append(operation)
+        try:
+            return operation(None)
+        finally:
+            held.pop()
+
+    def busy(conn, *, agent):
+        raise read.ReadError("zotero_busy", "")
+    monkeypatch.setattr(http_zotero, "_call", call)
+    monkeypatch.setattr(http_zotero.session, "person_only", lambda *a: None)
+    monkeypatch.setattr(read, "settings", lambda conn: {"enabled": True})
+    for name in ("require_on", "ready"):
+        monkeypatch.setattr(read, name, lambda conn: None)
+    monkeypatch.setattr(read, "start", busy)
+    for name in ("connect", "collections", "groups", "reach"):
+        monkeypatch.setattr(read, name, lambda name=name, **at: asked.append((name, bool(held))))
+    state = SimpleNamespace(store=None, settings=SimpleNamespace(docs=None), pool=None)
+    request = SimpleNamespace(query_params={"check": "1"}, app=SimpleNamespace(state=state),
+                              state=SimpleNamespace(agent=PERSON))
+    asyncio.run(http_zotero.get_zotero(request))
+    asyncio.run(http_zotero.get_collections(request))
+    with pytest.raises(problems.Problem):
+        asyncio.run(http_zotero.read_now(request))
+    assert asked == [("connect", False), ("collections", False), ("groups", False), ("reach", False)]
 
 
 def test_an_item_in_a_third_language_gets_a_label_slot_of_ru_or_en():
@@ -85,6 +131,13 @@ def test_the_title_of_an_attachment_without_a_parent_is_the_file_name_without_it
     assert title("СП 20.13330.2016", "СП 20.13330.2016") == "СП 20.13330.2016"
 
 
+@pytest.mark.parametrize("groups", ["group:42", ["user"], ["group:"], ["group:4x"], [42]])
+def test_a_wrong_group_is_refused_before_the_base(groups):
+    with pytest.raises(read.ReadError) as refused:
+        read.set_settings(None, {"groups": groups})
+    assert refused.value.code == "bad_request"
+
+
 # --- с базой
 
 
@@ -94,9 +147,19 @@ def test_p9_1_switched_off_amemo_asks_zotero_nothing(kb, store, docs, zotero):
         read.read(kb, store, docs, agent=PERSON, base=zotero.base)
     assert refused.value.code == "zotero_off"
     with pytest.raises(read.ReadError):
-        read.collections(kb, base=zotero.base)
+        read.require_on(kb)
     read.set_settings(kb, {"whole": True})                    # выбор без переключателя тоже ничего не спрашивает
     assert zotero.requests == []
+
+
+def test_stop_before_the_first_page_releases_the_reader_without_writing_cards(kb, store, docs, zotero):
+    turn_on(kb)
+    job = read.start(kb, agent=PERSON)
+    doc_jobs.stop(kb, job)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base, job=job)
+    assert read.settings(kb)["job"]["state"] == "stopped" and not cards(kb)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert read.settings(kb)["count"] == len(cards(kb)) == 4
 
 
 def test_p9_1_the_whole_library_gives_cards_and_places_without_reading_a_file(kb, store, docs, zotero):
@@ -132,11 +195,62 @@ def test_p9_1_a_picked_collection_brings_its_items_with_their_attachments(kb, st
     assert not zotero.seen("GET", "/api/users/0/items/B2C3D4E5")
 
 
-def test_p9_2_an_unticked_group_library_is_not_read(kb, store, docs, zotero):
-    turn_on(kb)
-    kb.execute("INSERT INTO zotero_link (library, enabled, whole) VALUES ('group:42', false, true)")
+def test_p9_2_only_a_ticked_group_library_is_read(kb, store, docs, zotero):
+    book, report = zotero.items()["B2C3D4E5"], zotero.items()["R2S3T4U5"]
+    zotero.add_group(42, "Лаборатория", [book])
+    zotero.add_group(57, "Чужая", [report])
+    turn_on(kb, whole=False)
+    read.set_settings(kb, {"groups": ["group:42"]})                   # a group alone is enough to read
+    got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert (got["new"], got["failed"]) == (1, 0)
+    assert not zotero.seen("GET", "/api/groups/57") and not zotero.seen("GET", "/api/users/0/items")
+    read.set_settings(kb, {"whole": True})
     read.read(kb, store, docs, agent=PERSON, base=zotero.base)
-    assert not [r for r in zotero.requests if "/groups/" in r.path]
+    items = kb.execute("SELECT library FROM zotero_item WHERE item_key = 'B2C3D4E5' AND attachment_key = '' "
+                       "ORDER BY library").fetchall()
+    assert items == [("group:42",), ("user",)]                        # one key in two libraries is two items
+    [group] = read.set_settings(kb, {"groups": []})["groups"]
+    assert group["enabled"] is False and group["read_at"]
+    zotero.requests.clear()
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert not zotero.seen("GET", "/api/groups/")
+    assert kb.execute("SELECT count(*) FROM zotero_item WHERE library = 'group:42' AND atom_id IS NOT NULL "
+                      "AND gone_at IS NULL").fetchone()[0] == 1       # the cards of an unticked group stay
+
+
+def test_a_left_group_and_a_deleted_collection_do_not_stop_the_reading(kb, store, docs, zotero):
+    zotero.add_group(42, "Лаборатория", [zotero.items()["B2C3D4E5"]])
+    turn_on(kb, whole=False, picked=["C2D3E4F5", "C9D9E9F9"])
+    read.set_settings(kb, {"groups": ["group:42", "group:57"]})
+    got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert (got["new"], got["failed"]) == (3, 2)
+    assert read.settings(kb)["job"]["state"] == "done"
+
+
+def test_a_tick_through_the_service_leaves_what_was_not_sent(start, kb, zotero, monkeypatch):
+    from amemo.service import http_zotero
+    monkeypatch.setattr(http_zotero, "BASE", zotero.base)
+    zotero.add_group(42, "Лаборатория")
+    person = start(person=True)
+    assert person.put(f"{V1}/zotero", json={"enabled": True}).status_code == 200
+
+    def pick(body):
+        contract.check_request(body, "/zotero/pick", "post")
+        return contract.check(person.post(f"{V1}/zotero/pick", json=body), "/zotero/pick", "post")
+    pick({"whole": False, "picked": ["C2D3E4F5"]})
+    got = pick({"groups": ["group:42"]})
+    assert (got["picked"], got["whole"]) == (["C2D3E4F5"], False)
+    assert got["groups"] == [{"library": "group:42", "enabled": True, "read_at": None, "count": 0}]
+    assert pick({"whole": True, "picked": []})["groups"] == got["groups"]
+    listed = contract.check(person.get(f"{V1}/zotero/collections"), "/zotero/collections")
+    assert listed["groups"] == [{"library": "group:42", "name": "Лаборатория"}]
+
+    def refuse(**kw):
+        raise ZoteroError("refused")
+    monkeypatch.setattr(client, "groups", refuse)
+    listed = contract.check(person.get(f"{V1}/zotero/collections"), "/zotero/collections")
+    assert listed["groups"] is None and len(listed["collections"]) == 2
+    assert person.post(f"{V1}/zotero/send/preview", json={"library": "group:42"}).status_code == 400
 
 
 def test_p9_4_three_thousand_items_give_cards_within_a_minute(kb, store, docs, tmp_path):
@@ -189,6 +303,24 @@ def test_p9_29_zotero_without_the_minus_filter_still_gives_no_note_cards(kb, sto
     got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
     assert got["new"] == 4
     assert "Список на лето: две книги о стекле." not in str(cards(kb))
+
+
+def test_stop_between_batches_leaves_the_first_card_matched(kb, store, docs, monkeypatch):
+    monkeypatch.setattr(read, "BATCH", 1)
+    bib = {"title": "Waves", "type": "article-journal", "DOI": "10.5555/waves"}
+    plan = {"body": read._body(bib, "Waves", None, "@one")}
+    read._write_cards(kb, store, docs, [plan], agent=PERSON)
+    kept = []
+
+    def step():
+        if kept:
+            raise read._Stopped
+
+    with pytest.raises(read._Stopped):
+        read._write_cards(kb, store, docs, [plan, plan], agent=PERSON,
+                          keep=lambda p, atom: kept.append(atom), step=step)
+    assert len(kept) == 1
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (kept[0],)).fetchone()[0] == "superseded"
 
 
 def test_an_interrupted_reading_leaves_no_card_without_its_key(kb, store, docs, zotero, monkeypatch):

@@ -1,9 +1,8 @@
-/* The paid-key question in the chat, a revision report and Settings: the answers are buttons in one row with a
-   gap, wrapping on a phone; the free answer comes first, the paid one apart from it. */
+/* What a job waits for, in the talk, in a report and in Settings: one sentence and the answers under it. */
 .resource-decision {
   display: grid;
-  gap: var(--s-2xs);
-  margin: var(--s-2xs) 0;
+  gap: var(--s-xs);
+  margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
@@ -11,11 +10,6 @@
 }
 .resource-decision > p {
   margin: 0;
-}
-.resource-decision__acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
 }
 /* In Settings several jobs can wait at once: each block starts with which job it is. */
 .resource-decision__job {
@@ -25,9 +19,17 @@
   border-top: 1px solid var(--border);
   padding-top: var(--s-xs);
 }
-.resource-decision__acts {
-  align-items: center;
+.resource-decision > .cat-acts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
 }
-.resource-decision__stop {
-  margin-left: auto;
+/* Three choices keep equal widths too, without making the paid one wider than the others. */
+.resource-decision > .cat-acts:has(> :last-child:nth-child(odd)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.resource-decision > .cat-acts > .button {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

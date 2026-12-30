@@ -4,7 +4,8 @@ import shutil
 
 import pytest
 
-from amemo import api, copies, moved, objects
+import contract
+from amemo import api, copies, held, moved, objects, places
 from amemo.ids import uuid7
 from amemo.service import tickets
 from samples import make_pdf
@@ -51,6 +52,51 @@ def test_find_folder_binds_the_documents_not_found(pg, store, tmp_path):
     assert objects.file_state(pg, store, a.object_id, a.n) == "in_place"
 
 
+def test_a_search_that_a_limit_stopped_says_so(pg, store, tmp_path, monkeypatch):
+    """«Найти», «Проверить файлы» and opening stopped at a limit of the folder and called the file not found."""
+    v = _add(pg, store, make_pdf(tmp_path / "old" / "a.pdf", [PAGE]))
+    deep = tmp_path / "docs" / "глубже"
+    deep.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "x.txt").write_text("x", encoding="utf-8")
+    shutil.move(tmp_path / "old" / "a.pdf", deep / "a.pdf")
+    with monkeypatch.context() as m:
+        m.setattr(moved, "FOLDER_MAX", 0)
+        m.setattr(held, "SEARCH_MAX", 0)
+        found, opened = [], []
+        assert moved.find_folder(pg, store, tmp_path / "docs", agent="person:ann", cut=found) == (0, 1)
+        assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 1, "changed": 0, "cut": True}
+        with pytest.raises(objects.NotHere):
+            objects.locate(pg, store, v.object_id, v.n, cut=opened)
+        assert found == opened == [True]
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 0}
+
+
+def test_opening_a_lost_file_says_that_not_every_folder_was_searched(serve, pg, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    deep = tmp_path / "docs" / "глубже"
+    deep.mkdir(parents=True)
+    (tmp_path / "docs" / "x.txt").write_text("x", encoding="utf-8")
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
+    added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
+    shutil.move(file, deep / "отчёт.pdf")
+    url, body = f"/api/v1/documents/{added['id']}/open", {"version": added["version"]}
+    content = f"/api/v1/objects/{added['id']}/versions/{added['version']}/content"
+    tab = {"Accept": "text/html,*/*;q=0.8", "Accept-Language": "ru"}
+    with monkeypatch.context() as m:
+        m.setattr(held, "SEARCH_MAX", 0)
+        lost = client.post(url, json=body)
+        look, asked, line = client.head(content), client.get(content), client.get(content, headers=tab)
+    assert lost.status_code == 404 and lost.json()["cut"] is True, lost.text
+    # the panel of a source asks by HEAD: no body, so the header says it; a tab of the browser gets the words
+    assert look.status_code == 404 and look.headers["x-amemo-cut"] == "1"
+    assert contract.check(asked, "/objects/{id}/versions/{n}/content")["cut"] is True
+    assert (line.status_code, line.text) == (404, "Файл не найден. Искали не везде.")
+    assert client.post(url, json=body).status_code == 200
+    assert "x-amemo-cut" not in client.head(content).headers
+
+
 def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
     client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
@@ -92,11 +138,11 @@ def test_another_file_met_by_locate_joins_the_card_by_the_same_ticket(serve, pg,
     assert {f["object"] for f in card["files"]} == {added["id"], second["id"]}
 
 
-def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
+def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_catalyst_can_compare_the_record(
         pg, pg2, monkeypatch, store, store2, docs, tmp_path):
-    """П7.7: подборка без файлов — источник no_file и пункт imported; «Указать» тот же файл — своя сверка даёт ok,
-    пункт закрыт."""
-    from amemo import bundle, lookup
+    """П7.7: подборка без файлов — источник no_file, пункт imported ждёт молча; «Указать» тот же файл — своя сверка
+    даёт ok, и пункт сам переходит Каталисту: запись всё ещё needs_review, закрыть её вопрос может только сравнение."""
+    from amemo import bundle, lookup, review
     from test_bundle_import import OTHER, _export, _prepare, _seed, _source_row
 
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
@@ -105,13 +151,14 @@ def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
     r = bundle.import_(pg2, store2, tmp_path / "bare", agent=OTHER)
     assert _source_row(pg2, refs["@m"]) == ("no_file", None)
     [item] = [q for q in r.queued if q["reason"] == "imported"]
+    assert review.lane(pg2, item["id"]) == "quiet"
     oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
     elsewhere = tmp_path / "elsewhere" / "заметка.md"
     elsewhere.parent.mkdir()
     shutil.copyfile(docs / "заметка.md", elsewhere)
     moved.bind(pg2, store2, oid, 1, elsewhere, agent="person:ann")
     assert _source_row(pg2, refs["@m"])[0] == "ok"
-    assert pg2.execute("SELECT state FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0] == "done"
+    assert review.item(pg2, item["id"])["state"] == "queued" and review.lane(pg2, item["id"]) == "catalyst"
 
 
 def test_a_known_file_renamed_onto_another_path_is_not_a_new_version_of_it(pg, store, tmp_path):
@@ -215,3 +262,32 @@ def test_find_binds_every_file_even_when_the_own_check_fails(pg, store, tmp_path
     shutil.move(tmp_path / "new" / "a.pdf", tmp_path / "a.pdf")
     moved.bind(pg, store, a.object_id, a.n, tmp_path / "a.pdf", agent="person:ann")
     assert objects.file_state(pg, store, a.object_id, a.n) == "in_place"
+
+
+def test_opening_a_source_notices_a_file_changed_at_its_place(serve, pg, store, tmp_path, monkeypatch):
+    """The source of a file edited a moment ago said «Файл не найден» until «Проверить файлы»: its look reads the file
+    anew. The other bytes are not served for the quote, unless the text is the same."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # amemo holds the bytes of a file in a temporary folder
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
+    added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
+    url = f"/api/v1/objects/{added['id']}"
+
+    def states():
+        return [v["state"] for v in client.get(url).json()["versions"]]
+    make_pdf(file, [PAGE + "<p>Добавлены данные за февраль.</p>"])
+    with pytest.raises(api.CopyMissing):
+        api.object_content(pg, store, added["id"], 1)                  # not for the person: the file is not read
+    assert states() == ["not_found"]
+    assert client.head(f"{url}/versions/1/content").status_code == 404
+    assert states() == ["not_found", "in_place"]
+    second = file.read_bytes()
+    file.write_bytes(second + b"\n% saved again\n")
+    got = client.get(f"{url}/versions/2/content")
+    assert got.status_code == 200 and got.content == file.read_bytes()
+    assert states() == ["not_found", "not_found", "in_place"]
+    # the earlier bytes put back are no new version; the text is the same, so the first look already shows it
+    file.write_bytes(second)
+    assert client.head(f"{url}/versions/3/content").status_code == 200
+    assert states() == ["not_found", "in_place", "not_found"]

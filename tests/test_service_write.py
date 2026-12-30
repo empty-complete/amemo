@@ -148,6 +148,25 @@ def test_submit_by_the_model_goes_through_the_check(start, kb):
     assert agent == MODEL
 
 
+def test_a_label_that_retells_the_record_is_refused_to_a_program_only(start):
+    """HTTP — внешний вход: как написана запись, судится у программы (amemo/check/writing.py), а не у человека."""
+    long = fact(label="Кронштейн крепится к закладной одним анкером, а не двумя, потому что плита тонкая и слабая")
+    body = problem(post_submit(start(), batch(long)), 422, "check_rejected", "/submit", "post")
+    refused = [(i["code"], i["path"]) for i in body["issues"] if i["severity"] == "violation"]
+    assert refused == [("label_long", "label.ru")]
+    assert post_submit(start(person=True), batch(long)).status_code == 200
+
+
+def test_the_layout_of_a_text_is_tidied_for_a_program_only(start, kb):
+    """HTTP: оформление поправляется у программы (amemo/textform.py); текст человека — буква в букву."""
+    text = "Нужно:\n• анкер\n• плита"
+    for person, shown in ((False, "Нужно:\n\n- анкер\n- плита"), (True, text)):
+        payload = fact(label=f"Кронштейн {'человека' if person else 'программы'}", body={"ru": text})
+        done = contract.check(post_submit(start(person=person), batch(payload)), "/submit", "post")
+        assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_revision WHERE id = %s",
+                          (done["records"][0]["revision_id"],)).fetchone()[0] == shown
+
+
 def test_submit_by_the_person_is_verified(start):
     body = contract.check(post_submit(start(person=True), batch(fact())), "/submit", "post")
     assert body["records"][0]["status"] == "verified" and body["queued"] == [] and body["complete"] is True
@@ -194,6 +213,14 @@ def test_revert_changeset_person_only(start, kb, store, docs):
         "deprecated"
     problem(start(person=True).post(f"{V1}/changesets/{uuid7()}/revert", json={}), 404, "not_found",
             "/changesets/{id}/revert", "post")
+    # «Отменить» at once — or after a restart of the service: the way back is kept in the base
+    back, path = f"{V1}/changesets/{cs}/revert/undo", "/changesets/{id}/revert/undo"
+    problem(start().post(back), 403, "forbidden", path, "post")
+    assert body["undoable"] is True
+    assert contract.check(start(person=True).post(back), path, "post") == {"undone": 1, "links": 0, "skipped": []}
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (made.records[0]["record_id"],)).fetchone()[0] == \
+        made.records[0]["status"]
+    problem(start(person=True).post(back), 409, "already_undone", path, "post")
 
 
 def test_submit_edit_from_an_old_revision_is_422_revision_stale(start, kb, store, docs):
@@ -556,7 +583,7 @@ def queue(kb, store, docs):
         imported = review.insert_item(kb, "atom", other_id, pending.revision_id, "imported", changeset_id=None,
                                       details={"bundle": "подборка 1"}, agent=PERSON,
                                       at=datetime.now(timezone.utc))["id"]
-    (docs / NOTE2).write_text(NOTE2_MD + "\nДобавлено: бетон класса B25.\n", encoding="utf-8")
+    (docs / NOTE2).write_text(NOTE2_MD.replace("заранее", "до монтажа"), encoding="utf-8")
     note = objects.ingest(kb, store, docs, NOTE2, agent=PERSON)
     changed = kb.execute("SELECT id FROM review_item WHERE reason = 'source_changed' AND record_id = %s",
                          (other_id,)).fetchone()[0]
@@ -710,33 +737,17 @@ def test_person_decides_the_edit(start, queue, kb):
     assert current == 2
 
 
-def test_model_resolves_only_semantic_with_confidence(start, queue, kb):
-    """Модель решает только semantic, не свой пакет и с уверенностью; остальное — 403 или 400 (библиотека)."""
+def test_a_program_gets_nothing_to_confirm_in_the_own_amemo(start, queue, kb):
+    """Записи сравнивает Каталист, подтверждают он и человек: программа не решает ничего, и ничего не записано."""
     model = start()
-    problem(resolve(model, queue["semantic"], outcome="confirmed"), 400, "review_bad", "/review/items/{id}/resolve",
-            "post")                                                       # без confidence
-    problem(resolve(model, queue["audit"], outcome="confirmed", confidence=0.9), 403, "review_forbidden",
-            "/review/items/{id}/resolve", "post")
-    problem(resolve(model, queue["edit"], outcome="confirmed", confidence=0.9), 403, "review_forbidden",
-            "/review/items/{id}/resolve", "post")
-    body = contract.check(resolve(model, queue["semantic"], outcome="confirmed", confidence=0.95),
-                          "/review/items/{id}/resolve", "post")
-    assert body["status"] == "auto_verified"
-    method = kb.execute("SELECT method, agent, confidence FROM verification WHERE id = %s",
-                        (body["verification_id"],)).fetchone()
-    assert method == ("llm_judge", MODEL, 0.95)
-    # свой пакет модель не подтверждает
-    own = contract.check(model.post(f"{V1}/submit", json=batch(fact("@o", label="Шаг анкеров 200 мм"))), "/submit",
-                         "post")
-    item = next(q["id"] for q in own["queued"] if q["reason"] == "semantic")
-    problem(resolve(model, item, outcome="confirmed", confidence=0.95), 403, "review_forbidden",
-            "/review/items/{id}/resolve", "post")
-
-
-def test_model_doubt_goes_to_the_person(start, queue):
-    body = contract.check(resolve(start(), queue["semantic"], outcome="uncertain", confidence=0.4),
-                          "/review/items/{id}/resolve", "post")
-    assert body["status"] == "needs_review" and len(body["queued"]) == 1
+    for item in (queue["semantic"], queue["audit"], queue["edit"]):
+        body = problem(resolve(model, item, outcome="confirmed", confidence=0.95), 403, "review_forbidden",
+                       "/review/items/{id}/resolve", "post")
+        assert "Catalyst" in body["detail"]
+    problem(resolve(model, queue["semantic"]), 400, "bad_request", "/review/items/{id}/resolve", "post")
+    assert kb.execute("SELECT count(*) FROM verification").fetchone() == (0,)
+    assert kb.execute("SELECT DISTINCT state FROM review_item WHERE id = ANY(%s::uuid[])",
+                      ([queue["semantic"], queue["audit"], queue["edit"]],)).fetchall() == [("queued",)]
 
 
 def test_item_claimed_by_another_is_403(start, queue, kb):

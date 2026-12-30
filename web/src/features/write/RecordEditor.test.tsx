@@ -6,7 +6,7 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -14,25 +14,32 @@ import * as Y from "yjs";
 import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
-import { rememberCrystal } from "../crystals/choice";
-import { SharedText } from "../live/collab";
+import { typedService } from "../../test/typedService";
+import { rememberTarget } from "../crystals/choice";
+import { type Ended, SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
-import { loadDraft, saveDraft } from "./drafts";
+import { layDown } from "./asked";
+import { draftKey, loadDraft, ownDraftKey, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
-import { emptyDraft } from "./proposal";
+import { emptyDraft, fromPayload } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { landing, resetQueue, UNDO_MS } from "./submitQueue";
+import { type Batch, flushAll, landing, resetQueue, UNDO_MS, usePending, wayOf } from "./submitQueue";
+import * as uploads from "./uploadObject";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
 
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
-const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
-afterEach(() => {
+// an editor left with a text in it sends it: nothing of it goes into the next test
+afterEach(async () => {
+  cleanup();
+  await act(async () => {});
   resetQueue();
+  window.localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -52,6 +59,7 @@ async function startCut() {
     <RecordEditor
       initial={{ ...emptyDraft(), body }}
       draftKey="cut-fixture"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -108,17 +116,17 @@ test("закрытый редактор не получает отложенно
 test("своя заметка правится: заголовок → новая ревизия после окна отмены", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  const title = await screen.findByRole("textbox", { name: "Название" });
   await user.clear(title);
   await user.type(title, "Проверить мачту после бури");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   expect(
     await screen.findByRole("heading", { level: 1, name: "Проверить мачту после бури" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("версия 2")).toBeInTheDocument();
+  expect(await screen.findByText("2 версии")).toBeInTheDocument();
 });
 
 test("a #tag written in the body joins the tags in the pool's spelling; # completes from the pool", async () => {
@@ -133,8 +141,8 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
       sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
   const view = EditorView.findFromDOM(textbox);
   if (!view) throw new Error("Missing CodeMirror editor");
@@ -153,23 +161,30 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
       userEvent: "input.type",
     }),
   );
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(expect.arrayContaining(["Обход", "квартал-4"]));
   expect(sent[0]?.proposals[0]?.payload.tags).not.toContain("обход");
 });
 
-test("пустой заголовок — замечание проверки у поля, правка снова открыта", async () => {
+test("пустой заголовок — строка говорит, чего нет, а «Исправить» ведёт к полю с замечанием", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
-  await user.clear(await screen.findByRole("textbox", { name: "Заголовок" }));
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.clear(await screen.findByRole("textbox", { name: "Название" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Нет названия." })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Исправить" }));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: "Заголовок" })).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByText("Не записалось", { selector: ".sessline__words" })).toBeInTheDocument();
+  expect(screen.queryByText("amemo не принимает этот текст.")).toBeNull();
+  const title = screen.getByRole("textbox", { name: "Название" });
+  expect(title).toHaveAttribute("aria-invalid", "true");
+  await waitFor(() => expect(title).toHaveFocus());
 });
 
 const guidanceRu = 'Укажите  «A: B» и `field["code"]`.';
@@ -210,10 +225,13 @@ test.each([
   );
   await i18n.changeLanguage(locale);
   try {
-    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-    await user.click(await screen.findByRole("button", { name: i18n.t("edit.edit") }));
-    await user.click(await screen.findByRole("button", { name: i18n.t("edit.save") }));
+    await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: i18n.t("page.edit") }));
+    await user.type(await screen.findByRole("textbox", { name: i18n.t("edit.title") }), " 2");
+    await user.click(screen.getByRole("button", { name: i18n.t("page.done") }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+    await user.click(await screen.findByRole("button", { name: i18n.t("session.fix") }));
+    await screen.findByRole("textbox", { name: i18n.t("edit.title") });
     const alert = await screen.findByRole("alert");
     expect(language).toBe(locale);
     expect(alert).toBeVisible();
@@ -225,34 +243,34 @@ test.each([
   }
 });
 
-test("запись модели правится: подсказка о статусе; «Поставить на проверку» — в меню «Ещё»", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Ещё" }));
-  expect(await screen.findByRole("menuitem", { name: "Поставить на проверку" })).toBeInTheDocument();
-  expect(screen.getByRole("menuitem", { name: "Записать своё рядом" })).toBeInTheDocument();
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
-  expect(await screen.findByText(/статус не изменится/)).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
-});
+/** «Исходник» comes and goes by its key alone. */
+const toggleSource = () => fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
 
 test("смена вида подставляет форму шаблона; своё свойство переживает исходник", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
-  await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
+  // the starting text of a kind is for new records: a written one keeps its own to the letter
+  Object.assign(db.templates.find((x) => x.code === "decision") ?? {}, { start: { ru: "## Решили\n" } });
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  const text = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const words = text?.state.doc.toString();
+  await user.click(await screen.findByRole("button", { name: "Все поля" }));
+  const kind = await screen.findByRole("button", { name: "Вид: Заметка. Сменить" });
+  expect(kind).toHaveClass("fld");
+  expect(kind).not.toHaveClass("pill");
+  expect(kind.querySelector('i[aria-hidden="true"]')).toBeInTheDocument();
+  await user.click(kind);
   await user.click(await screen.findByRole("button", { name: "Решение" }));
-  expect(await screen.findByLabelText("Действует с")).toBeInTheDocument();
+  expect(await screen.findByLabelText("Действует")).toBeInTheDocument();
+  expect(words).toBeTruthy();
+  expect(text?.state.doc.toString()).toBe(words);
   await user.click(screen.getByRole("button", { name: "Свойство" }));
   await user.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
   await user.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
-  const kindRow = () =>
-    screen.getByText("Вид", { selector: ".editor__kind > span" }).parentElement as HTMLElement;
-  await user.click(within(kindRow()).getByRole("button", { name: "Исходник" }));
+  toggleSource();
   const src = await screen.findByLabelText("Исходник записи");
-  await waitFor(() => expect(src).toHaveTextContent("срочность: высокая"));
-  await user.click(within(kindRow()).getByRole("button", { name: "Исходник" }));
+  await waitFor(() => expect(src).toHaveTextContent("srochnost: высокая"));
+  toggleSource();
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
 });
 
@@ -295,7 +313,13 @@ test("@ in the editor offers people of the mention kind, also beyond the newest 
   setMentionKind("person");
   try {
     await renderWithApp(
-      <RecordEditor initial={emptyDraft()} draftKey="mention" onQueued={vi.fn()} onCancel={vi.fn()} />,
+      <RecordEditor
+        initial={emptyDraft()}
+        draftKey="mention"
+        session={onPage().session}
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
     );
     const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
     const view = EditorView.findFromDOM(textbox);
@@ -340,40 +364,119 @@ const CODE_BODY = [
   "Акцент темы — #7c5cff, вложенный #project/alpha, `#inline` и https://x.io/a#frag",
 ].join("\n");
 
+const KEY = draftKey("edit", N1);
+const FRESH = draftKey("new", "test");
+/** The text is packed, and its time to undo is over. */
+const goes = async (id = N1.slice(4)) => {
+  await waitFor(() => expect(wayOf(id)).toBe("waits"));
+  act(flushAll);
+};
+
+test("при правке записи одинаковые цитаты в PDF и по DOI уходят с разными источниками", async () => {
+  const quote = "Измерения у верхней опоры";
+  const first = {
+    object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+    object_version: 2,
+    selectors: [{ type: "page", value: "2" }],
+    quote,
+  };
+  const base = { kind: "note", label: "Обход", body: "Два измерения", sources: [first] };
+  const { session, done } = onPage(base);
+  const sent: Batch[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.clone().json()) as Batch);
+    }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const upload = vi.spyOn(uploads, "uploadObject").mockImplementationOnce(async () => {
+    await pending;
+    return {
+      id: "0193b7c2-5e1a-7d40-9f2e-0000000000ff",
+      kind: "file" as const,
+      media_type: "application/pdf",
+      original_name: "A.pdf",
+      versions: [{ n: 1, digest: "sha256:abc", size: 1, recorded_at: "2026-03-01T00:00:00Z" }],
+      uploaded_version: 1,
+    };
+  });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(
+      <RecordEditor
+        initial={fromPayload(base, undefined, "atom")}
+        recordId={N1}
+        base={base}
+        draftKey={KEY}
+        session={session}
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Добавить источник" }));
+    const picker = within(await screen.findByRole("dialog", { name: "Источник" }));
+    await user.upload(
+      picker.getByLabelText("Добавить файл", { selector: "input" }),
+      new File(["A"], "A.pdf", { type: "application/pdf" }),
+    );
+    expect(upload).toHaveBeenCalledTimes(1);
+    await user.click(picker.getByRole("button", { name: "Ссылка или DOI" }));
+    const identifier = "10.1234/tower";
+    await user.type(picker.getByRole("textbox", { name: "Ссылка или DOI" }), identifier);
+    await user.type(picker.getByRole("textbox", { name: /^Цитата —/ }), quote);
+    await act(async () => release());
+    await user.click(picker.getByRole("button", { name: "Добавить" }));
+    done();
+    await goes();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const record = sent[0]?.proposals[0];
+    expect(record?.record_id).toBe(N1.slice(4));
+    expect(record?.payload.sources).toEqual([first, { identifier, object_version: 1, quote }]);
+  } finally {
+    release();
+    upload.mockRestore();
+  }
+});
+
 async function codeEditor(sent: { proposals: { payload: { tags?: string[] } }[] }[]) {
   server.use(
     http.post("/api/v1/submit", async ({ request }) => {
       sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const user = userEvent.setup();
+  const base = { kind: "note", label: "Заметка", body: CODE_BODY, tags: ["старый"] };
+  const { session, done } = onPage(base);
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Заметка", body: CODE_BODY, values: { tags: ["старый"] } }}
       recordId={N1}
-      base={{ kind: "note", label: "Заметка", body: CODE_BODY, tags: ["старый"] }}
-      draftKey="code-body"
+      base={base}
+      draftKey={KEY}
+      session={session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  return user;
+  return { user, done };
 }
 
 test("saving a record with code, colours and nested tags in the body adds no tags", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
-  const user = await codeEditor(sent);
-  await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  const { user, done } = await codeEditor(sent);
+  await user.type(await screen.findByRole("textbox", { name: "Название" }), " о цвете");
+  done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый"]);
 });
 
 test("only #tags new to the body join, outside code, links and colours; a removed tag stays removed", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
-  const user = await codeEditor(sent);
+  const { user, done } = await codeEditor(sent);
   const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
   const view = EditorView.findFromDOM(textbox);
   if (!view) throw new Error("Missing CodeMirror editor");
@@ -388,8 +491,8 @@ test("only #tags new to the body join, outside code, links and colours; a remove
       userEvent: "input.type",
     }),
   );
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["новый", "area/sub"]);
 });
@@ -401,62 +504,67 @@ test("a #tag in a restored draft that the stored body lacks joins the tags; a ne
       sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   // the draft restored from localStorage already has #новый in the body, the stored record does not
+  const left = {
+    ...emptyDraft("note"),
+    label: "Заметка",
+    body: "Итог #старый #новый",
+    values: { tags: ["старый"] },
+  };
+  saveDraft(KEY, left);
+  const base = {
+    kind: "note",
+    label: "Заметка",
+    body: { ru: "Итог #старый", en: "Sum #old" },
+    tags: ["старый"],
+  };
+  const stored = onPage(base);
   const { unmount } = await renderWithApp(
     <RecordEditor
-      initial={{
-        ...emptyDraft("note"),
-        label: "Заметка",
-        body: "Итог #старый #новый",
-        values: { tags: ["старый"] },
-      }}
+      initial={left}
       recordId={N1}
-      base={{
-        kind: "note",
-        label: "Заметка",
-        body: { ru: "Итог #старый", en: "Sum #old" },
-        tags: ["старый"],
-      }}
-      draftKey="restored-edit"
+      base={base}
+      draftKey={KEY}
+      session={stored.session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
   await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  stored.done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "новый"]);
   unmount();
   // a new note restored from its draft: nothing is stored yet, so every #tag of the body is new
+  const { session, done } = onPage();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Новая", body: "Текст #квартал" }}
-      draftKey="restored-new"
+      draftKey={FRESH}
+      session={session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
   await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes(FRESH);
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]?.proposals[0]?.payload.tags).toEqual(["квартал"]);
 });
 
 test("a new tag in the field and in the body with another case is saved once", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
-  const user = await codeEditor(sent);
+  const { user, done } = await codeEditor(sent);
   const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
   const view = EditorView.findFromDOM(textbox);
   if (!view) throw new Error("Missing CodeMirror editor");
   await user.type(screen.getByRole("combobox", { name: "Теги" }), "квартал{Enter}");
   const end = view.state.doc.length;
   act(() => view.dispatch({ changes: { from: end, insert: "\nИтог #Квартал" }, userEvent: "input.type" }));
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "квартал"]);
 });
@@ -484,16 +592,21 @@ test.each([
   ["a draft saved without the picks still opens and links by name", undefined, TWIN_A],
 ])("%s", async (_name, wiki, dst) => {
   const sent = twins();
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const { session, done } = onPage();
   // a draft as it lies in localStorage: the released version wrote no `wiki`
   const stored = JSON.stringify({ ...emptyDraft("note"), label: "Обход", body: "См. [[Мачта]]", wiki });
   await renderWithApp(
-    <RecordEditor initial={JSON.parse(stored)} draftKey="twins" onQueued={vi.fn()} onCancel={vi.fn()} />,
+    <RecordEditor
+      initial={JSON.parse(stored)}
+      draftKey={FRESH}
+      session={session}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
   );
   await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes(FRESH);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.links?.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([dst]);
 });
@@ -506,6 +619,7 @@ test("picking a [[link]] stores the chosen record in the draft", async () => {
       <RecordEditor
         initial={emptyDraft("note")}
         draftKey="twins-pick"
+        session={onPage().session}
         onQueued={vi.fn()}
         onCancel={vi.fn()}
       />,
@@ -574,10 +688,10 @@ test("a restored draft of a record links to its linked record even when the link
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   try {
-    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-    await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+    await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: "Править" }));
     await screen.findByRole("textbox", { name: "Текст записи" });
-    await user.click(screen.getByRole("button", { name: "Записать" }));
+    await user.click(screen.getByRole("button", { name: "Готово" }));
     expect(answered).toBe(false);
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 3500));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -587,7 +701,7 @@ test("a restored draft of a record links to its linked record even when the link
   }
 });
 
-test("«Уже есть» ищет в кристалле переключателя — туда, куда пишется запись", async () => {
+test("«Уже есть» ищет в том кристалле, куда пишется запись", async () => {
   const LAB = "0193b7c2-0000-7000-8000-0000000000e1";
   db.crystals.push({
     id: LAB,
@@ -602,12 +716,13 @@ test("«Уже есть» ищет в кристалле переключате�
       return HttpResponse.json({ items: [] });
     }),
   );
-  rememberCrystal(LAB);
+  rememberTarget(LAB);
   try {
     await renderWithApp(
       <RecordEditor
         initial={{ ...emptyDraft("person"), label: "Иванов Пётр" }}
         draftKey="same-name-crystal"
+        session={onPage().session}
         onQueued={vi.fn()}
         onCancel={vi.fn()}
       />,
@@ -615,140 +730,61 @@ test("«Уже есть» ищет в кристалле переключате�
     await waitFor(() => expect(asked).toContain(LAB));
     expect(asked).not.toContain(null);
   } finally {
-    rememberCrystal(null);
+    rememberTarget(null);
   }
 });
 
-test("a shared text once written reads the record again, and stays open until «Выйти» (read-6 live-moved-4, spec-28 live-8)", async () => {
+test("«Готово» writes a shared text, reads the record again and closes its editor (read-6 live-moved-4)", async () => {
   const stale = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   const [onQueued, onCancel] = [vi.fn(), vi.fn()];
-  const together = {
-    shared: new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "R",
-      key: "K",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      slot: "ru",
-      post: async () => ({ ok: true, status: 200, json: null }),
-    }),
-    showing: true,
-    tick: 0,
-    question: null,
-    waiting: false,
-    apart: null,
-    ask: null,
-    answer: vi.fn(),
-    save: vi.fn().mockResolvedValue("saved"),
-    leave: vi.fn(),
-    refused: null,
-    unsaved: null,
-    goOn: vi.fn(),
-    drop: vi.fn(),
-  } as unknown as Together;
+  const { together, save } = savedShared();
+  const { session, done } = onPage();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), body: "общий" }}
       draftKey="shared-fixture"
       recordId={N1}
+      session={session}
       together={together}
       onQueued={onQueued}
       onCancel={onCancel}
     />,
   );
+  await screen.findByRole("textbox", { name: "Название" });
   stale.mockClear();
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Записать" }));
-  await waitFor(() => expect(stale).toHaveBeenCalledWith({ queryKey: ["record"] }));
-  expect(together.save).toHaveBeenCalled();
+  done();
+  await waitFor(() => expect(together.save).toHaveBeenCalled());
+  expect(onCancel).not.toHaveBeenCalled();
+  save.finish("saved");
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(stale).toHaveBeenCalledWith({ queryKey: ["record"] });
   stale.mockRestore();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Записать" })).toBeEnabled());
-  expect(screen.getByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
   expect(onQueued).not.toHaveBeenCalled();
-  expect(together.leave).not.toHaveBeenCalled();
-  // written: nothing to ask about
-  await user.click(screen.getByRole("button", { name: "Выйти" }));
-  expect(onCancel).toHaveBeenCalled();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-test("while its room has not opened, the ordinary editor stays with its text (read-11 live-documents-2)", async () => {
-  const together = {
-    shared: new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "R",
-      key: "K",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      slot: "ru",
-      post: async () => ({ ok: true, status: 200, json: null }),
-    }),
-    showing: false,
-    tick: 0,
-    question: null,
-    waiting: false,
-    apart: null,
-    ask: null,
-    answer: vi.fn(),
-    save: vi.fn(),
-    leave: vi.fn(),
-    refused: null,
-    unsaved: null,
-    goOn: vi.fn(),
-    drop: vi.fn(),
-  } as unknown as Together;
+test("a room that has not opened holds nothing up: «Готово» ends the ordinary text", async () => {
+  const { together } = savedShared();
+  const { session, done } = onPage();
+  const onQueued = vi.fn();
+  const key = draftKey("edit", N1);
   await renderWithApp(
     <RecordEditor
-      initial={{ ...emptyDraft(), body: "свой текст" }}
-      draftKey="shared-joining"
+      initial={{ ...emptyDraft(), label: "Мачта", body: "свой текст" }}
+      draftKey={key}
       recordId={N1}
-      together={together}
-      onQueued={vi.fn()}
+      session={session}
+      together={{ ...together, showing: false }}
+      onQueued={onQueued}
       onCancel={vi.fn()}
     />,
   );
   expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("свой текст");
-  // nor is the room's text written without it
-  await userEvent.setup().click(screen.getByRole("button", { name: "Записать" }));
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Название" }), " М-2");
+  done();
+  expect(onQueued).toHaveBeenCalledTimes(1);
+  expect(loadDraft(key)).toMatchObject({ label: "Мачта М-2", session: { state: "ended" } });
   expect(together.save).not.toHaveBeenCalled();
-});
-
-test("the question of another stands in the foot at «Записать», not above a long text (spec-27 live-7)", async () => {
-  const answer = vi.fn();
-  const together = {
-    shared: null,
-    showing: false,
-    body: null,
-    tick: 0,
-    question: "Борис, Вера",
-    waiting: false,
-    apart: null,
-    ask: null,
-    answer,
-    save: vi.fn(),
-    leave: vi.fn(),
-    refused: null,
-    unsaved: null,
-    goOn: vi.fn(),
-    drop: vi.fn(),
-  } as unknown as Together;
-  await renderWithApp(
-    <RecordEditor
-      initial={{ ...emptyDraft(), body: "строка\n".repeat(60) }}
-      draftKey="question-fixture"
-      recordId={N1}
-      together={together}
-      onQueued={vi.fn()}
-      onCancel={vi.fn()}
-    />,
-  );
-  const question = await screen.findByText("Борис, Вера: вместе?");
-  const foot = question.closest(".editor__foot");
-  expect(foot).toHaveClass("editor__foot--stick");
-  expect(within(foot as HTMLElement).getByRole("button", { name: "Записать" })).toBeInTheDocument();
-  await userEvent.setup().click(within(foot as HTMLElement).getByRole("button", { name: "Вместе" }));
-  expect(answer).toHaveBeenCalledWith(true);
-  expect(screen.getAllByText("Борис, Вера: вместе?")).toHaveLength(1);
 });
 
 test("beside a shared text the ordinary draft keeps the body of before, and «Исходник» is away (read-13 live-0)", async () => {
@@ -787,6 +823,7 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
     <RecordEditor
       initial={{ ...emptyDraft(), body: "до общего" }}
       draftKey="shared-draft"
+      session={onPage().session}
       recordId={N1}
       together={together}
       onQueued={vi.fn()}
@@ -797,8 +834,9 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
   expect(body).toHaveTextContent("общий текст");
   expect(typed.current?.()?.text).toBe("общий текст");
   await waitFor(() => expect(settle).toHaveBeenCalled());
-  expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull();
-  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
+  toggleSource();
+  expect(screen.queryByLabelText("Исходник записи")).toBeNull();
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Название" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-draft")).toMatchObject({ label: "Мачта", body: "до общего" }));
   shared.leave();
 });
@@ -813,6 +851,7 @@ function Leaving({ together, way }: { together: Together; way: Way }) {
     <RecordEditor
       initial={{ ...emptyDraft(), body: "до общего" }}
       draftKey="shared-away"
+      session={onPage().session}
       recordId={N1}
       together={on ? together : { ...together, shared: null, showing: false, body: null }}
       onQueued={vi.fn()}
@@ -853,7 +892,7 @@ test("a shared text that leaves an open editor gives back the text of before (re
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Текст записи" })).toHaveTextContent("до общего"),
   );
-  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Название" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-away")).toMatchObject({ label: "Мачта", body: "до общего" }));
   shared.leave();
 });
@@ -868,6 +907,7 @@ function Moving({ together, again }: { together: Together; again: Again }) {
     <RecordEditor
       initial={{ ...emptyDraft(), body: "до общего" }}
       draftKey="shared-moved"
+      session={onPage().session}
       recordId={N1}
       together={together}
       onQueued={vi.fn()}
@@ -949,6 +989,7 @@ function savedShared() {
         }),
     ),
     leave: vi.fn(),
+    keep: () => true,
     refused: null,
     unsaved: null,
     goOn: vi.fn(),
@@ -957,43 +998,71 @@ function savedShared() {
   return { together, save };
 }
 
-test("nothing can be typed while a shared text is saved; «Выйти» stays (read-9 live-screens-3)", async () => {
+test("nothing can be typed while a shared text is saved (read-9 live-screens-3)", async () => {
   const { together, save } = savedShared();
+  const { session, done } = onPage();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), body: "общий" }}
       draftKey="shared-busy"
       recordId={N1}
+      session={session}
       together={together}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   expect(title.closest("[inert]")).toBeNull();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Записать" }));
+  done();
   await waitFor(() => expect(title.closest("[inert]")).not.toBeNull());
-  expect(screen.getByRole("button", { name: "Выйти" }).closest("[inert]")).toBeNull();
   save.finish("moved");
-  await waitFor(() => expect(title.closest("[inert]")).toBeNull());
+  await waitFor(() => expect(title.closest("[inert]")).toBeNull()); // not written: the editor stays with the text
+});
+
+test("a shared text of a card an older server would cut: the page is told why", async () => {
+  const { together, save } = savedShared();
+  const { session, done } = onPage();
+  const onNotWritten = vi.fn();
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "общий" }}
+      draftKey="shared-older-server"
+      recordId={N1}
+      session={session}
+      together={together}
+      onNotWritten={onNotWritten}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Название" });
+  done();
+  await waitFor(() => expect(together.save).toHaveBeenCalled());
+  await act(async () => save.finish("old_server"));
+  await waitFor(() => expect(onNotWritten).toHaveBeenLastCalledWith("old_server"));
 });
 
 test("the answer to a shared save closes no other editor and drops no newer draft (read-22 editor-4)", async () => {
   const { together, save } = savedShared();
+  const { session, done } = onPage();
   const onQueued = vi.fn();
   const { unmount } = await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), body: "общий" }}
       draftKey="shared-later"
       recordId={N1}
+      session={session}
       together={together}
       onQueued={onQueued}
       onCancel={vi.fn()}
     />,
   );
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Записать" }));
+  await screen.findByRole("textbox", { name: "Название" });
+  done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
-  unmount(); // the same record is opened again and typed in meanwhile
+  unmount();
+  await act(async () => {}); // the same record is opened again and typed in meanwhile
   saveDraft("shared-later", { ...emptyDraft(), body: "новый" });
   expect(landing(N1.slice(4))).toBe(true); // the pencil waits for this save as for a plain one
   await act(async () => save.finish("saved"));
@@ -1003,8 +1072,11 @@ test("the answer to a shared save closes no other editor and drops no newer draf
 });
 
 /** The editor of a record beside its text shared with Борис (n 2); sent — what this screen (n 1) says to the room. */
-async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEditorProps> = {}) {
-  window.localStorage.clear();
+async function besideBoris(
+  over: Partial<Together> = {},
+  props: Partial<RecordEditorProps> = {},
+  inRoom: Record<string, unknown> = {},
+) {
   const base = { kind: "note", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" } };
   const again: Again = { draw: () => {} };
   const sent: Record<string, unknown>[] = [];
@@ -1016,6 +1088,7 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
     me: { name: "Анна", color: "#000", colorLight: "#0003" },
     slot: "ru",
     from: () => base,
+    fromId: () => "rev5",
     onChange: () => again.draw(),
     post: async (body) => {
       sent.push(body);
@@ -1032,7 +1105,7 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
     base: 5,
     base_id: "rev5",
     slot: "ru",
-    fields: { kind: "note", label: { ru: "Мачта" }, basis: "author" },
+    fields: { kind: "note", label: { ru: "Мачта" }, basis: "author", ...inRoom },
     you: 1,
     people: [
       { uid: "a", name: "Анна", n: 1, color: 0 },
@@ -1051,26 +1124,33 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
     apart: null,
     ask: null,
     save: vi.fn().mockResolvedValue("saved"),
+    keep: () => true,
+    dropCopy: vi.fn(),
     refused: null,
     unsaved: null,
     ...over,
   } as unknown as Together;
+  const { session, done } = onPage(props.base ?? base);
   const editor = {
     initial: { ...emptyDraft(), label: "Мачта", body: "до общего" },
     draftKey: "beside-boris",
     recordId: N1,
     base,
+    session,
     together,
     onQueued: vi.fn(),
     onCancel: vi.fn(),
     ...props,
   };
   await renderWithApp(<Drawn again={again} editor={editor} />);
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
+  const fold = await screen.findByRole("button", { name: /^(Все поля|Свернуть)$/ });
+  if (fold.getAttribute("aria-expanded") === "false") fireEvent.click(fold);
   const room = (event: string, data: Record<string, unknown>) =>
     act(() => shared.receive(event, { room: "R", ...data }));
   const sets = () => sent.filter((b) => b.type === "room.set").map((b) => [b.key, b.value]);
-  return { shared, together, title, room, sets };
+  const [onCancel, onQueued] = [vi.mocked(editor.onCancel), vi.mocked(editor.onQueued)];
+  return { shared, together, title, room, sets, sent, done, onCancel, onQueued };
 }
 
 /** An editor drawn again with every change of its shared text, as useTogether does it. */
@@ -1079,6 +1159,132 @@ function Drawn({ again, editor }: { again: Again; editor: RecordEditorProps }) {
   again.draw = () => setN((n) => n + 1);
   return <RecordEditor {...editor} />;
 }
+
+test("the words a room of 0.1.0a19 keeps beside its text are read under it", async () => {
+  const { shared } = await besideBoris({}, {}, { description: { ru: "Фундамент свайный" } });
+  const part = await screen.findByRole("region", { name: "Описание" });
+  expect(await within(part).findByText("Фундамент свайный")).toBeInTheDocument();
+  expect(within(part).queryByRole("textbox")).toBeNull();
+  expect(shared.text.toString()).toBe("общий #отвес"); // the room's text stays as the others have it
+  shared.leave();
+});
+
+test("the two texts of a deviation keep their names in writing", async () => {
+  const words = { body: { ru: "Анкер не встал" }, description: { ru: "Перенесли на 200 мм" } };
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft("deviation"), body: "Анкер не встал" }}
+      base={{ kind: "deviation", ...words }}
+      recordId={N1}
+      draftKey="deviation-words"
+      session={onPage().session}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const part = await screen.findByRole("textbox", { name: "Решили" });
+  expect(part).toHaveValue("Перенесли на 200 мм");
+  fireEvent.change(part, { target: { value: "Поставили второй" } });
+  await waitFor(() =>
+    expect(loadDraft("deviation-words")).toMatchObject({
+      decided: "Поставили второй",
+      slots: { description: "ru" },
+    }),
+  );
+  toggleSource();
+  await screen.findByLabelText("Исходник записи");
+  toggleSource();
+  expect(await screen.findByRole("textbox", { name: "Решили" })).toHaveValue("Поставили второй");
+  expect(screen.getByRole("heading", { name: "Что не так" })).toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Все поля" }));
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  await user.click(await screen.findByRole("button", { name: "Заметка" }));
+  expect(screen.queryByRole("textbox", { name: "Решили" })).toBeNull();
+  const text = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const joined = "Анкер не встал\n\nПоставили второй";
+  await waitFor(() => expect(text?.state.doc.toString()).toBe(joined));
+  expect(loadDraft("deviation-words")).toMatchObject({ kind: "note", body: joined });
+  expect(loadDraft("deviation-words")?.decided).toBeUndefined();
+});
+
+// typed: in the other language, before the shared text opened
+test.each([
+  ["", "общий #отвес\n\nЗаменили\n\nReplaced", ""],
+  ["Leaks", "общий #отвес\n\nЗаменили", "Leaks\n\nReplaced"],
+])("the decision moves into the live text as soon as the kind changes (%j)", async (typed, live, beside) => {
+  const words = { ru: "Заменили", en: "Replaced" };
+  const base = { kind: "deviation", body: { ru: "до общего" }, description: words };
+  const initial = fromPayload(base, undefined, "atom");
+  const fields = { kind: base.kind, description: words };
+  const { shared } = await besideBoris({}, { initial, base }, fields);
+  if (typed) shared.beside = { slot: "en", text: typed };
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  await user.click(await screen.findByRole("button", { name: "Заметка" }));
+  expect(shared.text.toString()).toBe(live);
+  expect(shared.beside?.text ?? "").toBe(beside);
+  shared.leave();
+});
+
+// aside: the own «Решили» that gave way before, and waits for the choice
+test.each([
+  [undefined, "Новое"],
+  [{ ru: "Своё" }, "Своё"],
+])("«Решили» another types after the kind changed here is read under the text (%j)", async (aside, said) => {
+  const words = { ru: "Закрыли" };
+  const base = { kind: "deviation", body: { ru: "до общего" }, description: words };
+  const initial = fromPayload(base, undefined, "atom");
+  const onAlone = vi.fn();
+  const inRoom = { kind: base.kind, description: words };
+  const { shared, room } = await besideBoris({}, { initial, base, onAlone }, inRoom);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  await user.click(await screen.findByRole("button", { name: "Заметка" }));
+  expect(screen.queryByRole("region", { name: "Описание" })).toBeNull();
+  room("room.set", { key: "description", value: { ru: "Новое" }, version: 2, from: 2 });
+  const part = await screen.findByRole("region", { name: "Описание" });
+  expect(await within(part).findByText("Новое")).toBeInTheDocument();
+  if (aside) shared.aside.description = aside;
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  // the words wait there for their place in the text (upgraded)
+  const left = { kind: "note", body: "общий #отвес\n\nЗакрыли", decided: said };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
+  shared.leave();
+});
+
+test("the other language of a kept copy stays out of the room and the draft taken out of it", async () => {
+  const body = { ru: "до общего", en: "Leak" };
+  const copied = { body, label: { ru: "Мачта", en: "Mast" } };
+  const joined = { said: [], was: [], texts: body };
+  const initial = { ...emptyDraft(), label: "Мачта", body: body.ru, copied, joined };
+  const onAlone = vi.fn();
+  const { shared, title } = await besideBoris({}, { initial, onAlone }, { body: { en: "Leak at the seam" } });
+  await userEvent.setup().type(title, " М-2");
+  expect(loadDraft("beside-boris")?.session?.state).toBe("shared");
+  expect(loadDraft("beside-boris")?.copied).toBeUndefined();
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  const left = loadDraft("beside-boris");
+  expect(left).toMatchObject({ revision: 5, label: "Мачта М-2", body: "общий #отвес" });
+  expect(left?.copied).toBeUndefined();
+  expect(left?.joined?.texts).toBeUndefined();
+  shared.leave();
+});
+
+test("the texts of a joining are left with what another changed in them", async () => {
+  const joined = { said: [], was: [], texts: { ru: "до общего", en: "Leak" } };
+  const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", joined };
+  const onAlone = vi.fn();
+  const en = "Leak at the seam";
+  const { shared, title } = await besideBoris({}, { initial, onAlone }, { body: { en } });
+  await userEvent.setup().type(title, " М-2");
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  expect(loadDraft("beside-boris")?.joined?.texts).toEqual({ ru: "общий #отвес", en });
+  shared.leave();
+});
 
 test("a field another is in has their name and waits until they leave it (spec-28 live-4)", async () => {
   const { shared, title, room } = await besideBoris();
@@ -1104,52 +1310,171 @@ test("a value another set stands in the form; the ordinary draft has only what w
   shared.leave();
 });
 
-test("both changed the title: both values are shown, the own one is kept over «Записать» (spec-28 live-2)", async () => {
+test("both changed the title: both values are shown, the own one is kept over «Готово» (spec-28 live-2)", async () => {
   const user = userEvent.setup();
-  const { shared, together, title, room, sets } = await besideBoris();
+  const { shared, together, title, room, sets, done, onCancel } = await besideBoris();
   await user.type(title, " М-2");
   room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
   expect(title).toHaveValue("Мачта М-2"); // never taken away under the hand
   await user.click(screen.getByLabelText("Суть"));
-  expect(await screen.findByRole("button", { name: "Ваше Мачта М-2" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Сейчас Борино" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /^Моё\s*Мачта М-2$/ })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /^Сейчас\s*Борино$/ })).toBeChecked();
   expect(title).toHaveValue("Борино");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
-  await waitFor(() => expect(screen.getByRole("button", { name: "Записать" })).toBeEnabled());
+  await waitFor(() => expect(title.closest("[inert]")).toBeNull());
+  expect(onCancel).not.toHaveBeenCalled(); // the choice is still to be made
   expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2" }); // not lost with the page either
   expect(sets()).toEqual([]);
-  await user.click(screen.getByRole("button", { name: "Ваше Мачта М-2" }));
+  await user.click(screen.getByRole("radio", { name: /^Моё\s*Мачта М-2$/ }));
   await waitFor(() => expect(title).toHaveValue("Мачта М-2"));
-  // the #tag of the text went into its field with «Записать», and to the others beside the title
+  // the #tag of the text went into its field with «Готово», and to the others beside the title
   expect(sets()).toContainEqual(["label", { ru: "Мачта М-2" }]);
-  expect(screen.queryByRole("button", { name: /^Ваше/ })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: "Название" })).toBeNull();
   shared.leave();
 });
 
 test("a #tag taken out of the field after it stood there does not come back from the text", async () => {
-  const { shared, together, room } = await besideBoris();
+  const { shared, together, room, done } = await besideBoris();
   room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
   room("room.set", { key: "tags", value: [], version: 3, from: 2 });
-  await userEvent.setup().click(screen.getByRole("button", { name: "Записать" }));
+  done();
   await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
   const payload = vi.mocked(together.save).mock.calls[0]?.[0];
   expect(payload?.tags ?? []).toEqual([]);
   shared.leave();
 });
 
-test("a title typed just before «Выйти» goes to the others; one that cannot go is asked about", async () => {
-  const user = userEvent.setup();
-  const onCancel = vi.fn();
-  const { shared, title, room, sets } = await besideBoris({}, { onCancel });
-  await user.type(title, " М-2{Escape}");
+test("«Готово» writes what is in no record yet, and only leaves a text that is written", async () => {
+  const save = vi.fn().mockResolvedValue("failed");
+  const onNotWritten = vi.fn();
+  const { shared, room, done, onCancel } = await besideBoris({ save }, { onNotWritten });
+  done(); // the text of Борис is in no record yet
+  await waitFor(() => expect(onNotWritten).toHaveBeenLastCalledWith("failed"));
+  expect(onCancel).not.toHaveBeenCalled();
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  // written by another meanwhile: that press is no news any more
+  await waitFor(() => expect(onNotWritten).toHaveBeenLastCalledWith(null));
+  done();
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledTimes(1);
+  shared.leave();
+});
+
+test("a record picked for a [[Name]] here is not in another's save: «Готово» writes it", async () => {
+  const draft = { ...emptyDraft(), label: "Мачта", body: "до общего", wiki: { мачта: N1 } };
+  const { shared, together, room, done } = await besideBoris({}, { initial: draft });
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(shared.doc));
+  doc.getText("body").insert(0, "[[Мачта]] ");
+  const update = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.change", { update, version: 3, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 3, written: 3 });
+  done();
+  await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
+  shared.leave();
+});
+
+/** A shared text whose «О чём» waits for a record that is still typed. */
+async function besideAsked(props: Partial<RecordEditorProps> = {}) {
+  const key = ownDraftKey("a1");
+  saveDraft(key, { ...emptyDraft(), label: "Мачта 2", wanted: { kinds: [] } });
+  const asked = [{ key, label: "Мачта 2", at: "values.about" }];
+  const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", asked };
+  const boris = await besideBoris({}, { initial, ...props });
+  const chip = () => screen.queryByRole("button", { name: "«Мачта 2» ещё не записана" });
+  expect(chip()).toBeVisible();
+  return { ...boris, key, chip };
+}
+
+test("a shared text on the screen takes a record begun from its field, as one picked there", async () => {
+  const { shared, room, sets, key, chip } = await besideAsked();
+  // not while another person is in the field
+  room("room.people", { held: { about: 2 } });
+  act(() => layDown(key, { ref: N1, label: "Мачта 2", by: "" }));
+  expect(chip()).toBeVisible();
+  room("room.people", { held: {} });
+  await waitFor(() => expect(chip()).toBeNull());
+  await waitFor(() => expect(sets()).toContainEqual(["about", [N1]]));
+  shared.leave();
+});
+
+test("a shared text is left without waiting for a record begun from its field, and says so", async () => {
+  const { shared, room, done, onCancel } = await besideAsked();
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  done();
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  const { result } = renderHook(usePending);
+  expect(result.current.map((x) => x.toast)).toContain("«Мачта 2» ещё не записана: связи нет");
+  shared.leave();
+});
+
+/** A document with a bibliography typed on its page before «Писать вместе»: the abstract never leaves this computer. */
+async function besideCard(over: Partial<Together> = {}, props: Partial<RecordEditorProps> = {}) {
+  const bib = { type: "report", title: "Мачта" };
+  const base = { kind: "document", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" }, bib };
+  const card = { bib: { ...bib, publisher: "Наука", abstract: "Свои слова" }, en: {} };
+  const key = draftKey("edit", N1);
+  const initial = { ...fromPayload(base, undefined, "atom"), revision: 1, card };
+  const all = { initial, base, draftKey: key, ...props };
+  const boris = await besideBoris(over, all, { kind: "document", bib });
+  return { ...boris, base, bib, card, key };
+}
+
+test("a bibliography typed before a shared text goes after it, as an edit of its own", async () => {
+  const { shared, together, room, sets, done, onQueued, base, bib, card, key } = await besideCard();
+  const written = { ...base, body: { ru: "общий #отвес" }, tags: ["отвес"] };
+  const seen = typedService({}, [base, written]);
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  done();
+  await waitFor(() => expect(onQueued).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(together.save).mock.calls[0]?.[0]?.bib).toEqual(bib);
+  expect(sets()).toEqual([]);
+  const session = { state: "ended", base: { n: 2 } };
+  expect(loadDraft(key)).toMatchObject({ body: "общий #отвес", card, revision: 2, session });
+  await waitFor(() => expect(wayOf(N1.slice(4))).toBe("waits"));
+  await act(async () => flushAll());
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]).toMatchObject({ base_revision: 2, payload: { ...written, bib: card.bib } });
+  shared.leave();
+});
+
+test("left beside another's bibliography, the typed one waits over the text it began from", async () => {
+  const { shared, room, sets, onCancel, bib, card, key } = await besideCard();
+  room("room.saved", { revision: 6, base_id: "rev6", version: 1, written: 1, by: "Борис" });
+  room("room.set", { key: "bib", value: { ...bib, publisher: "Мир" }, version: 2, from: 2 });
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(loadDraft(key)).toMatchObject({ card, revision: 1, session: { state: "held", base: { n: 1 } } });
+  expect(sets()).toEqual([]);
+  shared.leave();
+});
+
+test("a title typed just before Esc goes to the others, and nothing is asked", async () => {
+  const { shared, title, sets, onCancel } = await besideBoris();
+  await userEvent.setup().type(title, " М-2{Escape}");
   await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
   expect(sets()).toEqual([["label", { ru: "Мачта М-2" }]]);
-  await user.type(title, " и М-3");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  shared.leave();
+});
+
+test("left with others in the room: the page has the text on the screen, a title that could not go too", async () => {
+  const user = userEvent.setup();
+  const { shared, title, room, onCancel } = await besideBoris();
+  await user.type(title, " М-2");
   room("room.people", { held: { label: 2 } });
   await user.keyboard("{Escape}");
-  expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-  expect(onCancel).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(loadDraft("beside-boris")).toMatchObject({
+    label: "Мачта М-2",
+    body: "общий #отвес",
+    revision: 5,
+    session: { state: "held", room: { id: "R", others: true } },
+  });
   shared.leave();
 });
 
@@ -1164,8 +1489,86 @@ test("another wrote the text with what was changed here: the ordinary draft goes
   shared.leave();
 });
 
-test("a property the source does not show stays after it", async () => {
+/** One letter of the text, taken by the server and back. */
+async function typeLetter({ shared, room, sent }: Awaited<ReturnType<typeof besideBoris>>, version: number) {
+  const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  if (!view) throw new Error("Missing CodeMirror editor");
+  act(() => view.dispatch({ changes: { from: 0, insert: "и" }, userEvent: "input.type" }));
+  await waitFor(() => expect(shared.dirty).toBe(false));
+  const { update } = sent.findLast((b) => b.type === "room.change") ?? {};
+  room("room.change", { update, version, from: 1 });
+}
+
+test("another wrote everything typed here: leaving keeps nothing over the record", async () => {
+  const boris = await besideBoris();
+  await typeLetter(boris, 2);
+  boris.room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => expect(boris.onCancel).toHaveBeenCalledTimes(1));
+  expect(loadDraft("beside-boris")).toBeNull();
+  boris.shared.leave();
+});
+
+test("a letter typed after another wrote the text stays on the page, over the new revision", async () => {
+  const boris = await besideBoris();
+  await typeLetter(boris, 2);
+  boris.room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
+  await typeLetter(boris, 3);
+  boris.room("room.people", { people: [{ uid: "a", name: "Анна", n: 1, color: 0 }], held: {} });
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => expect(boris.onCancel).toHaveBeenCalledTimes(1));
+  expect(loadDraft("beside-boris")).toMatchObject({
+    body: "ииобщий #отвес",
+    revision: 6,
+    session: { state: "held", room: { id: "R" } },
+  });
+  boris.shared.leave();
+});
+
+test("another saved without my title: it stays on the page until I choose", async () => {
   const user = userEvent.setup();
+  const { shared, title, room, onCancel } = await besideBoris();
+  await user.type(title, " М-2");
+  room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
+  await user.click(screen.getByLabelText("Суть"));
+  await screen.findByRole("radio", { name: /^Моё\s*Мачта М-2$/ });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2", session: { state: "held" } });
+  shared.leave();
+});
+
+test("a kind in the source without the waiting field names the link it cannot take", async () => {
+  const key = ownDraftKey("b1");
+  const asked = [{ key, label: "Опора", at: "values.about" }];
+  saveDraft(key, { ...emptyDraft(), label: "Опора" });
+  await renderWithApp(
+    <RecordEditor
+      draftKey="source-kind"
+      session={onPage().session}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+      initial={{ ...emptyDraft(), label: "Мачта", asked }}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  toggleSource();
+  const source = await screen.findByLabelText("Исходник записи");
+  await waitFor(() => expect(source).toHaveTextContent("kind: note"));
+  const view = EditorView.findFromDOM(source);
+  if (!view) throw new Error("Missing editor");
+  const from = view.state.doc.toString().indexOf("note");
+  act(() => view.dispatch({ changes: { from, to: from + 4, insert: "artifact" }, userEvent: "input.type" }));
+  toggleSource();
+  await waitFor(() => expect(loadDraft("source-kind")?.kind).toBe("artifact"));
+  expect(loadDraft("source-kind")?.asked).toBeUndefined();
+  const { result } = renderHook(usePending);
+  expect(result.current.map((x) => x.toast)).toContain("Нет поля для связи с «Опора»");
+  expect(loadDraft(key)?.label).toBe("Опора");
+});
+
+test("a property the source does not show stays after it", async () => {
   const extra = [
     { property: "source", label: "Source", value: "Справочник" },
     { property: "height", label: "Высота", value: "", was: { property: "height" } },
@@ -1175,47 +1578,143 @@ test("a property the source does not show stays after it", async () => {
     <RecordEditor
       initial={{ ...emptyDraft(), label: "Мачта", extra }}
       draftKey="source-own"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  await user.click(await screen.findByRole("button", { name: "Исходник" }));
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  toggleSource();
   const src = await screen.findByLabelText("Исходник записи");
   await waitFor(() => expect(src).toHaveTextContent("maturity: росток"));
   expect(src).not.toHaveTextContent("Справочник");
-  await user.click(screen.getByRole("button", { name: "Исходник" }));
-  await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra, removed: [] }));
+  const view = EditorView.findFromDOM(src);
+  if (!view) throw new Error("Missing editor");
+  const at = view.state.doc.toString().indexOf("росток");
+  act(() => view.dispatch({ changes: { from: at, to: at + 6, insert: "побег" }, userEvent: "input.type" }));
+  toggleSource();
+  const typed = [...extra.slice(0, 2), { ...extra[2], value: "побег" }];
+  await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra: typed, removed: [] }));
 });
 
-test("«Своя версия» of a shared text that is over here takes the text on the screen (spec-28 live-6)", async () => {
-  const make = vi.fn();
-  const ownText = vi.fn((payload: Record<string, unknown>) => ({ payload, base: "rev5" }));
-  const { shared, title } = await besideBoris({ ownText }, { own: { make, busy: false } });
-  expect(screen.queryByRole("button", { name: "Своя версия" })).toBeNull();
+test.each<Ended>(["closed", "read_only", "record_closed", "other_tab", "not_together"])(
+  "a shared text that is over (%s) goes on as an ordinary one, with every letter of it",
+  async (why) => {
+    const user = userEvent.setup();
+    const onAlone = vi.fn();
+    const { shared, title, room } = await besideBoris({}, { onAlone });
+    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+    act(() => view?.dispatch({ changes: { from: 0, insert: "Наш " }, userEvent: "input.type" }));
+    await user.type(title, " М-2");
+    // the own title gave way to the one of another, and waits for the choice
+    room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
+    await user.type(screen.getByLabelText("Суть"), "своё");
+    await waitFor(() => expect(title).toHaveValue("Борино"));
+    expect(onAlone).not.toHaveBeenCalled();
+    act(() => shared.end(why));
+    await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+    expect(onAlone).toHaveBeenCalledWith(why, null);
+    const left = loadDraft("beside-boris");
+    const words = { label: "Мачта М-2", summary: "своё", body: "Наш общий #отвес" };
+    expect(left).toMatchObject({ ...words, revision: 5 });
+    expect(left?.session).toMatchObject({ state: "typing", base: { id: "rev5", n: 5 } });
+    expect(left?.session?.gone).toBe(why === "record_closed" ? true : undefined);
+    shared.leave();
+  },
+);
+
+test("a shared text that is over while it is written: the answer first, then the ordinary text", async () => {
+  let answer = (_: string) => {};
+  const save = vi.fn(
+    () =>
+      new Promise((r) => {
+        answer = r;
+      }),
+  );
+  const onAlone = vi.fn();
+  const { shared, title, done } = await besideBoris({ save } as unknown as Partial<Together>, { onAlone });
+  await userEvent.setup().type(title, " М-2");
+  done();
+  await waitFor(() => expect(save).toHaveBeenCalled());
   act(() => shared.end("closed"));
-  expect(await screen.findByText("Доступ закрыт, текст здесь")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Записать" })).toBeDisabled();
-  expect(title).toHaveAttribute("readonly"); // nobody would get what is typed there
-  await userEvent.setup().click(screen.getByRole("button", { name: "Своя версия" }));
-  await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
-  expect(ownText).not.toHaveBeenCalled(); // the text is taken when it is sent, not at the first press
-  expect(await make.mock.calls[0]?.[0]()).toMatchObject({
-    payload: { kind: "note", label: { ru: "Мачта" }, tags: ["отвес"] },
-    base: "rev5",
-  });
+  expect(onAlone).not.toHaveBeenCalled();
+  await act(async () => answer("failed"));
+  // the caret stood behind the last letter of the title
+  await waitFor(() => expect(onAlone).toHaveBeenCalledWith("closed", "Мачта М-2".length));
+  const left = { label: "Мачта М-2", body: "общий #отвес", session: { state: "typing" } };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
   shared.leave();
 });
 
-test("the title of a card with a bibliographic title cannot be typed in the note editor", async () => {
-  await renderWithApp(
+test("a field that waits for its record goes on with the text of an ended room", async () => {
+  const onAlone = vi.fn();
+  const { shared, key } = await besideAsked({ onAlone });
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  const left = { asked: [{ key, at: "values.about" }], body: "общий #отвес", session: { state: "typing" } };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
+  shared.leave();
+});
+
+test("the bibliography typed before «Писать вместе» goes on with the text of an ended room", async () => {
+  const onAlone = vi.fn();
+  const { shared, card, key } = await besideCard({}, { onAlone });
+  act(() => shared.end("read_only"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  expect(loadDraft(key)).toMatchObject({ card, body: "общий #отвес", session: { state: "typing" } });
+  shared.leave();
+});
+
+test.each(["Ctrl+Enter", "Esc", "a link"])(
+  "where one may not write any more %s sends nothing and keeps every letter",
+  async (way) => {
+    const user = userEvent.setup();
+    const seen = typedService();
+    const key = draftKey("edit", N1);
+    const { unmount } = await renderWithApp(
+      <RecordEditor
+        initial={{ ...emptyDraft(), label: "Мачта", body: "текст" }}
+        base={{ kind: "note", label: { ru: "Мачта" }, body: { ru: "текст" } }}
+        draftKey={key}
+        recordId={N1}
+        // one's own crystal sends what is left: here nothing goes
+        session={{ ...onPage().session, seen: false }}
+        lost="closed"
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.type(await screen.findByRole("textbox", { name: "Название" }), " М-2");
+    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+    act(() => view?.dispatch({ changes: { from: 5, insert: " «ё» — ½" }, userEvent: "input.type" }));
+    if (way === "Ctrl+Enter") fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    else if (way === "Esc") fireEvent.keyDown(window, { key: "Escape" });
+    else unmount();
+    const left = { label: "Мачта М-2", body: "текст «ё» — ½", session: { state: "held" } };
+    await waitFor(() => expect(loadDraft(key)).toMatchObject(left));
+    await act(async () => flushAll());
+    expect(seen.sent).toHaveLength(0);
+    expect(wayOf(N1.slice(4))).toBeNull();
+  },
+);
+
+test("the title over a bibliography is typed like any other, and only read in a shared text", async () => {
+  const base = { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } };
+  const alone = await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), kind: "document", label: "Ветер" }}
       recordId="atm:0190f0a0-0000-7000-8000-000000000001"
-      base={{ kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } }}
+      base={base}
       draftKey="card-title"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveAttribute("readonly");
+  expect(await screen.findByRole("textbox", { name: "Название" })).not.toHaveAttribute("readonly");
+  alone.unmount();
+  // a server of 0.1.0a19 names the document by its bibliography again
+  const { shared, title } = await besideBoris({}, { base });
+  expect(title).toHaveAttribute("readonly");
+  shared.leave();
 });

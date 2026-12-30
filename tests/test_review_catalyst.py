@@ -1,6 +1,7 @@
 """Правила очереди для Каталиста (спецификация 2026-12-15, раздел 1; план, Р2 и Р3): модель не проверяет запись,
-исходный автор которой она сама; решает только смысловую причину; опровержение прохода с местом в источнике
-отклоняет запись, текст остаётся; проверка пишет запуск, модель и место источника."""
+исходный автор которой она сама; вне своего обхода решает только смысловую причину, в обходе — всё, что сравнивают с
+источником; вопрос человеку не решает никогда; опровержение записи не отклоняет: о словах человека оно спрашивает его,
+запись программы помечает."""
 from datetime import datetime, timezone
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from amemo import authorship, check, db, records, review
 from amemo.check import Proposal
 from check_support import CHECK_PACK, PDF, atom, source_pdf
+from maintenance_support import run_id
 
 AUTHOR = "model:writer"
 KEEPER = authorship.KEEPER_AGENT
@@ -61,25 +63,46 @@ def test_catalyst_never_gets_or_resolves_a_record_it_wrote(kb, store, docs):
     assert got["id"] == extra["id"]
 
 
-def test_catalyst_resolves_only_semantic(kb, store, docs):
-    s = send(kb, store, docs, wind())
+def remark(kb, s) -> dict:
     rec = s.records[0]
     with kb.transaction():
         records._ensure_agent(kb, "person:ann")
-        warning = review.insert_item(kb, "atom", rec["record_id"], rec["revision_id"], "warning",
-                                     changeset_id=s.changeset_id, details={}, agent="person:ann",
-                                     at=datetime.now(timezone.utc))
+        return review.insert_item(kb, "atom", rec["record_id"], rec["revision_id"], "warning",
+                                  changeset_id=s.changeset_id, details={}, agent="person:ann",
+                                  at=datetime.now(timezone.utc))
+
+
+def test_catalyst_outside_its_pass_resolves_only_semantic(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    warning = remark(kb, s)
     assert [g["reason"] for g in review.claim(kb, agent=KEEPER, limit=10)] == ["semantic"]
     with pytest.raises(review.ReviewError) as refused:
         review.resolve(kb, warning["id"], "confirmed", confidence=0.99, agent=KEEPER)
     assert refused.value.code == "forbidden"
+    with pytest.raises(review.ReviewError):                    # запуск другой роли прав проверки не даёт
+        review.claim(kb, agent=KEEPER, run_id=run_id(kb, "linker"))
 
 
-def test_a_model_refutation_without_the_pass_still_goes_to_a_person(kb, store, docs):
+def test_catalyst_in_its_pass_compares_a_remark_too_and_never_answers_for_the_person(kb, store, docs):
     s = send(kb, store, docs, wind())
-    out = review.resolve(kb, semantic(s), "refuted", confidence=0.95, agent=KEEPER, note="differs")
-    assert out["status"] == "needs_review"
-    assert [q["reason"] for q in out["queued"]] == ["semantic_doubt"]
+    # статус поставил человек: об опровержении спросят его
+    records.set_status(kb, "atom", s.records[0]["record_id"], "needs_review", agent="person:ann")
+    warning, run = remark(kb, s), run_id(kb, "verifier")
+    assert [g["reason"] for g in review.claim(kb, agent=KEEPER, limit=10, run_id=run)] == ["semantic", "warning"]
+    out = review.resolve(kb, warning["id"], "confirmed", confidence=0.95, agent=KEEPER, run_id=run)
+    assert out["status"] == "needs_review"                     # и статуса, поставленного человеком, не меняет
+    [doubt] = review.resolve(kb, semantic(s), "refuted", confidence=0.95, agent=KEEPER, run_id=run)["queued"]
+    with pytest.raises(review.ReviewError) as refused:
+        review.resolve(kb, doubt["id"], "confirmed", confidence=0.99, agent=KEEPER, run_id=run)
+    assert refused.value.code == "forbidden"
+
+
+def test_a_model_refutation_without_the_pass_marks_the_record_all_the_same(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    out = review.resolve(kb, semantic(s), "refuted", confidence=0.95, agent=KEEPER, note="differs", place=PLACE)
+    assert out["status"] == "needs_review" and out["queued"] == []
+    revision = s.records[0]["revision_id"]
+    assert review.refutations(kb, [revision]) == {revision: (PLACE["source"], PLACE["quote"])}
 
 
 def test_no_model_can_reject_through_resolve(kb, store, docs):

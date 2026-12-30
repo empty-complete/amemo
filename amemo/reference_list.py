@@ -21,7 +21,7 @@ from . import cards, records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
-MAX_RECORDS = 5000
+MAX_ASKED = 20_000              # записей или меток одного запроса: столько вмещает его тело (1 МиБ); больше — too_large
 
 
 class ListError(Exception):
@@ -31,29 +31,30 @@ class ListError(Exception):
 
 
 def _ids(conn, refs: list[str]) -> list[uuid.UUID]:
-    out = []
     for ref in refs:
         if not isinstance(ref, str) or not ref:
             raise ListError("bad_request", "refs: a list of record references is required")
         try:
-            out.append(records.resolve(conn, ref, follow_merge=True)[1])
-        except records.RecordNotFound:
-            raise ListError("not_found", f"{ref}: no such record", ref=ref) from None
+            records.parse_ref(ref)
         except records.RecordError as e:
             raise ListError("bad_request", str(e), ref=ref) from None
-    return out
+    found = records.resolve_many(conn, refs)
+    for ref in refs:
+        if ref not in found:
+            raise ListError("not_found", f"{ref}: no such record", ref=ref)
+    return [found[ref] for ref in refs]
 
 
 def _in_folder(conn, path: str) -> list[uuid.UUID]:
     return [r[0] for r in conn.execute(
         "SELECT id FROM atom WHERE (folder = %(p)s OR starts_with(folder, %(p)s || '/')) AND status <> ALL(%(r)s) "
-        "ORDER BY id LIMIT %(n)s", {"p": path, "r": list(RETIRED), "n": MAX_RECORDS})]
+        "ORDER BY id", {"p": path, "r": list(RETIRED)})]
 
 
 def _with_tag(conn, tag: str) -> list[uuid.UUID]:
     return [r[0] for r in conn.execute(
         "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE c.payload -> 'tags' @> %s "
-        "AND a.status <> ALL(%s) ORDER BY a.id LIMIT %s", (Jsonb([tag]), list(RETIRED), MAX_RECORDS))]
+        "AND a.status <> ALL(%s) ORDER BY a.id", (Jsonb([tag]), list(RETIRED)))]
 
 
 def _every_card(conn) -> list[uuid.UUID]:
@@ -65,74 +66,103 @@ def _every_card(conn) -> list[uuid.UUID]:
         "ORDER BY a.id", (list(RETIRED),))]
 
 
-def _card_row(conn, atom_id) -> tuple | None:
-    """(id, bib, статус) действующей карточки или None."""
+# The questions below take all the ids at once: a folder of 30 000 records asks as often as one of three.
+
+def _cards(conn, ids, columns: str = "c.atom_id") -> list[tuple]:
+    """columns действующих карточек среди ids."""
     # a card hidden from the call (a private card, another crystal) is not a card here: its text never reaches a list
-    row = conn.execute("SELECT a.id, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s) "
-                       f"AND {visibility.sql('a')}", (atom_id, list(RETIRED))).fetchone()
-    return row if row and isinstance(row[1].get("bib"), dict) else None
+    return conn.execute(
+        f"SELECT {columns} FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s) "
+        "AND a.kind = 'document' AND jsonb_typeof(c.payload -> 'bib') = 'object' AND a.status <> ALL(%s) "
+        f"AND {visibility.sql('a')}", (list(ids), list(RETIRED))).fetchall() if ids else []
 
 
-def _holder_card(conn, holder) -> uuid.UUID | None:
+def _holder_cards(conn, holders: set) -> dict[uuid.UUID, uuid.UUID]:
+    """{держатель источника: его карточка}: он сам, а у редакции — карточка её edition_of."""
     # a card joined into another (merged_into) leads to the card that stays: the quote still names the joined one
-    holder = records.follow(conn, holder)
-    if _card_row(conn, holder):
-        return holder
-    row = conn.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (holder,)).fetchone()
-    card = records.follow(conn, row[0]) if row else None
-    return card if card is not None and _card_row(conn, card) else None
+    ends = records.follow_many(conn, holders)
+    there = {r[0] for r in _cards(conn, set(ends.values()))}
+    rest = list(set(ends.values()) - there)
+    works = dict(conn.execute("SELECT atom_id, edition_of FROM edition WHERE atom_id = ANY(%s)",
+                              (rest,)).fetchall()) if rest else {}
+    stays = records.follow_many(conn, set(works.values()))
+    there |= {r[0] for r in _cards(conn, set(stays.values()))}
+    out = {}
+    for holder, end in ends.items():
+        card = stays.get(works[end]) if end in works else end
+        if card in there:
+            out[holder] = card
+    return out
 
 
-def _file_card(conn, object_id) -> uuid.UUID | None:
-    rows = conn.execute(
-        "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
-        "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} AND {cards.not_copy()} LIMIT 2",
-        (list(RETIRED), object_id)).fetchall()
-    return rows[0][0] if len(rows) == 1 else None
+def _file_cards(conn, files: set) -> dict[uuid.UUID, uuid.UUID]:
+    """{файл: карточка} — единственная действующая карточка, у которой файл — собственный источник."""
+    if not files:
+        return {}
+    # the records that ever held the files come first: joined by a revision, the view of current revisions reads
+    # every record of the base
+    holders = [r[0] for r in conn.execute(
+        "SELECT DISTINCT r.atom_id FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
+        "WHERE s.object_id = ANY(%s) AND s.quote IS NULL", (list(files),))]
+    found: dict[uuid.UUID, list] = {}
+    for file, card in conn.execute(
+            "SELECT DISTINCT s.object_id, a.id FROM atom_current r JOIN source s ON s.atom_revision_id = r.id "
+            "JOIN atom a ON a.id = r.atom_id WHERE r.atom_id = ANY(%s) AND s.object_id = ANY(%s) AND s.quote IS NULL "
+            "AND a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
+            f"AND {visibility.sql('a')} AND {cards.not_copy()}", (holders, list(files), list(RETIRED))).fetchall():
+        found.setdefault(file, []).append(card)
+    return {file: held[0] for file, held in found.items() if len(held) == 1}
 
 
 def cards_of_records(conn, ids: list[uuid.UUID], left: list[str] | None = None) -> list[uuid.UUID]:
     """Карточки источников записей по порядку. left получает имена процитированных файлов, работа которых в список не
     вошла: у файла нет карточки или их несколько, а цитата ни одной не называет (6.10)."""
-    out: list[uuid.UUID] = []
-
-    def add(card):
-        if card is not None and card not in out:
-            out.append(card)
+    ids = [records.as_uuid(i) for i in ids]
+    own = {r[0] for r in _cards(conn, set(ids))}
+    others = [i for i in dict.fromkeys(ids) if i not in own]
+    cited: dict[uuid.UUID, list] = {}
+    for record_id, file, holder in conn.execute(
+            "SELECT r.atom_id, s.object_id, s.edition_id FROM atom_current r JOIN source s "
+            "ON s.atom_revision_id = r.id WHERE r.atom_id = ANY(%s) ORDER BY s.position",
+            (others,)).fetchall() if others else ():
+        cited.setdefault(record_id, []).append((file, holder))
+    sources = [pair for pairs in cited.values() for pair in pairs]
+    held = _holder_cards(conn, {holder for _, holder in sources if holder is not None})
+    files = {file for file, holder in sources if file is not None and holder not in held}
+    filed = _file_cards(conn, files)
+    lost = list(files - set(filed)) if left is not None else []
+    names = dict(conn.execute("SELECT id, original_name FROM object WHERE id = ANY(%s) AND kind = 'file'",
+                              (lost,)).fetchall()) if lost else {}
+    out: dict[uuid.UUID, None] = {}             # as a set that keeps the order
+    without: dict[str, None] = {}
     for record_id in ids:
-        if _card_row(conn, record_id):
-            add(record_id)
-            continue
-        for object_id, holder in conn.execute(
-                "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
-                "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
-            card = _holder_card(conn, holder) if holder is not None else None
-            if card is None and object_id is not None:
-                card = _file_card(conn, object_id)
-                if card is None and left is not None:
-                    row = conn.execute("SELECT original_name FROM object WHERE id = %s AND kind = 'file'",
-                                       (object_id,)).fetchone()
-                    if row and row[0] and row[0] not in left:
-                        left.append(row[0])
-            add(card)
-    return out
+        if record_id in own:
+            out[record_id] = None
+        for file, holder in cited.get(record_id, ()):
+            card = held.get(holder) or filed.get(file)
+            if card is not None:
+                out[card] = None
+            elif names.get(file):
+                without[names[file]] = None
+    if left is not None:
+        before = set(left)
+        left.extend(name for name in without if name not in before)
+    return list(out)
 
 
 def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, tag: str | None = None,
             keys: list[str] | None = None, text: str | None = None, all: bool = False,
             missing: list[str] | None = None, left: list[str] | None = None) -> list[dict]:
     """Карточки списка: [{id: atm:…, bib, bib_en, key, status}] по порядку. Ровно один из refs, folder, tag, keys,
-    text, all. text — статья: метки из неё (citekeys.scan, «Из текста»); метка без карточки идёт в missing, не в
+    text, all. text — статья: метки из неё (citekeys.scan); метка без карточки идёт в missing, не в
     отказ. all — все карточки «Документов». left — имена файлов, которые записи цитируют, а карточка в список не
     вошла (cards_of_records)."""
     given = [x for x in (refs, folder, tag, keys, text, all or None) if x not in (None, [], "")]
     if len(given) != 1:
         raise ListError("bad_request", "one of refs, folder, tag, keys, text or all is required")
-    asked: dict = {}                    # card → the names the text or keys used for it, in order
+    asked: dict[uuid.UUID, dict] = {}   # card → the names the text or keys used for it, in order
     if refs:
-        ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]), left)
+        ids = cards_of_records(conn, _ids(conn, list(refs)), left)
     elif folder:
         ids = cards_of_records(conn, _in_folder(conn, str(folder)), left)
     elif tag:
@@ -140,43 +170,62 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
     elif all:
         ids = _every_card(conn)
     else:
-        ids = []
-        for key in (citekeys.scan(str(text)) if text else list(keys))[:MAX_RECORDS]:
-            card = citekeys.resolve(conn, str(key))
-            if card is None:
-                if text is None:
-                    raise ListError("not_found", f"{key}: no card has this label, or two cards have it", key=key)
-                if missing is not None:
-                    missing.append(str(key))
-                continue
-            if str(key) not in asked.setdefault(card, []):
-                asked[card].append(str(key))
-            if card not in ids:
-                ids.append(card)
+        labels = citekeys.scan(str(text)) if text else [str(key) for key in keys or ()]
+        named = citekeys.resolve_many(conn, labels)
+        for key in labels:
+            card = named.get(key)
+            if card is not None:
+                asked.setdefault(card, {})[key] = None
+            elif text is None:
+                raise ListError("not_found", f"{key}: no card has this label, or two cards have it", key=key)
+            elif missing is not None:
+                missing.append(key)
+        ids = list(asked)
+    rows = {r[0]: r[1:] for r in _cards(
+        conn, ids, "c.atom_id, c.payload -> 'bib', c.payload -> 'bib_en', c.payload -> 'sources', a.status")}
+    files = cards.file_names(conn, [{"sources": sources} for bib, _, sources, _ in rows.values()
+                                    if not bib.get("title") and not bib.get("number")])
+    labelled, merged = _labels(conn, [card for card in ids if card not in asked])
     out = []
     for card in ids:
-        row = _card_row(conn, card)
-        if row:
-            bib = row[1]["bib"]
-            if not bib.get("title") and not bib.get("number"):
-                # a card made from a file without a title: shown and printed under the file name, as on the screen
-                from . import cards
-                stem = cards._stem(cards.own_file(conn, row[1]))
-                bib = {**bib, "title": stem} if stem else bib
-            # the label \bibitem prints: the name the article used, else the card's own one; a received body carries
-            # none, its label lives only in cite_key (with a tail when the name was taken)
-            # a list of a folder, a tag or records also gives the names a merged card brought, when they still lead
-            # here: the article may cite them, and «Обновить» of a remembered file must keep them (files-lists-6)
-            names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key"), *(
-                k for (k,) in conn.execute("SELECT key FROM cite_key WHERE atom_id = %s AND origin = 'merge' "
-                                           "AND NOT main ORDER BY key", (card,)) if citekeys.resolve(conn, k) == card)]
-            # keys are names the article used (one \bibitem each); also are the names a merge brought, written only
-            # into a file (.bib, CSL-JSON), never as a second numbered entry (cards-programs-4)
-            used = card in asked
-            out.append({"id": f"atm:{row[0]}", "bib": bib, "bib_en": row[1].get("bib_en"),
-                        "key": names[0], "keys": names[1:] if used else [], "also": [] if used else names[1:],
-                        "status": row[2]})
+        if card not in rows:
+            continue
+        bib, bib_en, sources, status = rows[card]
+        if not bib.get("title") and not bib.get("number"):
+            # a card made from a file without a title: shown and printed under the file name, as on the screen
+            stem = cards._stem(cards.own_file(conn, {"sources": sources}, files))
+            bib = {**bib, "title": stem} if stem else bib
+        # the label \bibitem prints: the name the article used, else the card's own one; a received body carries
+        # none, its label lives only in cite_key (with a tail when the name was taken)
+        # a list of a folder, a tag or records also gives the names a merged card brought, when they still lead
+        # here: the article may cite them, and «Обновить» of a remembered file must keep them (files-lists-6)
+        used = card in asked
+        names = list(asked[card]) if used else [labelled.get(card) or bib.get("citation-key"), *merged.get(card, ())]
+        # keys are names the article used (one \bibitem each); also are the names a merge brought, written only
+        # into a file (.bib, CSL-JSON), never as a second numbered entry (cards-programs-4)
+        out.append({"id": f"atm:{card}", "bib": bib, "bib_en": bib_en,
+                    "key": names[0], "keys": names[1:] if used else [], "also": [] if used else names[1:],
+                    "status": status})
     return out
+
+
+def _labels(conn, ids: list[uuid.UUID]) -> tuple[dict, dict]:
+    """({карточка: главная метка}, {карточка: метки, которые принесло объединение и которые ведут к ней})."""
+    main: dict[uuid.UUID, str] = {}
+    brought: list[tuple[str, uuid.UUID]] = []
+    for key, card, is_main in conn.execute(
+            "SELECT key, atom_id, main FROM cite_key WHERE atom_id = ANY(%s) AND (main OR origin = 'merge') "
+            "ORDER BY key", (ids,)).fetchall() if ids else ():
+        if is_main:
+            main[card] = key
+        else:
+            brought.append((key, card))
+    leads = citekeys.resolve_many(conn, [key for key, _ in brought])
+    merged: dict[uuid.UUID, list[str]] = {}
+    for key, card in brought:
+        if leads.get(key) == card:
+            merged.setdefault(card, []).append(key)
+    return main, merged
 
 
 ADDED_WAIT = 60.0               # секунд списка по стилю человека без работы (инструмент): дольше — «Стиль не подошёл.»
@@ -215,7 +264,7 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
     # a person's style prints in its own process with «Стоп» (8.7): someone else's file does not hold the service
     if state is not None and (len(cards) > SYNC_MAX or added):
         return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
-                                 total=len(cards), missing=missing, left=left), "missing": missing}
+                                 total=len(cards), missing=missing, left=left, use=use), "missing": missing}
     if added:
         from .cite import worker
         out = worker.run_now({"cards": cards, "style": chosen, "order": order, "language": language,
@@ -234,7 +283,7 @@ def _folder(state) -> Path:
 
 
 def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: str | None, source: dict,
-              total: int, missing: list[str] | None = None, left: list[str] | None = None) -> dict:
+              total: int, missing: list[str] | None = None, left: list[str] | None = None, use: bool = True) -> dict:
     """Работа со счётом: стиль проверен сразу (убранный — style_unknown до работы), печатает amemo/cite/worker.py."""
     from . import doc_jobs
     from .cite import styles
@@ -254,7 +303,8 @@ def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: s
         job = doc_jobs.start(conn, KIND, params=params, total=total, by=by)
     except doc_jobs.JobError as e:
         raise ListError(e.code, str(e)) from None
-    styles.use(conn, style)
+    if use:
+        styles.use(conn, style)
     return job
 
 

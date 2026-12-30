@@ -3,11 +3,11 @@
 // takes only a document with the fields of a key file. Tests steer the rest through keyMock.
 import { HttpResponse, http } from "msw";
 import { shownId } from "../features/settings/identity/api";
-import { db } from "./db";
+import { db, MADE_ID } from "./db";
 
 /** Ids of the sample: the key made here, the one after «Новый ключ», the one entered by words, a key file. */
 export const SAMPLE_IDS = {
-  made: "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0",
+  made: MADE_ID,
   renewed: "Qm9yaXNfQnJvd25fa2V5X2Zvcl90aGVfc2FtcGxlXzE",
   entered: "UdHpxOQjVGOYqCspVShRsP00DkAlaoiDmmeZrKs4SZM",
   file: "H3YBM9knk9qkKm9egAPZB5VOVkOIUKTp4TvakOiGW7w",
@@ -73,7 +73,7 @@ export const keyMock = {
   },
 };
 
-const refused = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+export const refused = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   HttpResponse.json(
     { type: "about:blank", title: code, status, code, ...extra },
     { status, headers: { "content-type": "application/problem+json" } },
@@ -94,10 +94,18 @@ export function identityView() {
   };
 }
 
+/** GET /identity card_step (a20): the first step is due without a key; with one, or once
+ * the person went on without it, it is passed. */
+export function cardStep(): "due" | "cannot" | "passed" {
+  const { state, skipped } = db.key;
+  if (skipped || (state !== "none" && state !== "no_work")) return "passed";
+  return state === "none" ? "due" : "cannot";
+}
+
 const body = async (request: Request) => (await request.json()) as Record<string, unknown>;
 
 /** The refusal a test asked for, or `window` when the value is not one the mock gave. */
-function gate(end: string, data: Record<string, unknown>) {
+export function gate(end: string, data: Record<string, unknown>) {
   const asked = keyMock.refuse[end];
   if (asked) {
     keyMock.refuse[end] = undefined;
@@ -122,7 +130,7 @@ function keyFileOf(text: string | undefined): { id: string } | null {
 }
 
 export const keyHandlers = [
-  http.get("/api/v1/identity", () => HttpResponse.json(identityView())),
+  http.get("/api/v1/identity", () => HttpResponse.json({ ...identityView(), card_step: cardStep() })),
   http.post("/api/v1/identity/window", () => {
     const value = `w-${++keyMock.opened}`;
     keyMock.windows.add(value);

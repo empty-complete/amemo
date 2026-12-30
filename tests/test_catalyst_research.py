@@ -7,7 +7,7 @@ import pytest
 
 from amemo import records
 from amemo.agents import accounts
-from amemo.catalyst import browser, credits, recovery
+from amemo.catalyst import browser, credits, jobs, recovery
 from amemo.catalyst.dispatch import Refused
 from amemo.catalyst.research import research_allowed
 from amemo.maintenance.attest import ModelEvidence
@@ -162,6 +162,10 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
                                   (edition[4:],)).fetchone() == ("10.1234/perception",)
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 2,)
     assert ontology.state(pg, dest) == previous
+    undo = "/api/v1/changesets/" + result.json()["changeset"] + "/revert"
+    assert client.post(undo, json={}).json()["retired"]
+    assert client.post(endpoint + "/confirm", json={**body, "confirm": True}).json() == result.json()
+    assert pg.execute("SELECT status FROM atom WHERE id=%s", (result.json()["atom"],)).fetchone()[0] != "deprecated"
     # a blocked site added later does not hide the finished answer
     rules = client.get(BASE + "research/browser").json()
     client.put(BASE + "research/browser", json={**rules, "denied": ["blocked.example"]}).raise_for_status()
@@ -218,10 +222,45 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
 
 
+def test_a_press_asks_the_same_question_again_when_its_research_is_over(case, pg):
+    client, request, calls = case
+    press = lambda key: client.post(DECISIONS, json={**decision(client.post(OFFERS, json=request).json(), "once"),
+                                                     "client_key": key})
+    client.post(DECISIONS, json=decision(client.post(OFFERS, json=request).json(), "skip")).raise_for_status()
+    # a skip of last week does not hold back a press of today
+    first = press("first")
+    assert first.status_code == 200, first.text
+    assert press("first").json() == first.json()            # a lost answer: the same job
+    assert press("second").json()["code"] == "already_started"
+    pg.execute("UPDATE catalyst_job SET state='cancelled' WHERE id=%s", (first.json()["id"],))
+    again = press("second")
+    assert again.status_code == 200 and again.json()["id"] != first.json()["id"]
+
+
+def test_a_research_asked_again_takes_its_records_along_and_stays_of_its_kind(case, pg):
+    client, request, _ = case
+    sent = {**request, "words": "MLP perception"}
+    first = client.post(DECISIONS, json=decision(client.post(OFFERS, json=sent).json(), "once")).json()
+    body = {k: v for k, v in sent.items() if k != "context"} | {"thread": first["thread"], "again": first["id"]}
+    assert client.post(OFFERS, json=body).json()["code"] == "invalid_transition"      # its answer may still come
+    pg.execute("UPDATE catalyst_job SET state='cancelled' WHERE id=%s", (first["id"],))
+    assert client.post(OFFERS, json={**body, "context": request["context"]}).json()["code"] == "invalid_finding"
+    (src,) = request["context"]["sources"]
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Perception"}, "basis": "assumed",
+                   "body": {"en": "Perception, corrected."}}, record_id=src["atom"])], agent="person:ann")
+    offer = client.post(OFFERS, json=body)
+    assert offer.status_code == 200, offer.text
+    # the record goes along without being chosen again, as it is now
+    assert [(s["atom"], s["quote"]) for s in offer.json()["sources"]] == [(src["atom"], "Perception, corrected.")]
+    second = client.post(DECISIONS, json={**decision(offer.json(), "once"), "client_key": "second"}).json()
+    items = client.get(BASE + "dialogue/threads/" + first["thread"]).json()["items"]
+    known = {"action": "literature_review", "words": "MLP perception", "url": ""}
+    assert [(i["job"]["id"], i.get("again"), i["research"]) for i in items] == [
+        (first["id"], None, known), (second["id"], [first["id"]], known)]
+
+
 @pytest.mark.parametrize("first", ["literature", "critique"])
 def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatch, first):
-    from amemo.catalyst import jobs
-
     client, request, calls = case
     monkeypatch.setattr(browser, "search", lambda words, rules: [
         {"url": "https://doi.org/10.1234/perception", "text": "Perception in the MLP.", "author": "D. Author"}])
@@ -235,7 +274,7 @@ def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatc
     reg, owner, connect = state.catalyst_registry, state.catalyst_owner, state.pool.connection
     lanes = {}
     with connect() as conn:
-        recovery.expired(conn, reg, owner, lambda: True)
+        recovery.expired(conn, reg, owner)
         for _ in range(2):
             ticket = jobs.claim(conn, reg, owner, job, lambda: True)
             lanes[ticket["spec"]["key"]] = ticket
@@ -366,6 +405,63 @@ def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(cas
     assert len(calls) == paid
     if paid:
         assert any(s["state"] == "completed" and s["role"] != "reviewer" for s in value["steps"])
+
+
+def test_browser_rules_saved_while_a_cut_off_research_lay_still_end_it_at_the_next_start(case, pg):
+    client, request, _ = case
+    route = BASE + "research/browser"
+    client.put(route, json={"enabled": True, "generation": 0, "allowed": [], "denied": []}).raise_for_status()
+    offer = client.post(OFFERS, json={**request, "words": "MLP perception"}).json()
+    client.post(DECISIONS, json=decision(offer, "permit_day")).raise_for_status()
+    job = client.post(DECISIONS, json=decision(offer, "auto")).json()["id"]
+    state = client.app.state
+    reg, owner = state.catalyst_registry, state.catalyst_owner
+    lanes = {jobs.claim(pg, reg, owner, job, lambda: True)["spec"]["key"] for _ in range(2)}
+    assert lanes == {"literature", "critique"}
+    client.put(route, json={**client.get(route).json(), "denied": ["blocked.example"]}).raise_for_status()
+    pg.execute("UPDATE catalyst_step SET lease_until=now()")        # the app closed while both steps ran
+
+    def now():
+        return pg.execute("SELECT state,held,ended FROM catalyst_job").fetchone()
+
+    over = ("failed", None, "browser_policy_changed")
+    with pg.transaction(force_rollback=True):
+        recovery.expired(pg, reg, owner)
+        assert now() == over
+    with pg.transaction(force_rollback=True):
+        # the paid answer is lost: the job does not end in silence, and the talk still shows it
+        pg.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true WHERE step='critique'")
+        recovery.expired(pg, reg, owner)
+        assert now() == ("waiting_user", None, None)
+        shown = jobs.inspect(pg, reg, owner, job)
+        assert [s["reason"] for s in shown["steps"] if s["step"] == "critique"] == ["unconfirmed_dispatch"]
+        assert (shown["held"], shown["proposal"]) == (None, None)
+    # held by an earlier service: the next try ends it instead of moving the time for ever
+    pg.execute("UPDATE catalyst_step SET status='interrupted'")
+    pg.execute("UPDATE catalyst_job SET state='paused',held='browser_policy_changed',retry_at=now()")
+    assert not recovery.tick(state.pool.connection, reg, owner, lambda: True)
+    assert now() == over
+    assert client.get(BASE + "jobs/" + job).json()["ended"] == "browser_policy_changed"
+
+
+def test_browser_rules_saved_while_a_research_asks_end_it_at_once(case, pg):
+    client, request, _ = case
+    route = BASE + "research/browser"
+
+    def start(name, words):
+        offer = client.post(OFFERS, json={**request, "words": words}).json()
+        begun = client.post(DECISIONS, json={**decision(offer, "once"), "client_key": name})
+        assert begun.status_code == 200, begun.text
+        return begun.json()["id"]
+
+    local, web = start("local", ""), start("web", "MLP perception")
+    asked = {"id": "q", "step": "critique", "switch": "provider_refused", "clients": [], "cost": None}
+    pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s::jsonb", (json.dumps(asked),))
+    client.put(route, json={**client.get(route).json(), "denied": ["blocked.example"]}).raise_for_status()
+    # only the second one was agreed to under the old rules: no answer to its question could move it
+    now = {job: over for job, *over in pg.execute("SELECT id::text,state,ended FROM catalyst_job")}
+    assert now == {local: ["waiting_user", None], web: ["failed", "browser_policy_changed"]}
+    assert client.get(BASE + "jobs/" + web).json()["ended"] == "browser_policy_changed"
 
 
 def test_six_long_records_fit_a_research_after_consent(monkeypatch):

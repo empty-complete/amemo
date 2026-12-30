@@ -4,10 +4,10 @@ import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { Sidebar } from "../../app/shell/Sidebar";
 import ru from "../../i18n/ru.json";
+import { MAIN_CRYSTAL } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { CrystalsSection } from "../settings/CrystalsSection";
 import { SettingsView } from "../settings/SettingsView";
 
 const MEMBER_OFF = [
@@ -66,21 +66,29 @@ test("the left column leaves out Catalyst on a team server, and writing for a re
 
 test("Settings on a team server: no dictation, no Catalyst, no updates for a member; «Команда» is there", async () => {
   onTeamServer("member", MEMBER_OFF);
-  await renderWithApp(<SettingsView />);
+  await renderWithApp(<SettingsView initial="general" />);
   const nav = within(screen.getByRole("navigation", { name: "Разделы настроек" }));
   expect(await nav.findByRole("button", { name: "Команда" })).toBeInTheDocument();
-  expect(nav.queryByRole("button", { name: ru.speech.title })).not.toBeInTheDocument();
   expect(nav.queryByRole("button", { name: ru.keeper.title })).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Версия и обновления" })).not.toBeInTheDocument();
+  const page = within(screen.getByRole("region", { name: "Общие" }));
+  expect(await page.findByText(session.amem_version)).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(page.queryByRole("button", { name: ru.speech.title })).not.toBeInTheDocument(),
+  );
+  expect(page.queryByRole("switch", { name: "Обновлять автоматически" })).not.toBeInTheDocument();
+});
+
+test("an administrator on the server can export the whole crystal without setting agent rights", async () => {
+  onTeamServer("admin", ["remotes"]);
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
+  expect(await screen.findByText("Кристалл в файл")).toBeVisible();
 });
 
 test("Кристаллы on a team server: no connect, no create or migration for a member", async () => {
   onTeamServer("member", MEMBER_OFF);
-  await renderWithApp(<CrystalsSection />);
+  await renderWithApp(<SettingsView initial="storage" />);
   expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeInTheDocument();
-  await vi.waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Подключить кристалл" })).not.toBeInTheDocument(),
-  );
-  expect(screen.queryByRole("button", { name: "Создать кристалл" })).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Добавить" })).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: "Новый кристалл" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Перенести заметки" })).not.toBeInTheDocument();
 });

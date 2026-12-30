@@ -3,7 +3,7 @@
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../../ui/IconButton";
 import { Icon } from "../../../ui/icons";
-import { type Name, nameText } from "./bib";
+import type { Name } from "./bib";
 import "../i18n/load";
 
 /** The list as it goes into the body: empty rows dropped, the parts trimmed. */
@@ -20,10 +20,6 @@ export function cleanNames(list: Name[]): Name[] {
     .filter((n): n is Name => n !== null);
 }
 
-export function NamesView({ list }: { list: Name[] }) {
-  return <>{list.map(nameText).filter(Boolean).join(", ")}</>;
-}
-
 export function Names({
   label,
   list,
@@ -38,7 +34,8 @@ export function Names({
     onChange(list.map((n, j) => (j === i ? { ...n, ...part } : n)));
   return (
     <fieldset className="card-names">
-      <legend>{label}</legend>
+      {/* the row says it already */}
+      <legend className="sr-only">{label}</legend>
       {list.map((n, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id; a row moves only by «Убрать»
         <div className="card-names__row" key={i}>
@@ -76,7 +73,7 @@ export function Names({
       ))}
       <button
         type="button"
-        className="card-names__add"
+        className="morebtn card-names__add"
         onClick={() => onChange([...list, { family: "", given: "" }])}
       >
         <Icon name="plus" size={14} />

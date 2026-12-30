@@ -1,7 +1,8 @@
 .undo-stack {
   position: fixed;
-  z-index: 500;
-  /* above the status bar, not over it */
+  /* over a window (ui/window.css), under a menu */
+  z-index: 650;
+  /* above the status bar, not over it; while a window is open, never on its buttons (clearOfWindow.ts) */
   inset: auto 0 calc(var(--status-height, 32px) + var(--s-sm)) 0;
   display: flex;
   flex-direction: column;
@@ -9,21 +10,41 @@
   gap: var(--s-xs);
   pointer-events: none;
 }
+.undo-stack__talk {
+  display: contents;
+}
+/* The panel says how wide it is and how high its field (features/talk). */
+body:has(.talk) .undo-stack__talk {
+  position: fixed;
+  inset: auto 0 calc(var(--talk-field, 8rem) + var(--status-height, 32px) + var(--s-2xs)) auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-xs);
+  width: var(--talk-width, 25rem);
+}
+/* on a phone the panel lies over the status bar too */
+[data-w="slim"] body:has(.talk) .undo-stack__talk {
+  bottom: calc(var(--talk-field, 8rem) + var(--s-2xs));
+}
 .undo {
   width: max-content;
   max-width: calc(100% - 2 * var(--s-md));
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: var(--s-md);
-  height: 44px;
+  min-height: 44px;
   padding: 0 var(--s-2xs) 0 var(--s-md);
   border-radius: var(--r-panel);
-  background: var(--press);
-  color: var(--press-ink);
+  background: var(--overlay);
+  color: var(--foreground);
   font-size: var(--t-label);
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
+}
+.undo:not(:has(button)) {
+  padding: var(--s-sm) var(--s-md);
 }
 .undo.undo-failed {
   max-width: min(640px, calc(100% - 2 * var(--s-md)));
@@ -31,25 +52,30 @@
   height: auto;
   min-height: 44px;
   padding-block: var(--s-xs);
-  background: var(--danger);
-  color: var(--danger-foreground);
+  color: var(--warn);
 }
-.undo.undo-failed button {
-  color: var(--danger-foreground);
+.undo-failed > span {
+  text-wrap: balance;
 }
 .undo button {
+  flex: none;
   height: 36px;
   padding: 0 var(--s-md);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: transparent;
-  color: var(--press-ink);
+  color: var(--foreground);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
-.undo button:hover {
-  background: color-mix(in oklab, var(--press-ink) 14%, transparent);
+.undo button > svg {
+  display: block;
+}
+@media (hover: hover) {
+  .undo button:hover {
+    background: var(--quiet);
+  }
 }
 .undo button:focus-visible {
   outline: 2px solid var(--focus);
@@ -65,8 +91,8 @@
 .title--edit {
   display: block;
   width: 100%;
-  field-sizing: content;
-  resize: none;
+  min-height: 0;
+  max-height: none;
   overflow: hidden;
   margin: 0;
   padding: var(--s-2xs) 0;
@@ -88,12 +114,6 @@
   display: contents;
 }
 
-.editor__kind {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  font-size: var(--t-label);
-}
 .kindbtn {
   border: 0;
   cursor: pointer;
@@ -104,19 +124,27 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* поиск сверху и «Настроить виды» снизу стоят, прокручивается только список между ними */
 .kindpop {
-  width: 320px;
+  display: flex;
+  width: 17rem;
+  overflow: hidden;
 }
 .kindpop__in {
-  display: grid;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: var(--s-2xs);
+  min-width: 0;
+  min-height: 0;
   outline: none;
 }
-/* «Настроить виды» видна и у длинного списка видов: список прокручивается под ней */
-.kindpop__in > .navlink {
-  position: sticky;
-  bottom: 0;
-  background: var(--overlay);
+.kindpop__in > :not(.kindpop__list) {
+  flex: none;
+}
+.kindpop__list {
+  min-height: 0;
+  overflow: auto;
 }
 .kindopt {
   width: 100%;
@@ -145,60 +173,8 @@
   --dot: var(--fam-object);
 }
 
-.fld {
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
-  background: var(--field-background);
-  color: var(--field-foreground);
-  font: inherit;
-  font-size: var(--t-label);
-}
-.fld:hover {
-  border-color: var(--muted);
-}
-.fld:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  border-color: transparent;
-}
-.fld::placeholder {
-  color: var(--field-placeholder);
-}
-.fld--inline {
-  width: 9rem;
-  border-color: transparent;
-  background: transparent;
-}
-.fld.num {
-  width: 6rem;
-  font-variant-numeric: tabular-nums;
-}
 .fld.unit {
   width: auto;
-}
-textarea.fld {
-  height: auto;
-  padding: var(--s-xs);
-  line-height: 1.5;
-  resize: vertical;
-}
-/* «Суть» — строка свойств: поле растёт по тексту, без рамки, пока не в фокусе */
-.prop--gist {
-  align-items: start;
-}
-.prop--gist .k {
-  min-height: 32px;
-}
-.fld.fld--gist {
-  width: 100%;
-  min-height: 28px;
-  padding: var(--s-3xs) var(--s-xs);
-  field-sizing: content;
-  resize: none;
-  line-height: 1.5;
 }
 .refs,
 .qty {
@@ -214,8 +190,6 @@ textarea.fld {
 }
 .pill button {
   flex: none;
-}
-.pill button {
   display: inline-grid;
   place-items: center;
   width: 18px;
@@ -227,21 +201,28 @@ textarea.fld {
   color: var(--muted);
   cursor: pointer;
 }
-.pill button:hover {
-  background: var(--surface-tertiary);
-  color: var(--foreground);
+@media (hover: hover) {
+  .pill button:hover {
+    background: var(--surface-tertiary);
+    color: var(--foreground);
+  }
 }
 .pill button:focus-visible {
   outline: 2px solid var(--focus);
 }
-.prop[data-invalid] .fld {
-  border-color: var(--danger);
+/* a record begun from the field and not written yet: its name opens its text */
+.pill--waits {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted);
 }
-.fielderr,
-.modal__in .fielderr {
-  margin: 0;
-  color: var(--danger);
-  font-size: var(--t-meta);
+.pill .pill__go {
+  display: block;
+  flex: 0 1 auto;
+  width: auto;
+  height: auto;
+  color: inherit;
+  font: inherit;
 }
 .addprop {
   display: inline-flex;
@@ -258,51 +239,434 @@ textarea.fld {
   cursor: pointer;
   justify-self: start;
 }
-.addprop:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
+.rec .addprop {
+  padding-inline-start: 0;
+}
+@media (hover: hover) {
+  .addprop:hover {
+    background: var(--surface-secondary);
+    color: var(--foreground);
+  }
 }
 .addprop:focus-visible {
   outline: 2px solid var(--focus);
 }
 
+/* A stored record is written where it is read: the value, the text and each row stand as in reading (record/page.css).
+   The value and the text have no ground of their own; a field in a row is 28 px in a row of 32 */
+.rec .editor {
+  gap: 0;
+}
+.rec .bodyedit {
+  margin-top: calc(1.25rem + var(--turn-lead, 0px));
+}
+/* The next group keeps the gap when there are no filled rows with a margin of their own. */
+.rec .bodyedit + :is(.widget, .facts__all),
+.rec .bodyedit + .facts:empty + .facts__all {
+  margin-top: var(--s-lg);
+}
+.rec .rec__value ~ .bodyedit {
+  margin-top: calc(0.5rem + var(--turn-lead, 0px));
+}
+.rec .editor .rec__lead {
+  margin-top: 1.25rem;
+}
+.rec .cm.cm--edit .cm-content {
+  min-height: var(--t-text-line);
+}
+.rec__value > input,
+.fld.fld--text {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+/* as wide as its words: the condition after it stays where it was read. An empty value has its placeholder */
+.rec__value > input {
+  max-width: 100%;
+  min-width: 1ch;
+  field-sizing: content;
+}
+.rec__value > input.rec__condition {
+  min-width: 6rem;
+  color: var(--muted);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.fld.fld--text {
+  display: block;
+  min-height: 1.75rem;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.rec__value > input:focus-visible,
+.fld.fld--text:focus-visible {
+  outline: 0;
+}
+.facts--edit {
+  --field-height: 1.75rem;
+}
+.facts--edit .facts__row > dd {
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  margin-left: -0.625rem;
+  padding-block: 2px;
+}
+.facts--edit .fld:not(.fld--inline, .unit, .num) {
+  flex: 1;
+  width: 100%;
+}
+.facts--edit .fld:not(.fld--inline),
+.facts--edit .refs {
+  box-sizing: border-box;
+  min-height: var(--field-height);
+  padding: 0 0.5625rem;
+}
+/* the first line of a growing field stands in the middle of its row, as in an input */
+.facts--edit textarea.fld:not(.fld--inline) {
+  padding-block: calc((var(--field-height) - 1lh) / 2 - 1px);
+}
+.facts--edit .refs {
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--field-background);
+  display: flex;
+  flex: 1;
+  gap: 2px var(--s-2xs);
+  padding: 1px 2px;
+}
+/* «О чём»: a long name takes the whole line and the input wraps underneath. */
+.refs[data-about] {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.refs[data-about] > .pill {
+  flex: none;
+  max-width: 100%;
+}
+.refs[data-about] > .refs__box {
+  flex: 1 1 5rem;
+  min-width: 0;
+}
+.refs[data-about] .refs__box .fld {
+  width: 100%;
+  min-width: 0;
+}
+.facts--edit .refs:focus-within {
+  outline: 2px solid var(--focus);
+}
+.facts--edit .refs .fld--inline {
+  flex: 1;
+  width: auto;
+  min-width: 5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0 0.4375rem;
+  border: 0;
+  background: none;
+  outline: 0;
+}
+.facts--edit .dayfld {
+  flex: 1;
+}
+.facts--edit .kindbtn {
+  display: flex;
+  gap: var(--s-xs);
+  align-items: center;
+  text-align: start;
+}
+.facts--edit .kindbtn > .pill__t {
+  flex: 1;
+}
+.facts--edit [data-invalid] .refs {
+  border-color: var(--danger);
+}
+/* the row goes on from the filled ones to «Все поля»: no field moves when it opens */
+.facts--edit + .unfold > .unfold__in > .facts,
+.rec .unfold .facts + .facts {
+  margin-top: 0;
+}
+/* the quote and its source stand where they were read. The margins of the first quote and of its place fold there,
+   and the form keeps them apart */
+.editor .rec__source:first-child > .rec__quote,
+.rec .rec__source > .facts--source {
+  margin-top: 0;
+}
+.rec .rec__quote ~ .facts--source {
+  margin-top: 0.25rem;
+}
+.srcfld {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.srcfld__go {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  text-align: start;
+  cursor: pointer;
+}
+.facts--edit .srcfld > .srcfld__go {
+  padding-right: 0.375rem;
+}
+/* where one may not write any more nothing under the text is added to or taken away */
+.editor[data-lost] :is(.pill > button:not(.pill__go), .refs__box, .suggest__wrap, .refs > .fld),
+.editor[data-lost] :is(.addprop, .src--edit > .iconbtn) {
+  display: none;
+}
+.srcfld__go > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the cross stands before the arrow */
+.srcfld__go > svg {
+  flex: none;
+  margin-left: 1.5rem;
+  color: var(--muted);
+}
+.srcfld > .srcfld__off {
+  position: absolute;
+  top: calc(50% - 0.75rem);
+  right: 1.625rem;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.rec[data-room="phone"] .facts--edit {
+  --field-height: 2.5rem;
+}
+.rec[data-room="phone"] .facts--edit .refs {
+  position: relative;
+  padding: 5px;
+}
+.rec[data-room="phone"] .facts--edit .refs > .pill {
+  z-index: 1;
+  min-height: 1.75rem;
+}
+/* The empty input covers the space around the chips until it gets focus by tap or Tab. */
+.rec[data-room="phone"]
+  .facts--edit
+  .refs:has(> .pill):has(.fld--inline[value=""]:not(:focus))
+  > :is(.suggest__wrap, .refs__box, .fld--inline) {
+  position: absolute;
+  inset: 0;
+}
+.rec[data-room="phone"] .facts--edit .refs:has(> .pill) .fld--inline[value=""]:not(:focus) {
+  width: 100%;
+  height: 100%;
+}
+.rec[data-room="phone"] .facts--edit .refs :is(.suggest__wrap, .refs__box, .fld--inline) {
+  min-width: 2rem;
+}
+.rec[data-room="phone"] .facts--edit .refs > :is(.suggest__wrap, .refs__box, .fld--inline):focus-within {
+  min-width: min(8rem, 100%);
+}
+.rec[data-room="phone"] .facts--edit .refs > .refs__box {
+  flex: 1 1 2rem;
+}
+.rec[data-room="phone"] .facts--edit .refs__box .fld {
+  width: 100%;
+}
+.rec[data-room="phone"] .facts--edit .refs .suggest {
+  right: 0;
+  left: auto;
+}
+.rec[data-room="phone"] .facts--edit .facts__row > dd {
+  padding-block: 2px;
+}
+/* on a phone the source has the whole width, and no word before it */
+.rec[data-room="phone"] .facts--source > .facts__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.rec[data-room="phone"] .facts--source .facts__row > dt {
+  grid-column: 2;
+  padding-block: 0;
+}
+.rec[data-room="phone"] .facts--source .facts__row > dt > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.rec[data-room="phone"] .facts--source .facts__row > dd {
+  grid-row: 1;
+  margin-left: 0;
+}
+
+/* links in writing: ✕ in the place of the menu, always in view; what was taken away stays struck until the end */
+.rec .links del {
+  background: none;
+  color: var(--muted);
+}
+.links[data-writing] .rowgrid {
+  --rg-gutter: calc(var(--s-lg) + var(--s-sm));
+}
+.tie {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--muted);
+}
+.links[data-writing] .rowgrid__row {
+  margin-inline-end: 0;
+}
+.rowgrid__row > .tie {
+  position: absolute;
+  top: calc(50% - 0.75rem);
+  right: calc((var(--rg-gutter) - 1.5rem) / 2);
+  z-index: 1;
+}
+.facts__row--links > dd > .tie {
+  grid-column: 3;
+}
+.facts__row--links > dd[data-lit] {
+  animation: row-lit 700ms var(--ease);
+}
+.links__add {
+  margin-top: var(--s-xs);
+}
+.rec[data-room="phone"] .tie {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.rec[data-room="phone"] .links[data-writing] .rowgrid__open {
+  padding-inline-end: 2.75rem;
+}
+.rec[data-room="phone"] .rowgrid__row > .tie {
+  top: calc(50% - 1.375rem);
+  right: 0;
+}
+/* the ✕ stays at the right edge, beside the value when there is one */
+.rec[data-room="phone"] .links[data-writing] .facts__row--links {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dt {
+  min-height: 0;
+  padding-bottom: 0;
+}
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd {
+  grid-column: 1;
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  column-gap: var(--s-2xs);
+}
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd:has(> .facts__value) {
+  padding-top: 0.625rem;
+}
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd:has(> .facts__value) > a {
+  grid-column: 1 / -1;
+}
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd > .tie {
+  grid-column: 2;
+}
+.rec[data-room="phone"] .links__add {
+  height: 2.5rem;
+}
+
 .bodyedit {
+  margin-top: var(--turn-lead, 0px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
+}
+/* the two named texts of a deviation stand as they are read: .prose h2 (features/record/record.css) */
+.bodyedit > div.prose:not(.voice-preview) {
+  margin-bottom: calc(var(--text-after-head) - var(--s-2xs));
+}
+.bodyedit > section.prose {
+  margin-top: calc(var(--text-section) - var(--s-2xs));
+}
+.editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
+  align-self: flex-start;
+  width: min(100%, var(--text-width));
+}
+/* the grey line begins with the sign it cuts off (record/page.css) */
+.editor:has(.cm--edit[data-width="wide"]) .editor__fields > .rec__meta {
+  width: calc(min(100%, var(--text-width)) + 1.125rem);
 }
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-3xs);
 }
-/* живой предпросмотр: разметка скрыта вне строки с курсором, вид — как у прочитанного текста (.prose) */
+/* живой предпросмотр: разметка скрыта вне строки с курсором, вид и размеры — как у прочитанного текста (.prose
+   в features/record/record.css) */
+.cm.cm--edit .cm-line {
+  padding: 0;
+}
 .cm--edit .cm-lp-h {
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
-.cm--edit .cm-lp-h * {
-  text-decoration: none;
+.cm--edit :is(.cm-lp-h3, .cm-lp-h4, .cm-lp-h5, .cm-lp-h6) {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
 }
-.cm--edit .cm-lp-h1 {
-  font-size: 1.5em;
+.cm.cm--edit .cm-lp-li {
+  padding-left: calc(24px * var(--lp-level));
+  text-indent: calc(-24px * var(--lp-level));
 }
-.cm--edit .cm-lp-h2 {
-  font-size: 1.3em;
+.cm--edit .cm-lp-mark {
+  display: inline-block;
+  min-width: calc(24px * var(--lp-level));
+  text-align: right;
+  text-indent: 0;
 }
-.cm--edit .cm-lp-h3 {
-  font-size: 1.15em;
-}
-.cm--edit .cm-lp-quote {
-  border-left: 3px solid var(--separator);
-  padding-left: var(--s-sm);
+.cm.cm--edit .cm-lp-quote {
+  padding-left: 16px;
+  border-left: 2px solid var(--separator);
   color: var(--ink-2);
 }
+/* a callout: the ground and the icon as in reading (record.css), always open */
+.cm.cm--edit .cm-lp-co {
+  padding-inline: 16px;
+}
+.cm.cm--edit :is(.cm-lp-quote, .cm-lp-co).cm-lp-li {
+  padding-left: calc(16px + 24px * var(--lp-level));
+}
+.cm.cm--edit .cm-lp-co-head {
+  padding-left: 40px;
+}
+.cm.cm--edit .cm-lp-co:not(.cm-lp-co + .cm-lp-co) {
+  padding-top: 12px;
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+.cm.cm--edit .cm-lp-co:not(:has(+ .cm-lp-co)) {
+  padding-bottom: 12px;
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+/* the head of a callout inside another one has no space above it */
+.cm.cm--edit .cm-lp-co + .cm-lp-co-head::before {
+  top: calc((var(--t-text-line) - 16px) / 2);
+}
 .cm--edit .cm-lp-code {
-  padding: 0 0.2em;
+  padding: 0 4px;
   border-radius: 4px;
   background: var(--surface-secondary);
   font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.875em;
+}
+.cm.cm--edit .cm-lp-pre {
+  padding-inline: 16px;
+  background: var(--surface-secondary);
+  font-family: var(--mono);
+  font-size: var(--t-label);
+  line-height: var(--t-small-line);
+}
+.cm--edit .cm-lp-pre:not(.cm-lp-pre + .cm-lp-pre) {
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+.cm--edit .cm-lp-pre:not(:has(+ .cm-lp-pre)) {
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
 }
 .cm--edit .cm-lp-wiki {
   color: var(--foreground);
@@ -311,9 +675,10 @@ textarea.fld {
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.15em;
 }
-.cm--edit .cm-lp-link,
-.cm--edit .cm-lp-link * {
-  color: var(--link);
+/* the parser takes [[name]] for a link too: one line under it, not two; words in brackets without an address are no
+   link at all */
+.cm--edit :is(.cm-lp-wiki, .cm-lp-plain) * {
+  text-decoration: none;
 }
 .cm--edit .cm-lp-bullet {
   color: var(--muted);
@@ -351,9 +716,49 @@ textarea.fld {
 }
 .cm.cm--edit .cm-content {
   min-height: 12rem;
+  min-width: 0;
   font-family: var(--font);
-  font-size: var(--t-body);
-  line-height: 1.6;
+}
+/* Вне строки с курсором — те же блоки, что на странице. Пустая строка между ними даёт один отступ. */
+.cm.cm--edit .cm-lineWrapping {
+  white-space: pre-wrap;
+}
+.cm.cm--edit .cm-block {
+  display: flow-root;
+  max-width: none;
+  white-space: normal;
+  cursor: text;
+}
+.cm.cm--edit .cm-block pre {
+  white-space: pre;
+}
+.cm.cm--edit .cm-line[data-block] {
+  padding-top: var(--block-gap);
+}
+.cm.cm--edit .cm-line.cm-lp-gap {
+  height: var(--line-gap);
+  line-height: var(--line-gap);
+  overflow: clip;
+}
+/* the list under [[, @ and #: a menu of the app. CodeMirror gives it a light ground in both themes */
+.cm .cm-editor .cm-tooltip {
+  overflow: hidden;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--overlay);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.cm .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: var(--font);
+}
+.cm .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 4px 8px;
+  line-height: 1.25rem;
+}
+.cm .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--select);
+  color: var(--foreground);
 }
 .src--edit {
   cursor: default;
@@ -370,101 +775,9 @@ textarea.fld {
   gap: var(--s-sm);
   margin-top: var(--s-sm);
 }
-/* «Записать» and the question of another person stay in view however long the text is. The foot has its own place in
-   the page, so at the end of the text it covers nothing */
-.editor__foot--stick {
-  position: sticky;
-  /* above the status bar of the phone, not under it */
-  bottom: var(--status-height, 0px);
-  z-index: 2;
-  padding-block: var(--s-xs);
-  border-top: 1px solid var(--separator);
-  background: var(--background);
-}
-/* on a wide window the note scrolls inside its padding, and the foot would stop above it, with the text showing
-   through below: the same space stands after the text instead */
-.note:has(.editor__foot--stick) {
-  padding-bottom: 0;
-}
-.note:has(.editor__foot--stick)::after {
-  display: block;
-  height: var(--s-xl);
-  content: "";
-}
-/* the question takes a line of its own over the buttons: they do not move when it comes */
-.editor__foot > .recsync.together {
-  flex: 1 0 100%;
-  margin: 0;
-}
-/* «Записано · Отменить» of the save before stands above the foot, not over its buttons */
-body:has(.editor__foot--stick) .undo-stack {
-  bottom: calc(var(--status-height, 32px) + 4.5rem);
-}
-/* a field reached with Tab stops above the foot; the text does it itself (BodyEditor) */
-.editor:has(> .editor__foot--stick) :is(a, button, input, select, textarea) {
-  scroll-margin-bottom: 8rem;
-}
-/* a low window (a phone on its side, a keyboard that takes a part of the page): the foot would take the text's place */
-@media (max-height: 26rem) {
-  .editor__foot--stick {
-    position: static;
-  }
-}
-.editor__keys {
-  font-size: var(--t-meta);
-}
-.note__status {
-  display: block;
-  margin-bottom: var(--s-sm);
-  color: var(--success);
-  font-size: var(--t-label);
-}
-
-.modal-overlay {
-  position: fixed;
-  z-index: 600;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  /* a dimming of the page in both themes (a mix with --foreground would lighten a dark page) */
-  background: rgb(0 0 0 / 52%);
-}
-.modal {
-  width: min(420px, calc(100% - 2 * var(--s-md)));
-  border-radius: var(--r-panel);
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
-}
-.modal__in {
-  display: grid;
-  /* a long line inside is cut or wrapped, it never pushes the fields to the edge of the window */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-sm);
-  padding: var(--s-lg);
-  outline: none;
-}
-.modal__in h2 {
-  margin: 0;
-  font-size: var(--t-section);
-}
-/* the head of a window: its title and the ⊗ that closes it */
-.modal__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.object-field {
-  display: grid;
-  gap: var(--s-2xs);
-  font-size: var(--t-label);
-}
-.modal__in p {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-label);
+/* a field reached with Tab stops under the bar; the text does it itself (BodyEditor) */
+.rec .editor :is(a, button, input, select, textarea) {
+  scroll-margin-block: 7rem 3rem;
 }
 
 /* окно записи по N (разд. 5.9, п. 2) */
@@ -479,37 +792,32 @@ body:has(.editor__foot--stick) .undo-stack {
   overflow: hidden auto;
   overscroll-behavior: contain;
   margin-left: auto;
-  border-radius: var(--r-panel);
-  background: var(--overlay);
-  color: var(--overlay-foreground);
+  border-radius: 18px;
   box-shadow: var(--overlay-shadow);
 }
+.quick:has(.fx-scene) {
+  min-height: min(208px, calc(100dvh - var(--bar-h) - 2 * var(--s-xs)));
+}
 .quick__in {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-sm);
-  padding: var(--s-md);
   outline: none;
 }
-.quick__text {
-  width: 100%;
-  padding: var(--s-xs) 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-body);
-  line-height: 1.5;
-  resize: none;
-  overflow-y: hidden;
-  /* the height follows the text (useAutoGrow): short, never on reduced motion (app.css) */
-  transition: height var(--dur-micro) var(--ease);
+.quick__close {
+  position: absolute;
+  inset-block-start: var(--s-xs);
+  inset-inline-end: var(--s-xs);
+  z-index: 2;
 }
-.quick__text:focus-visible {
-  outline: 0;
+.quick .quick__field {
+  margin-inline-end: 32px;
 }
-.quick__text::placeholder {
-  color: var(--field-placeholder);
+.field-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 20px;
+}
+.field-card > p[role="alert"] {
+  color: var(--danger);
 }
 /* Capture tokens (tokens.ts): a mirror behind the transparent textarea draws the marks with the field's own
    font, padding and wrapping (CaptureHighlight.tsx copies them); its text is transparent, the field shows the text. */
@@ -562,11 +870,6 @@ body:has(.editor__foot--stick) .undo-stack {
   text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent);
   text-underline-offset: 3px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .quick__mark {
-    transition: none;
-  }
-}
 /* «Распознано»: what the tokens become on save; removing a chip removes its token from the text */
 .quick__found {
   display: flex;
@@ -588,62 +891,8 @@ body:has(.editor__foot--stick) .undo-stack {
   border-style: dashed;
   color: var(--muted);
 }
-.quick__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.quick__foot .pillbtn {
-  margin-left: auto;
-  gap: var(--s-xs);
-  border: 0;
-  cursor: pointer;
-}
-.quick__foot kbd {
-  color: inherit;
-  background: transparent;
-  box-shadow: none;
-}
-.quick__foot .pillbtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.navbtn {
-  border: 0;
-  background: none;
-  cursor: pointer;
-  font: inherit;
-}
-.note--new {
-  max-width: 760px;
-  margin-inline: auto;
-}
-
-.kindinline {
-  display: grid;
-  gap: var(--s-2xs);
-}
-.kindinline__list {
-  max-height: 260px;
-  overflow: auto;
-  padding: var(--s-2xs);
-  border-radius: 8px;
-  background: var(--surface-secondary);
-}
-.quick__foot {
-  align-items: start;
-}
-.quick .quick__foot {
-  margin-top: var(--s-xs);
-}
 
 /* «+ Источник» */
-.modal--wide {
-  width: min(760px, calc(100% - 2 * var(--s-md)));
-  max-height: calc(100dvh - 2 * var(--s-lg));
-  overflow: auto;
-}
 .pick__find,
 .pick__row {
   display: flex;
@@ -674,7 +923,12 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 .pick__place {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
+}
+.pick__hint {
+  flex-basis: 100%;
+  user-select: none;
 }
 .pick__preview {
   max-height: 52dvh;
@@ -700,31 +954,6 @@ body:has(.editor__foot--stick) .undo-stack {
   position: absolute;
   border: 2px solid var(--focus);
   background: color-mix(in oklab, var(--focus) 16%, transparent);
-}
-.movelist {
-  display: grid;
-  gap: var(--s-3xs);
-  max-height: 50dvh;
-  overflow: auto;
-}
-.moveopt {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 var(--s-xs);
-  border-radius: 6px;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.moveopt[data-hovered] {
-  background: var(--surface-secondary);
-}
-.moveopt[data-selected] {
-  background: var(--surface-tertiary);
-  font-weight: 500;
-}
-.moveopt[data-focus-visible] {
-  outline: 2px solid var(--focus);
 }
 
 .cm.cm--edit .cm-placeholder {
@@ -759,10 +988,189 @@ body:has(.editor__foot--stick) .undo-stack {
   max-width: none;
   margin-top: var(--s-2xs);
 }
-/* PDF в окне выбора источника листается сам: страницы рисуются только рядом с видимой частью */
-.pick__preview:has(.pdf) {
-  height: 52dvh;
+/* Выбор PDF. Рамка отдаёт листу остаток после заголовка, полей и настоящих рядов действий.
+   Когда высоты совсем нет, лист сжимается до нуля и остаётся обычная прокрутка окна. */
+.modal-overlay:has(> .pick-pdf) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pick-pdf {
+  --pick-height: calc(100dvh - 2 * var(--s-lg));
+}
+.pick-pdf .modal__in {
+  min-height: var(--pick-height);
+  gap: var(--s-xs);
+}
+.pick__title,
+.pick__title span {
+  display: block;
+}
+.pick__title span {
   overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pick__title button {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--s-2xs);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pick__title svg {
+  flex: none;
+  transform: rotate(90deg);
+}
+.pick__title [aria-expanded="true"] svg {
+  transform: rotate(-90deg);
+}
+.pick__name {
+  overflow-wrap: anywhere;
+}
+.pick-pdf :is(.pick__place, .pick__preview),
+.pick-pdf .pdf:not([data-full]) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+.pick-pdf .pdf__doc {
+  contain: size;
+  flex-basis: 0;
+}
+.pick-pdf .pdf__row {
+  justify-self: stretch;
+  display: grid;
+  justify-items: center;
+}
+.pick-pdf .pdf[data-full] {
+  height: min(100dvh, var(--visual-viewport-height, 100dvh));
+}
+/* В полноэкранном просмотре Tab остаётся на странице и её кнопках. */
+.pick-pdf:has(.pdf[data-full]) :is(.modal__bar, .modal__foot, .pick__edit, .pick__name) {
+  display: none;
+}
+.pick-pdf .textLayer mark.q {
+  padding: 0;
+}
+.pick-pdf .pdf[data-selecting] mark.q {
+  background: transparent;
+}
+.pick-pdf .pdf__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.pick-pdf .pdf__leaf,
+.pick-pdf .pdf__tools {
+  gap: 0;
+}
+.pick-pdf .pdf__tools {
+  margin-inline-start: auto;
+}
+.pick-pdf .pdf__pages {
+  gap: var(--s-2xs);
+}
+.pick-pdf .pdf__goto {
+  padding-inline: var(--s-2xs);
+}
+.pick-pdf .pdf__darkbtn {
+  display: none;
+}
+:root[data-theme="dark"] .pick-pdf .pdf__darkbtn {
+  display: inline-grid;
+}
+.pick-pdf .pdf__tools [aria-pressed="true"] {
+  background: var(--select);
+}
+
+/* «Контекст» занимает правую часть строки подписи. При выделении ни поле, ни лист не прыгают. */
+.pick__edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--field-height, 32px), auto) auto auto;
+  align-items: center;
+  font-size: var(--t-label);
+  color: var(--muted);
+}
+.pick__edit :is(.pick__quote, .uifold) {
+  display: contents;
+}
+.pick__edit .pick__quote > span {
+  grid-area: 1 / 1;
+}
+.pick__edit .uifold__head {
+  grid-area: 1 / 2;
+}
+.pick__edit .uifold__trigger {
+  min-height: var(--field-height, 32px);
+}
+.pick__edit textarea.fld {
+  grid-area: 2 / 1 / 3 / -1;
+  min-height: 0;
+  height: clamp(2.75rem, var(--pick-height) - 20rem, 2lh + 18px);
+}
+.pick__edit .uifold__panel {
+  grid-area: 3 / 1 / 4 / -1;
+}
+.pick__edit .uifold__in {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-xs);
+}
+.pick__edit .uifold__in label {
+  display: grid;
+  gap: var(--s-2xs);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .modal-overlay:has(> .pick-pdf),
+  .pick-pdf .pdf[data-full] {
+    --pick-visible: min(100dvh, var(--visual-viewport-height, 100dvh));
+    inset: var(--pick-top, 0px) var(--pick-right, 0px) auto var(--pick-left, 0px);
+    height: var(--pick-visible);
+  }
+  .modal-overlay:has(> .pick-pdf) {
+    grid-template-rows: minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  /* С клавиатурой сначала отдаём полю отступ над окном, затем сокращаем края шапки и футера. */
+  .modal-overlay > .modal.pick-pdf {
+    --pick-height: calc(var(--pick-visible) - clamp(0px, var(--pick-visible) - 25rem, var(--s-xl)));
+    --pick-edge: clamp(var(--s-2xs), var(--pick-visible) - 18rem, var(--pad));
+    max-height: var(--pick-height);
+  }
+  .pick-pdf .modal__foot {
+    padding-bottom: var(--pick-edge);
+  }
+  .pick-pdf .modal__bar > .iconbtn,
+  .pick-pdf .pdf__bar .iconbtn {
+    width: 44px;
+    height: 44px;
+  }
+  .pick-pdf .modal__bar {
+    padding-top: var(--pick-edge);
+    align-items: center;
+  }
+  .pick-pdf .fld {
+    font-size: var(--t-body);
+  }
+}
+@media (pointer: coarse) and (width > 44rem) {
+  /* В альбомной ориентации при крупном шрифте оставляем действия в один ряд. */
+  .pick-pdf .modal__foot {
+    --foot-least: min(10.5rem, (100% - 2 * var(--s-xs)) / 3);
+  }
 }
 
 /* правка — та же поверхность, что чтение: текст без рамки и подложки, как заметка в Obsidian */
@@ -773,121 +1181,60 @@ body:has(.editor__foot--stick) .undo-stack {
   box-shadow: none;
 }
 .editor .cm.cm--edit .cm-content {
-  padding-inline: 0;
+  padding: 0;
 }
 .editor .cm.cm--edit {
   border-radius: 0;
-  font-size: var(--t-body);
 }
 .editor .cm.cm--edit .cm-editor.cm-focused {
   outline: 0;
 }
 
-/* подсказки клавиш под правкой — клавишами, как в Obsidian */
-.editor__keys {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs);
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-/* a phone has no such keys */
+/* Keep the destination between the file and speech controls on a phone. */
 @media (max-width: 40rem) {
-  .editor__keys {
-    display: none;
+  .field-row .crysel.crystal-target {
+    min-width: 0;
   }
-}
-.editor__keys kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--separator);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 0.92em;
-}
-
-/* правка свойств — как в Obsidian: значение выглядит текстом, рамка поля проступает при наведении и фокусе;
-   «Суть» — такая же строка, как остальные */
-.props--edit .prop .v .fld {
-  border-color: transparent;
-  background: transparent;
-}
-.props--edit .prop:hover .v .fld,
-.props--edit .prop .v .fld:focus,
-.props--edit .prop .v .fld:focus-visible {
-  border-color: var(--separator);
-  background: var(--field-background);
-}
-/* «Сохранено» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая, в одну строку */
-.quick__saved {
-  align-self: center;
-  margin-left: auto;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 1.25;
-  text-align: end;
-}
-.quick__foot .quick__saved + .pillbtn {
-  margin-left: 0;
-}
-/* a phone has no room for the words beside the buttons: the status stays for screen readers */
-@media (max-width: 30rem) {
-  .quick__saved {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .field-row .crystal-target .crysel__btn {
+    height: var(--field-button);
+    padding-inline: var(--s-2xs);
   }
-  .quick__foot .quick__saved + .pillbtn,
-  .quick__foot .crystal-target {
-    margin-left: auto;
-  }
-}
-
-/* where the note goes (Figma K-08): the chosen crystal, just before the save button */
-.quick__foot .crystal-target + .pillbtn {
-  margin-left: 0;
 }
 
 /* похожие записи под полем записи (спецификация дубликатов): подсказка, не ошибка */
 .samename {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs) var(--s-xs);
-  margin: 0;
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: var(--field-radius);
-  background: var(--surface-secondary);
-  color: var(--ink-2);
   font-size: var(--t-label);
 }
 .samename ul {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: var(--s-2xs) var(--s-sm);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.samename__line {
-  display: block;
-  max-width: min(40ch, 100%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.samename a {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 44px;
+  padding-block: var(--s-md);
+  border-bottom: 1px solid var(--separator);
+  color: var(--foreground);
+  text-decoration: none;
 }
-.samename li {
+@media (hover: hover) {
+  .samename a:hover {
+    background: var(--surface-secondary);
+  }
+}
+.samename__words {
+  flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-/* a field another person is in («Вместе»): their dot and name stand under it */
+.samename li svg {
+  flex: none;
+  color: var(--muted);
+}
+/* a field another person is in («Писать вместе»): their dot and name stand under it */
 .heldby {
   display: inline-flex;
   align-items: center;
@@ -901,7 +1248,4 @@ body:has(.editor__foot--stick) .undo-stack {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-.prop > .heldby {
-  grid-column: 2;
 }

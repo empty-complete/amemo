@@ -2,12 +2,21 @@ import pytest
 from amemo import crystals, db, sync_docs
 from amemo.ontology import exchange, registry
 from test_crystal_ontology import install, local_request
+from test_mine import inspection, sent_back
 
 
 def test_old_peer_and_different_digest():
     assert exchange.transfer("a", None, False) == "blocked"
     assert exchange.transfer("a", "b", False) == "verify_snapshot"
     assert exchange.transfer("a", "a", False) == "ready"
+
+
+def test_a_client_that_names_no_schema_writes_into_a_new_crystal(pg):
+    """0.1.0a19 names none when it sends a lost version again; every new crystal has the kinds out of the box."""
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    assert registry.concept(pg, home, "kind", "formula") is not None
+    exchange.require_match(pg, home, None)
 
 
 def test_package_is_closed_and_damaged_bytes_roll_back(pg, pg2):
@@ -79,6 +88,29 @@ def test_full_copy_preserves_original_revision_and_schema_offline(pg, pg2, store
     assert original["digest"] == source["digest"]
     assert original["definitions"]["id"] == "research"
     assert pg2.execute("SELECT count(*) FROM import_history WHERE record_id=%s", (first.record_id,)).fetchone() == (2,)
+
+
+def test_a_full_copy_is_read_again_after_a_text_of_a_kind_changed_and_not_after_a_new_demand(pg, store, tmp_path):
+    from amemo import bundle, mine, records
+
+    owner = "person:owner"
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    view = mine.put(pg, "walk", {**inspection(), "start": {"ru": "## Ход"}}, agent=owner)
+    records.commit(pg, [records.Item("atom", {"kind": "walk", "label": {"ru": "Обход мачты"}})], agent=owner)
+    bundle.export(pg, store=store, folder=tmp_path / "copy", selection=bundle.Selection(), agent=owner, crystal=home,
+                  with_files=True)
+    then = registry.state(pg, home)["digest"]
+    view = mine.put(pg, "walk", sent_back(view, start={"ru": "## Ход осмотра"}, label={"ru": "Осмотр"}), agent=owner)
+    mine.put(pg, "round", inspection(), agent=owner)
+    assert registry.state(pg, home)["digest"] != then
+    again = bundle.import_(pg, store, tmp_path / "copy", crystal=home, agent=owner)
+    assert again.complete and again.counts["unchanged"] == 1
+    form = [{**f, "required": True} if f["key"] == "about" else f for f in view["form"]]
+    mine.put(pg, "walk", sent_back(view, form=form), agent=owner)
+    with pytest.raises(bundle.BundleError) as e:
+        bundle.import_(pg, store, tmp_path / "copy", crystal=home, agent=owner)
+    assert e.value.code == "bundle_ontology_mismatch"
 
 
 def _upload(state, archive, owner="person:owner"):

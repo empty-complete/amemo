@@ -6,9 +6,11 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { msw } from "msw/vite";
 import { defineConfig } from "vite";
+import { ourLocales } from "./vite.locales";
 
 /** CSP, с которой служба отдаёт /ui (amemo/service/ui.py). Та же — у `vite preview`, чтобы нарушения ловились
- * до службы. В `vite dev` её нет: горячая замена модулей вставляет встроенные скрипты. */
+ * до службы. В `vite dev` её нет: горячая замена модулей вставляет встроенные скрипты. Рамку страницы со скриптами
+ * (frame-src) служба разрешает только на своём адресе: здесь её нет. */
 export const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
   "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; " +
@@ -22,12 +24,14 @@ export default defineConfig({
     react(),
     tailwindcss(),
     msw({ mode: "worker-only" }),
+    ourLocales,
   ],
   server: {
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
-    // слова и вопросы Каталиста лежат у службы (amemo/agents/glossary.json): разрешён только этот файл вне web/
+    // слова Каталиста лежат у службы (amemo/agents/glossary.json), их сверяет i18n/strings.test.ts: вне web/ разрешён
+    // только этот файл
     fs: {
       allow: [
         fileURLToPath(new URL(".", import.meta.url)),
@@ -55,12 +59,20 @@ export default defineConfig({
             ? "codemirror"
             : /node_modules\/(docx-preview|jszip|pako|lie|immediate|setimmediate)\//.test(id)
               ? "docx"
-              : // Markdown и очистка HTML нужны только лениво: телу записи и ответам Каталиста — один кусок
-                /node_modules\/(markdown-it|linkify-it|mdurl|uc\.micro|entities|punycode\.js|dompurify)\//.test(
-                    id,
-                  )
-                ? "markdown"
-                : undefined,
+              : /node_modules\/yaml\//.test(id)
+                ? "yaml"
+                : // Markdown и очистка HTML нужны только лениво: телу записи и ответам Каталиста — один кусок
+                  /node_modules\/(markdown-it|linkify-it|mdurl|uc\.micro|entities|punycode\.js|dompurify)\//.test(
+                      id,
+                    )
+                  ? "markdown"
+                  : // the words of «Новое» come with the page that speaks them; the name is for the budget
+                    /features\/news\/i18n\/(ru|en)\.json$/.test(id)
+                    ? "news-texts"
+                    : // so do the words of Catalyst: his pages, his message and the first set-up speak them
+                      /features\/keeper\/i18n\/(ru|en)\.json$/.test(id)
+                      ? "keeper-texts"
+                      : undefined,
       },
     },
   },

@@ -26,9 +26,9 @@ def register(sub, shared) -> None:
             run_merge)
     p.add_argument("id", metavar="ID")
     p.add_argument("--into", required=True, metavar="ID", help="the crystal that receives the records")
-    p = add(inner, shared, "publish", "Publish personal records into a connected team crystal (person only)",
+    p = add(inner, shared, "publish", "Publish personal records into a connected cloud crystal (person only)",
             run_publish)
-    p.add_argument("id", metavar="CRYSTAL", help="the id of the team crystal")
+    p.add_argument("id", metavar="CRYSTAL", help="the id of the cloud crystal")
     p.add_argument("refs", nargs="+", metavar="REF", help="a reference atm:…")
     p.add_argument("--with-links", action="store_true",
                    help="publish the personal records they refer to as well (never records about a person)")
@@ -36,8 +36,8 @@ def register(sub, shared) -> None:
     p.add_argument("id", metavar="ID")
     p.add_argument("--allow", metavar="KINDS", help="comma-separated kinds the crystal accepts, e.g. "
                    "decision,deviation,question,note")
-    p.add_argument("--personal", metavar="KINDS", help="comma-separated kinds a model never writes into a team crystal "
-                   "(person always stays in the list)")
+    p.add_argument("--personal", metavar="KINDS", help="comma-separated kinds a model never writes into a cloud "
+                   "crystal (person always stays in the list)")
 
 
 def _line(c: dict) -> str:
@@ -87,7 +87,7 @@ def run_merge(ctx, args) -> int:
 def run_publish(ctx, args) -> int:
     from ... import api
 
-    done = api.crystal_publish(ctx.connect(), args.id, agent=ctx.settings.agent, refs=args.refs,
+    done = api.crystal_publish(ctx.connect(), args.id, agent=ctx.agent, refs=args.refs,
                                with_links=args.with_links, store=ctx.store())
     ctx.emit(done, lambda d: f"Published into {d['name']}: {', '.join(d['published']) or 'nothing'}")
     return 0
@@ -98,7 +98,7 @@ def _kinds(d: dict) -> str:
         return f"{d['crystal']}: every kind is accepted"
     source = "set by an administrator" if d["stored"] else "default"
     return (f"{d['crystal']}: accepts {', '.join(d['allowed'])} ({source})\n"
-            f"personal kinds (models never write them into a team crystal): {', '.join(d['personal'])}")
+            f"personal kinds (models never write them into a cloud crystal): {', '.join(d['personal'])}")
 
 
 def _split(value: str | None) -> list[str] | None:

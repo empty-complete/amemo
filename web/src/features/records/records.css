@@ -40,8 +40,10 @@
   text-decoration: none;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.row:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .row:hover {
+    background: var(--surface-secondary);
+  }
 }
 .row:active {
   background: var(--surface-tertiary);
@@ -93,7 +95,7 @@
   min-width: 0;
 }
 
-/* статус и время — одной строкой справа; класс свой: .side — правая панель записи */
+/* статус и время — одной строкой справа */
 .row__side {
   display: flex;
   align-items: center;
@@ -145,8 +147,10 @@
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.chipbtn:hover {
-  background: var(--surface-tertiary);
+@media (hover: hover) {
+  .chipbtn:hover {
+    background: var(--surface-tertiary);
+  }
 }
 .chipbtn:active {
   transform: translateY(1px);
@@ -159,18 +163,11 @@
   margin-top: var(--s-md);
 }
 
-/* догрузка списка: срабатывает при прокрутке к концу, кнопка — для клавиатуры и на случай без прокрутки */
+/* Следующие строки появляются по нажатию. */
 .rows__more {
   display: flex;
   justify-content: center;
   padding: var(--s-md) 0;
-}
-
-/* строка фильтров списка: кристалл, «Фильтры», затем выбранные фильтры плашками с крестиком */
-.recfilters {
-  align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
 }
 
 /* выбор нескольких записей: флажок слева от строки, полоса действий над списком */
@@ -201,30 +198,201 @@
 .rows > li[data-selected] .row {
   background: var(--surface-secondary);
 }
-.selbar {
+
+.main__in:has(.record-list) {
+  max-width: 66rem;
+  padding-inline: 0;
+}
+.record-list {
+  container: records rowgrid / inline-size;
+}
+.record-list > .rowgrid {
+  container-name: none;
+}
+.record-list > :not(.sr-only) {
+  --list-inset: calc(2 * var(--s-lg));
+  margin-inline: var(--list-inset);
+}
+.record-list > .page-head {
+  margin-inline: 0;
+  padding-inline: var(--list-inset);
   position: sticky;
-  top: 0;
   z-index: 2;
+  /* in a narrow window under the head of the program (app/shell/shell.css) */
+  top: var(--page-top, 0px);
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--s-xs);
+  background: var(--background);
+}
+.record-list > .page-head:is([data-scrolled], :has(.choicebar)) {
+  box-shadow: 0 1px var(--separator);
+}
+.record-list .page-head h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+}
+.record-list .page-head .count,
+.record-list .choicebar {
+  order: 2;
+  display: flex;
+  align-items: center;
+}
+.record-list .page-head:has(.count, .choicebar, .recfilters:not(:empty))::after {
+  content: "";
+  flex-basis: 100%;
+  height: 0;
+  order: 1;
+  margin-block: calc(-1 * var(--s-2xs));
+}
+.record-list .choicebar {
+  position: static;
+  flex-basis: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.record-list .choicebar__deeds {
+  flex: 0 1 auto;
+  margin-inline-end: auto;
+}
+.record-list .choicebar__deeds button {
+  background: transparent;
+}
+@media (hover: hover) {
+  .record-list .choicebar__deeds button:hover {
+    background: var(--quiet);
+  }
+}
+.record-list .recfilters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  order: 3;
+  gap: var(--s-xs);
+}
+.record-list > .recfilters:first-child {
+  padding-top: var(--sheet-inset, 0);
+}
+.record-list .recfilters:empty {
+  display: none;
+}
+.record-list .uifilter__chip .record-filter__edit {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.record-filter__menu.palette {
+  width: min(19rem, calc(100vw - 2 * var(--s-md)));
+  max-height: min(38rem, 80dvh);
+}
+.record-filter__inside {
+  outline: none;
+}
+.record-filter__back {
+  display: flex;
   align-items: center;
   gap: var(--s-xs);
-  margin: 0 0 var(--s-sm);
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--r-panel);
-  background: var(--surface);
-  box-shadow: var(--overlay-shadow);
-}
-.selbar__n {
+  width: 100%;
+  min-height: 2.25rem;
+  padding-inline: var(--s-xs);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 400;
+  cursor: pointer;
 }
-.selbar .spacer {
-  flex: 1;
-}
-/* on a phone the icons go to the second line together, not one by one */
-@media (max-width: 40rem) {
-  .selbar:has(> .chipbtn) .spacer {
-    flex-basis: 100%;
+@media (hover: hover) {
+  .record-filter__back:hover {
+    background: var(--quiet);
   }
+}
+.record-filter__inside .fld {
+  width: 100%;
+}
+.record-filter__inside .palette__opt {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.record-filter__inside .palette__opt > :not(:first-child) {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.record-filter__check {
+  display: grid;
+  width: 1rem;
+}
+.record-filter__inside .record-filter__away {
+  margin-block-start: var(--s-2xs);
+  border-top: 1px solid var(--separator);
+}
+@container records (width < 59rem) {
+  .record-list .rowgrid[data-about] > .rowgrid__row {
+    --rg-about: 0px;
+  }
+  .record-list .rowgrid__about {
+    display: none;
+  }
+}
+@container records (width < 40rem) {
+  .record-list > :not(.sr-only) {
+    --list-inset: var(--s-md);
+  }
+  .record-list .choicebar button,
+  .record-list .choicebar__deeds {
+    min-height: 2.5rem;
+  }
+  .record-list .record-filter,
+  .record-list .record-list__choose,
+  .record-list .choicebar > button {
+    min-width: 2.5rem;
+  }
+  .record-list .record-filter {
+    justify-content: center;
+  }
+  .record-list .record-filter > span {
+    display: none;
+  }
+  .record-list .choicebar,
+  .record-list .choicebar__deeds {
+    gap: var(--s-2xs);
+  }
+  .record-list .choicebar__deeds > button {
+    padding-inline: var(--s-xs);
+  }
+}
+@media (width < 40rem), (pointer: coarse) {
+  .record-filter__inside {
+    --field-height: 2.5rem;
+  }
+  .record-filter__inside :is(.palette__opt, .record-filter__back) {
+    min-height: 2.75rem;
+  }
+}
+@keyframes record-return {
+  from {
+    background: var(--select);
+  }
+}
+.record-list__return {
+  animation: record-return 300ms var(--mv-out) 400ms backwards;
 }

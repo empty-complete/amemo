@@ -1,5 +1,7 @@
 // Legend of node shapes on a map of every crystal (Figma K-09): shape, then the crystal's name, in the switcher's order.
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import type { MapNode } from "./model";
 import type { Shape, ShapePlan } from "./shapes";
 
 export function ShapeMark({ shape }: { shape: Shape }) {
@@ -35,14 +37,20 @@ export function ShapeMark({ shape }: { shape: Shape }) {
   );
 }
 
-export function CrystalLegend({ plan }: { plan: ShapePlan }) {
+export function CrystalLegend({ plan, nodes }: { plan: ShapePlan; nodes: readonly MapNode[] }) {
   const { t } = useTranslation();
+  const rows = useMemo(() => {
+    const visible = new Set<string>();
+    for (const node of nodes) if (node.crystal) visible.add(node.crystal);
+    return plan.legend(visible);
+  }, [plan, nodes]);
+  if (!rows.length) return null;
   return (
     <ul className="crylegend" aria-label={t("crystals.legend")}>
-      {plan.legend.map((row) => (
+      {rows.map((row) => (
         <li key={`${row.shape} ${row.name}`}>
           <ShapeMark shape={row.shape} />
-          <span>{row.others ? t("crystals.others", { count: row.others }) : row.name}</span>
+          <span data-tip="">{row.others ? t("crystals.others", { count: row.others }) : row.name}</span>
         </li>
       ))}
     </ul>

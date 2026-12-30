@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { columnButton } from "../frame";
+import { stillProfile } from "../russian-profile";
 import { chooseValue, NO_VALUE, selectButton, selectValue } from "../select";
 import { openSampleCrystal } from "./sample-crystal";
 
@@ -27,12 +29,29 @@ const test = base.extend<{ branch: Branch }>({
     }
   },
 });
-test.use({ locale: "en-US", storageState: { cookies: [], origins: [] } });
+// the address of playwright.service.config.ts
+const SERVICE = `http://127.0.0.1:${process.env.AMEMO_E2E_PORT ?? 8768}`;
+// the whole tree is in sight, as in folder-move.spec.ts: nothing scrolls while a branch is dragged
+test.use({
+  locale: "en-US",
+  storageState: stillProfile(SERVICE),
+  viewport: { width: 1280, height: 1400 },
+});
 
 const row = (page: Page, name: string) =>
-  page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
+  // a folder with nothing in use has no number
+  page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name}( \\d+)?$`) });
 const folderFilter = (page: Page) => selectButton(page, "Folder");
-const filters = (page: Page) => page.getByRole("button", { name: "Filters", exact: true });
+const filters = (page: Page) => page.getByRole("button", { name: /^Filters/ });
+const panel = (page: Page) => page.getByRole("dialog", { name: "Filters" });
+/** The choices of the map stand behind «Filters»; the map under the open panel is no longer read out. */
+async function chooseFolder(page: Page, folder: string) {
+  await filters(page).click();
+  await chooseValue(page, folderFilter(page), folder);
+  await panel(page).press("Escape");
+}
+const chosen = (page: Page, folder: string) =>
+  page.getByRole("button", { name: `Remove the filter «${folder}»` });
 const filteredList = (folder: string) => `./records?folder=${encodeURIComponent(folder)}`;
 
 async function dragBranch(page: Page, branch: Branch) {
@@ -42,23 +61,21 @@ async function dragBranch(page: Page, branch: Branch) {
 
 test("Home restores the moved descendant and renders its record", async ({ page, branch }) => {
   await page.goto("./?view=map");
-  await filters(page).click();
-  await chooseValue(page, folderFilter(page), branch.folder);
+  await chooseFolder(page, branch.folder);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   await page.goto("./records");
   await dragBranch(page, branch);
   await page.goto("./?view=map");
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText(`Folder · ${branch.moved}/Pages`)).toBeVisible();
+  await expect(chosen(page, `${branch.moved}/Pages`)).toBeVisible();
+  await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   await filters(page).click();
   await expect(selectValue(folderFilter(page))).toHaveValue(`${branch.moved}/Pages`);
-  await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
 });
 
 test("a previously saved missing folder can be cleared on Home", async ({ page, branch }) => {
   await page.goto("./?view=map");
-  await filters(page).click();
-  await chooseValue(page, folderFilter(page), branch.folder);
+  await chooseFolder(page, branch.folder);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   const renamed = await page.request.patch(`/api/v1/folders/${branch.name}`, {
     headers: { origin: new URL(page.url()).origin },
@@ -68,11 +85,11 @@ test("a previously saved missing folder can be cleared on Home", async ({ page, 
   await page.goto("./?view=map");
   await expect(page.getByText("No links yet. They appear when there is a reason.")).toBeVisible();
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText(`Folder · ${branch.folder}`)).toBeVisible();
+  await expect(chosen(page, branch.folder)).toBeVisible();
   await filters(page).press("Enter");
   await expect(selectValue(folderFilter(page))).toHaveValue(branch.folder);
-  await folderFilter(page).press("Escape");
-  await page.getByRole("button", { name: "Clear filters" }).press("Enter");
+  await panel(page).getByRole("button", { name: "Clear filters" }).press("Enter");
+  await panel(page).press("Escape");
   await expect(filters(page)).toBeFocused();
   await expect(page.getByRole("application")).toHaveAccessibleName(/Memory Map\. [1-9]\d+ records,/);
   await page.goto("./?view=map");
@@ -84,13 +101,13 @@ test("the next note is actually stored in the moved default folder", async ({ pa
   await page.goto("./records");
   await row(page, branch.name).press("Control+,");
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Files and links" }).click();
+  await dialog.getByRole("button", { name: "Atoms", exact: true }).click();
   const field = dialog.getByRole("combobox", { name: "Folder for new records" });
   await field.fill(branch.folder);
   await field.press("Enter");
   await dialog.getByRole("button", { name: "Close" }).click();
   await dragBranch(page, branch);
-  await page.getByRole("button", { name: "Remember", exact: true }).click();
+  await page.keyboard.press("Control+n");
   await dialog.getByRole("textbox").fill("Synthetic note after moving a folder");
   const placement = page.waitForResponse((r) => r.url().endsWith("/api/v1/records/move"));
   await page.keyboard.press("Control+Enter");
@@ -111,14 +128,16 @@ test("the next note is actually stored in the moved default folder", async ({ pa
 });
 
 for (const action of ["move", "inline rename"] as const) {
-  test(`the open versions screen displays the folder event from a sidebar ${action}`, async ({
+  test(`the open versions of a record tell of the folder event from a sidebar ${action}`, async ({
     page,
     branch,
   }) => {
-    // the screen «Версии» with its events (checks, statuses, folders and links) between the revisions
+    // in a narrower window the versions take the place of the sidebar
+    await page.setViewportSize({ width: 1440, height: 1400 });
+    // what changed no text (checks, statuses, folders and links) stands under one line, below the versions
     await page.goto(`./atom/${branch.record}?view=versions`);
-    await page.getByRole("checkbox", { name: "Checks and links" }).check({ force: true });
-    const events = page.locator(".vrow--event");
+    await page.getByRole("button", { name: /^Other changes/ }).click();
+    const events = page.locator(".vs__events > li");
     await expect(events.first()).toBeVisible();
     const before = await events.count();
     const renamed = action === "move" ? branch.moved : `${branch.name}-renamed`;
@@ -141,31 +160,29 @@ for (const action of ["move", "inline rename"] as const) {
   });
 }
 
-test("keyboard move rewrites the selected folder and returns focus to the closed drawer trigger", async ({
+test("a move by the keyboard rewrites the selected folder and leaves the focus on it in the open column", async ({
   page,
   branch,
 }) => {
   await page.setViewportSize({ width: 412, height: 800 });
   await page.goto(filteredList(branch.folder));
-  const trigger = page.getByRole("button", { name: "Menu", exact: true });
+  const trigger = columnButton(page);
   await trigger.click();
   const source = row(page, branch.name);
+  const target = page.getByRole("treegrid", { name: "Where to" }).getByRole("row", { name: "Архив" });
   const choose = async () => {
     await source.press("Shift+F10");
-    await page.getByRole("menuitem", { name: "Move…" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Move", exact: true }).press("Enter");
+    await expect(target).toBeVisible();
   };
   await choose();
   await page.keyboard.press("Escape");
   await expect(source).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await choose();
-  const dialog = page.getByRole("dialog");
-  await selectButton(dialog, "Move to").click();
-  await page.getByRole("option", { name: "Архив", exact: true }).click();
-  await dialog.getByRole("button", { name: "Move", exact: true }).press("Enter");
+  await target.press("Space");
+  await target.press("Enter");
   await expect.poll(() => new URL(page.url()).searchParams.get("folder")).toBe(`${branch.moved}/Pages`);
-  await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect(trigger).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(row(page, branch.name)).toBeVisible();
+  await expect(page.locator(`[data-folder-path="${branch.moved}"]`)).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
 });

@@ -14,8 +14,6 @@ export type CrystalState = (typeof CRYSTAL_STATES)[number];
 
 /** Сколько держится «готово» после законченного ответа или запомненной записи. */
 export const DONE_MS = 1200;
-/** Сколько без дела до сна. */
-export const SLEEP_AFTER_MS = 10 * 60_000;
 
 export type CrystalInput = {
   /** Каталист подключён (есть хранитель, служба отвечает). */
@@ -32,8 +30,6 @@ export type CrystalInput = {
   dictating?: boolean;
   /** Когда закончился ответ или запомнилась запись (мс). */
   doneAt?: number | null;
-  /** Когда в последний раз что-то происходило (мс). */
-  lastActivityAt?: number | null;
 };
 
 export function crystalState(i: CrystalInput, now: number): CrystalState {
@@ -44,18 +40,12 @@ export function crystalState(i: CrystalInput, now: number): CrystalState {
   if (i.streaming) return "answering";
   if (i.running) return "thinking";
   if (i.doneAt != null && now - i.doneAt < DONE_MS) return "done";
-  if (i.lastActivityAt != null && now - i.lastActivityAt >= SLEEP_AFTER_MS) return "sleeping";
   return "idle";
 }
 
-/** Через сколько мс состояние сменится само («готово» → покой, покой → сон); null — само не сменится. */
-export function nextChangeIn(i: CrystalInput, now: number): number | null {
-  const state = crystalState(i, now);
-  if (state === "done" && i.doneAt != null) return Math.max(0, i.doneAt + DONE_MS - now);
-  if (state === "idle" && i.lastActivityAt != null)
-    return Math.max(0, i.lastActivityAt + SLEEP_AFTER_MS - now);
-  return null;
-}
+/** Через сколько мс «готово» сменится покоем само; null — состояние само не сменится. */
+export const nextChangeIn = (i: CrystalInput, now: number): number | null =>
+  crystalState(i, now) === "done" && i.doneAt != null ? Math.max(0, i.doneAt + DONE_MS - now) : null;
 
 export const isCrystalState = (s: unknown): s is CrystalState =>
   typeof s === "string" && (CRYSTAL_STATES as readonly string[]).includes(s);

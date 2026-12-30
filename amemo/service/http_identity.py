@@ -15,15 +15,16 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import identity, keyfile
+from .. import card_step, identity, keyfile
 from . import problems, session
 from .app import API, connection
 from .http_v1 import _body
 from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link)
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link")
+# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link); card — «Готово»
+# своей визитки (a20, http_people.sign); owner — подпись под сменой владельца (a20, http_about.crystal_owner_sign)
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card", "owner")
 
 
 def _windows(request: Request) -> keyfile.Windows:
@@ -44,6 +45,15 @@ def _person(request: Request, what: str, *, door: bool = True) -> None:
         raise problems.Problem(403, "local_only", f"{what} is done only in amemo that listens on this computer alone")
     if door and not _door_ok(request):
         raise problems.Problem(403, "door", f"{what} is done only in the amemo app of this computer's user")
+
+
+def signs(request: Request, what: str) -> bool:
+    """Подпишет ли служба ключом по просьбе этой страницы: условия _person ответом, а не отказом (a20)."""
+    try:
+        _person(request, what)
+    except problems.Problem:
+        return False
+    return True
 
 
 def _door_ok(request: Request) -> bool:
@@ -107,6 +117,12 @@ def fields(conn, agent: str, state) -> dict:
                 "computers": [], "asks": [], "personal": 0}
 
 
+def step_key(request: Request, key: str) -> str:
+    """Состояние ключа для первого шага (card_step): в службе, открытой в сеть без входа, ключ не сделать (_person)."""
+    settings = request.app.state.settings
+    return card_step.NO_KEY if key == "none" and settings.tokens is None and not loopback(settings.host) else key
+
+
 async def open_window(request: Request) -> JSONResponse:
     # окно «Отозвать» открывается и без двери: закрыть доступ можно без секрета (keys-4, браузер)
     _person(request, "opening a key window", door=False)
@@ -130,9 +146,10 @@ async def make(request: Request) -> JSONResponse:
     anyway = body.get("anyway") is True
 
     def run(c, s, a, u, n):
-        if not anyway and people.key_elsewhere(c, str(u)):
+        elsewhere = people.key_elsewhere(c, str(u))
+        if not anyway and elsewhere:
             raise problems.Problem(409, "key_elsewhere", "the key of this person is on another computer: enter it")
-        return _whole(c, a, keyfile.make(c, s, u))
+        return _whole(c, a, keyfile.make(c, s, u, by="replace" if elsewhere else "here"))
     result = await _run(request, "making a private key", run)
     return JSONResponse(result, headers=NO_STORE)
 
@@ -211,15 +228,23 @@ async def words_check(request: Request) -> JSONResponse:
 
 
 async def enter(request: Request) -> JSONResponse:
-    """Что найдено (ничего не пишет) или, с yes, записать. Запись тратит окно."""
+    """Что найдено (ничего не пишет) или, с yes, записать. Запись тратит окно. «Нашёлся прежний ключ» подписывает
+    визитки: в кристалл «кратко» они уходят этим же нажатием, как у «Показать» (http_people._sent)."""
+    from .. import people_net
+
     _person(request, "entering a private key")
     body = await _body(request)
     windows = _windows(request)
     _window(request, body, "enter")
     yes = body.get("yes") is True
-    result = await _run(request, "entering a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.enter(
-        c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes, without=body.get("without") is True,
-        quiet=body.get("quiet") is True)))
+
+    def run(c, s, a, u, n):
+        out = _whole(c, a, keyfile.enter(c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes,
+                                         without=body.get("without") is True, quiet=body.get("quiet") is True))
+        if out.get("done") and out.get("case") == "before":
+            people_net.send_in_brief(c)
+        return out
+    result = await _run(request, "entering a private key", run)
     if yes:
         windows.spend(body["window"])
     return JSONResponse(result, headers=NO_STORE)
@@ -254,10 +279,12 @@ def _secret(state, opener, *, required: bool):
 
 
 async def revoke_computer(request: Request) -> JSONResponse:
-    """«Отозвать»: {window, crystals?, opener?} — доступ закрывается сразу; с секретом ещё и cancel. Тратит окно.
-    Без двери (браузер без кода) — только доступ: секрет не открывается, opener требует двери."""
+    """«Отозвать»: {window, opener?} — доступ закрывается сразу на всех подключённых серверах; с секретом ещё и
+    cancel. Тратит окно. Без двери (браузер без кода) — только доступ: секрет не открывается, opener требует двери."""
     _person(request, "revoking a computer", door=False)
     body = await _body(request)
+    if "crystals" in body:                     # выбор части был в 0.1.0a19: не закрывать молча больше, чем просили
+        raise problems.Problem(400, "bad_request", "crystals: access is closed on every connected server")
     door = _door_ok(request)
     if not door and isinstance(body.get("opener"), dict):
         _person(request, "revoking a computer")
@@ -269,7 +296,7 @@ async def revoke_computer(request: Request) -> JSONResponse:
         from .. import person_keys
         secret = _secret(state, body.get("opener"), required=False) if door else None
         try:
-            return person_keys.revoke(conn, state, uid, key, crystals=body.get("crystals"), secret=secret)
+            return person_keys.revoke(conn, state, uid, key, secret=secret)
         except person_keys.KeysRefused as e:
             raise problems.Problem(e.status, e.code, str(e)) from None
     result = await _run(request, "revoking a computer", operation, door=False)

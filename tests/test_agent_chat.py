@@ -48,7 +48,9 @@ def client(serve, tmp_path, monkeypatch):
         " assert payload['history'][-1]['assistant']=='Found your widget [1].'\n"
         " answer='I remember.'\n"
         "else: answer=json.dumps({'search':'widget'})\n"
-        "Path(args[args.index('--output-last-message')+1]).write_text(answer,encoding='utf-8')\n", encoding="utf-8")
+        "Path(args[args.index('--output-last-message')+1]).write_text(answer,encoding='utf-8')\n"
+        "print(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'cached_input_tokens':4,"
+        "'output_tokens':2}}))\n", encoding="utf-8")
     if os.name == "nt":
         (tmp_path / "codex.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n')
     else:
@@ -86,10 +88,14 @@ def test_real_local_client_search_history_retry_and_clear(client, pg):
     assert client.get(SLOT, params=params).json()["turns"] == [r.json()]
     follow = client.post(SLOT, json={**msg, "message": "Again?", "client_key": str(uuid.uuid4()), "thread": thread})
     assert follow.json()["answer"] == "I remember." and follow.json()["thread"] == thread
+    # the journal of costs: the choice of the kind and its answer, then a question answered at once
+    assert pg.execute("SELECT purpose, asked, client, input, cache_read, output, own_key, state FROM model_run "
+                      "ORDER BY started_at, id").fetchall() == [
+        (purpose, True, "codex", 6, 4, 2, False, "done") for purpose in ("route", "answer", "answer")]
     threads = V1 + "/chat/threads/linker"
     assert [t["id"] for t in client.get(threads).json()["threads"]] == [thread]
     assert client.delete(threads + "/" + thread).json() == {"threads": []}
-    assert client.get(SLOT, params={"profile": PROFILE}).json() == {"thread": None, "turns": []}
+    assert client.get(SLOT, params={"profile": PROFILE}).json() == {"thread": None, "turns": [], "unanswered": []}
 
 
 def test_only_owner_and_current_profile_can_invoke_an_agent(client):
@@ -212,7 +218,7 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
         return chat.respond(conn, login=login, owner="person:ann", slot="linker", profile=PROFILE, key=uuid.uuid4(),
                             question=text, env=os.environ, complete=lambda *_: text + "!")
     thread = ask(pg, login="token_a", text="Ann")["thread"]
-    assert chat.threads(pg, "token_b", "linker") == {"threads": []}
+    assert chat.threads(pg, "token_b", "linker", owner="person:ann") == {"threads": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
         chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread, owner="person:ann")
     chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
@@ -253,7 +259,9 @@ def test_on_save_choice_is_persisted_even_if_legacy_timer_removal_fails(client, 
         assert report.remove
         raise schedule.ScheduleError("test scheduler unavailable")
     monkeypatch.setattr(schedule, "apply", missing_scheduler)
-    start(client)
+    assert start(client)["enabled"]                                   # the first agent turns the work on
+    with client.app.state.pool.connection() as conn:
+        runs.set_flags(conn, enabled=False)
     state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
     assert state.status_code == 200 and state.json()["enabled"]
     with client.app.state.pool.connection() as conn:
@@ -280,6 +288,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
         stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
         if "statistics" in payload:
             assert payload["statistics"]["atoms"] == 1
+            assert "objects counts stored files: call them files" in prompt
             return "Counted."
         if "search_results" in payload:
             assert [s["label"] for s in payload["search_results"]] == ["Workshop"]
@@ -311,7 +320,8 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, question="Where?")
     with pytest.raises(chat.ChatError):
         chat.respond(pg, key=uuid.uuid4(), complete=fail, **args)
-    assert state("test") == {"state": "error", "reason": "auth_required"}
+    [first] = chat.threads(pg, "test", "linker", owner="person:ann")["threads"]
+    assert state("test") == {"state": "error", "reason": "auth_required", "thread": first["id"]}
     assert state("other") == {"state": "idle", "reason": None}
     def search(_client, _model, prompt, _env):
         if '"search_results":' in prompt:
@@ -328,8 +338,10 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
             raise chat.ChatError(504, "client_timeout", "late")
         return '{"search":"unmatched"}'
     with pytest.raises(chat.ChatError):
-        chat.respond(pg, key=uuid.uuid4(), complete=broken, **args)
-    assert state("test") == {"state": "error", "reason": "client_timeout"}
+        chat.respond(pg, key=uuid.uuid4(), complete=broken, thread=first["id"], **args)
+    assert state("test") == {"state": "error", "reason": "client_timeout", "thread": first["id"]}
+    chat.delete_thread(pg, "test", "linker", first["id"], progress, owner="person:ann")
+    assert state("test") == {"state": "idle", "reason": None}
 
 
 def test_keeper_status_reflects_real_background_runs_and_missing_client(client, pg, tmp_path):
@@ -340,6 +352,10 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
     start(client)
     assert chat.connections(pg, {"PATH": str(tmp_path / "absent")})["activity"] == {
         "state": "offline", "reason": "executor_missing"}
+    pg.execute("UPDATE maintenance_state SET reading_since = now()")
+    assert state() == {"state": "reading", "reason": None}
+    pg.execute("UPDATE maintenance_state SET reading_since = now() - interval '1 hour'")    # it was cut off
+    assert state()["state"] == "idle"
     with runs.lease(pg, holder="test-keeper") as got:
         assert got
         run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
@@ -354,6 +370,11 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
         runs.finish(pg, run, state="failed", reason="timeout")
         runs.set_result(pg, "failed", ["timeout"])
     assert state() == {"state": "background_error", "reason": "timeout"}
+    for reason in runs.AGREED:                             # the person said so; then a pass waits for the week
+        run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
+        runs.finish(pg, run, state="skipped", reason=reason)
+        runs.set_result(pg, "skipped", ["week_full"])
+        assert state() == {"state": "idle", "reason": None}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
@@ -406,17 +427,19 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
     policy_path = V1 + "/catalyst/policy"
     version = client.get(policy_path).json()["version"]
     main = str(crystals.main_id(pg))
-    priority = {"version": version, "crystal": main, "mode": "service", "priority": "high"}
+    priority = {"version": version, "crystal": main, "priority": "high"}
     edit = client.put(policy_path, json=priority)
     assert edit.status_code == 200 and edit.json()["version"] == version + 1
     assert client.put(policy_path, json=priority).status_code == 409
     params = {"profile": PROFILE, "thread": first.json()["thread"]}
     assert client.get(SLOT, params=params).json()["turns"] == [first.json()]
     assert client.post(SLOT, json=msg).json() == first.json()
-    saved = client.put(policy_path, json={"version": edit.json()["version"], "crystal": main, "mode": "deny", "priority": "auto"})
+    saved = client.put(V1 + "/rights", json={"version": edit.json()["version"], "who": "catalyst", "crystal": main,
+                                             "mode": "deny"})
     assert saved.status_code == 200
     history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
-    assert history.json()["turns"] == []
+    [closed] = history.json()["turns"]
+    assert (closed["question"], closed["answer"], closed["sources"]) == (msg["message"], "", []) and closed["withheld"]
     assert client.post(SLOT, json=msg).status_code == 409
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"
 
@@ -473,6 +496,18 @@ def test_no_duplicates_is_said_without_cards(client, pg):
     turn = chat.respond(pg, key=uuid.uuid4(), question="find duplicates", login="test", owner="person:ann",
                         slot="linker", profile=PROFILE, complete=complete)
     assert turn["answer"] == "No duplicates were found." and turn["duplicates"] is None
+
+
+def test_the_answer_about_duplicates_says_that_cloud_crystals_were_not_looked_through(client, pg):
+    from maintenance_support import cloud
+    from merge_support import owner_pair
+
+    cloud(pg, *(f"atm:{x}" for x in owner_pair(pg)))
+    start(client)
+    turn = chat.respond(pg, key=uuid.uuid4(), question="find duplicates", login="test", owner="person:ann",
+                        slot="linker", profile=PROFILE, complete=lambda *_, **__: "No duplicates were found.")
+    assert turn["duplicates"] is None and turn["answer"].startswith("No duplicates were found.\n\n")
+    assert turn["answer"].endswith(tuple(chat.OWN_NOTE.values()))
 
 
 def _two_pairs(pg):
@@ -539,12 +574,14 @@ def test_an_answer_naming_a_forgotten_record_is_hidden_and_not_sent_again(client
         payload = json.loads(prompt.split("\n", 1)[1])
         prompts.append(payload)
         if "duplicate_pairs" in payload:
-            return "Пары: Пальчиковский В.В. и Лебедев К.Н.\n<followups>\nЧто известно о Лебедеве К.Н.?\n</followups>"
+            return ("Пары: Пальчиковский В.В. и Лебедев К.Н.\n<theme>Лебедев К.Н.</theme>\n"
+                    "<followups>\nЧто известно о Лебедеве К.Н.?\n</followups>")
         return "Noted."
 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=complete)
     found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
     assert found["followups"] == ["Что известно о Лебедеве К.Н.?"]
+    assert found["theme"] == "Duplicates"       # a fixed word: the model's own name could be a record hidden later
     chat.respond(pg, key=uuid.uuid4(), question="Thanks", thread=found["thread"], **args)
     assert any(h["assistant"].startswith("Пары:") for h in prompts[-1]["history"])
     pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", ("person:ann", d))
@@ -636,6 +673,113 @@ def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeyp
     assert turn["answer"].startswith("Пар нет.") and turn["answer"].endswith(tuple(chat.CUT_NOTE.values()))
 
 
+def _clear_pair(pg, name, agent="model:cowork"):
+    """Two cards of one person about one project: a clear pair, joined by the pass itself unless a person wrote them."""
+    from merge_support import put
+
+    checked = "auto_verified" if agent.startswith("model:") else None
+    project = put(pg, {"kind": "project", "label": {"ru": f"Мост: {name}"}}, status="auto_verified")
+    card = {"kind": "person", "label": {"ru": name}, "about": [f"atm:{project}"]}
+    return [put(pg, {**card, "summary_plain": {"ru": text}}, agent=agent, status=checked)
+            for text in ("Главный инженер проекта.", "Подписал акт приёмки.")]
+
+
+def test_an_order_joins_what_the_pass_joins_by_itself_and_the_service_counts_it(client, pg):
+    """o16-83-2: «Объедини дубликаты» — the scan of the background with its rules, its switch and its undo."""
+    from amemo import merges
+    from amemo.maintenance import runs
+    from merge_support import status
+
+    start(client)
+    _, b = _clear_pair(pg, "Пальчиковский В.В.")
+    c, d = _clear_pair(pg, "Лебедев К.Н.", agent="person:ann")
+    prompts = []
+
+    def ask(question="Объедини дубликаты"):
+        return chat.respond(pg, key=uuid.uuid4(), question=question, login="test", owner="person:ann", slot="linker",
+                            profile=PROFILE, complete=lambda *args, **_: prompts.append(args[2]) or "Two pairs.")
+
+    runs.set_flags(pg, auto_merge=False)
+    assert ask()["answer"] == "Two pairs." and "Nothing was merged now" in prompts.pop()
+    runs.set_flags(pg, auto_merge=True)
+    assert len(ask("Найди дубликаты")["duplicates"]) == 2 and "Nothing was merged now" not in prompts.pop()
+    assert status(pg, b) == "auto_verified"                 # neither of the two joined anything
+    turn = ask()
+    assert turn["answer"] == "Merged: 1. Undo is on the record page." and prompts == []
+    assert status(pg, b) == "superseded" and status(pg, d) != "superseded"
+    assert [(p["a"]["ref"], p["state"]) for p in turn["duplicates"]] == [(f"atm:{c}", "open")]
+    merges.undo(pg, merges.live_merge_of(pg, b), agent="person:ann")
+    assert ask()["answer"] == "Two pairs." and status(pg, b) == "auto_verified"     # taken back by the person
+
+
+def test_an_order_that_ends_midway_leaves_what_it_has_joined_and_tells_the_number(client, pg, monkeypatch):
+    """Each pair is joined by itself: «Стоп», a right taken away and a failure end the order between two of them."""
+    from amemo import api, duplicates, merges
+    from merge_support import status
+
+    start(client)
+    newer = [_clear_pair(pg, name)[1] for name in ("Пальчиковский В.В.", "Лебедев К.Н.", "Ершов И.П.")]
+    activity = chat.Activity()
+    told = "Merged: 1. Undo is on the record page."
+    halted = told + " The rest did not work: ask again."
+
+    def then(real, act):
+        def call(*args, **more):
+            out = real(*args, **more)
+            act()
+            return out
+        return call
+
+    def order(thread=None):
+        return chat.respond(pg, key=uuid.uuid4(), question="Объедини дубликаты", login="test", owner="person:ann",
+                            slot="linker", profile=PROFILE, activity=activity, thread=thread,
+                            complete=lambda *_, **__: "None.")
+
+    def joined():
+        return [status(pg, b) for b in newer].count("superseded")
+
+    def stop():
+        activity.now("test", "linker").cancel.set()
+
+    def close():                                            # what rights.choose does when Catalyst gets less
+        pg.execute("UPDATE catalyst_policy_epoch SET epoch = epoch + 1 WHERE owner = 'person:ann'")
+
+    def fail(*_):
+        raise RuntimeError("the search has failed")
+
+    with monkeypatch.context() as during:
+        during.setattr(duplicates, "find", then(duplicates.find, stop))
+        with pytest.raises(chat.ChatError, match="stopped"):
+            order()
+    assert joined() == 0
+    with monkeypatch.context() as during:
+        during.setattr(merges, "merge", then(merges.merge, stop))
+        turn = order()
+    assert (turn["answer"], turn["cut"], joined()) == (told, True, 1)
+    with monkeypatch.context() as during:
+        during.setattr(merges, "merge", then(merges.merge, close))
+        with pytest.raises(api.Conflict, match="policy"):
+            order(turn["thread"])
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=turn["thread"], owner="person:ann")["turns"]
+    assert ([t["answer"] for t in turns], joined()) == ([told, halted], 2)
+    monkeypatch.setattr(chat, "_duplicate_pairs", fail)
+    turn = order()
+    assert (turn["answer"], turn["duplicates"], joined()) == (halted, None, 3) and "cut" not in turn
+
+
+@pytest.mark.parametrize("question,order", [
+    ("Объедини дубликаты", True), ("Пожалуйста, объединить все повторы", True), ("убери дубликаты, пожалуйста!", True),
+    ("Merge the duplicates", True), ("join duplicate records", True), ("Убери явные повторы", True),
+    ("убрать повторы записей", True), ("Убери повторы", False), ("Убери все повторы", False),
+    ("Объединить дубликаты?", False), ("Merge duplicates?", False),
+    ("Найди дубликаты", False), ("find duplicates", False), ("Не объединяй дубликаты", False),
+    ("Убери повторы из этого текста", False), ("Как объединить дубликаты?", False), ("Объедини заметки", False),
+])
+def test_only_a_clear_order_joins_duplicates(question, order):
+    assert chat.orders_joining(question) is order
+    assert chat.wants_duplicates(question) or not order
+
+
 @pytest.mark.parametrize("question,wanted", [
     ("Найди дубликаты", True), ("Покажи все дубликаты!", True), ("дубликаты?", True), ("find duplicates", True),
     ("Are there any duplicates?", True),
@@ -646,6 +790,53 @@ def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeyp
 def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wanted):
     """C3: сразу к поиску дубликатов ведёт только явная просьба; остальное решает модель."""
     assert chat.wants_duplicates(question) is wanted
+
+
+def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_catalyst_did(client, pg, monkeypatch):
+    """«Что нового?»: the questions of the page and his own work, in numbers and without a text of a record;
+    a question on a topic is about the records of that topic only."""
+    from amemo import review
+    from amemo.catalyst import done
+
+    start(client)
+    note = {"kind": "note", "label": {"ru": "Кровля"}, "body": {"ru": "Кровля"}, "summary_plain": {"ru": "Кровля"},
+            "basis": "author"}
+    made = records.commit(pg, [Item("atom", note)], agent="person:ann")
+    monkeypatch.setattr(done, "counts", lambda *_: {"compared": 3})
+    seen = []
+    question = "Что нового?"
+    review.enqueue(pg, f"atm:{made.revisions[0].record_id}", "audit", agent="person:ann")
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
+    assert _respond(pg, question, seen, "Один вопрос ждёт вас.")["answer"] == "Один вопрос ждёт вас."
+    assert seen[0]["waiting"] == [{"what": chat.NEWS_WAITING["rule"], "count": 1}]
+    assert seen[0]["done"] == [{"what": chat.NEWS_DONE["compared"], "count": 3}]
+    assert "Кровля" not in json.dumps(seen[0], ensure_ascii=False)
+    _respond(pg, "Что нового по теме фасады?", seen)
+    assert "waiting" not in seen[-1]
+
+
+def test_a_job_that_waits_for_a_paid_key_is_told_in_the_talk(client, pg):
+    """The jobs belong to the person in this base (app.state.catalyst_owner), not to the bare name of the talk."""
+    from test_needs import paid
+
+    start(client)
+    note = {"kind": "note", "label": {"ru": "Кровля"}, "body": {"ru": "Кровля"}, "summary_plain": {"ru": "Кровля"},
+            "basis": "author"}
+    records.commit(pg, [Item("atom", note)], agent="person:ann")
+    assert "news" not in client.get(V1 + "/chat/starters").json()["starters"]
+    paid(pg, owner=client.app.state.catalyst_owner)
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
+    seen = []
+    _respond(pg, "Что нового?", seen)
+    assert seen[0]["waiting"] == [{"what": chat.NEWS_WAITING["paid"], "count": 1}]
+
+
+def test_the_talk_has_words_for_every_kind_of_question_and_of_work():
+    from amemo import needs
+    from amemo.catalyst import done
+
+    assert set(chat.NEWS_WAITING) == set(needs.CASES) - {"mine", "made_on", "key", "backup"}
+    assert set(chat.NEWS_DONE) == set(done.GROUPS)
 
 
 def test_catalyst_answers_what_is_new_over_http_and_never_moves_the_read_mark(client, pg):

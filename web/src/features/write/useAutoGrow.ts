@@ -1,6 +1,6 @@
 // The capture field grows with its text, from `min` to `max` lines, then scrolls inside. The height is measured on a
 // hidden twin of the field (same width, font, padding), so the field itself never collapses to measure: no jump of
-// the caret or of the elements around it. The height change itself is a short CSS transition (write.css).
+// the caret or of the elements around it. The height changes at once: text being typed never moves.
 import { type RefObject, useLayoutEffect } from "react";
 
 const COPIED = [

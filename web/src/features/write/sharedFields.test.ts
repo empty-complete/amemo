@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import templates from "../../mocks/fixtures/templates.json";
 import { SharedText } from "../live/collab";
-import { type Draft, fromPayload, type Template } from "./proposal";
+import { type Draft, fromPayload, type Template, withKind } from "./proposal";
 import { overlay, ownFields, storedKeys, useSharedFields, withField } from "./sharedFields";
 
 type Body = Record<string, unknown>;
@@ -23,6 +23,81 @@ afterEach(() => {
 });
 
 describe("the form and the fields of the record", () => {
+  it("a deviation shares its decision separately from the live text", () => {
+    const stored = { ...NOTE, kind: "deviation", body: { ru: "Течь" }, description: { ru: "Закрыли" } };
+    const typed = { ...draft(stored, "deviation"), decided: "Заменили" };
+    expect(ownFields(typed, undefined, stored).description).toEqual({ ru: "Заменили" });
+    const next = withField(typed, "description", { description: { ru: "Проверили" } }, undefined);
+    expect(next).toMatchObject({ body: "Течь", decided: "Проверили" });
+  });
+
+  it("when the kind changes only the other language moves with the fields of the room", () => {
+    const stored = {
+      ...NOTE,
+      kind: "deviation",
+      body: { en: "Leak" },
+      description: { ru: "Закрыли", en: "Closed" },
+    };
+    const note = withKind({ ...draft(stored), body: "Течь", decided: "Заменили" }, "note", stored, "ru");
+    const fields = ownFields(note, T("note"), stored, undefined, "ru");
+    expect(fields.body).toEqual({ en: "Leak\n\nClosed" });
+    expect(fields).not.toHaveProperty("description");
+  });
+
+  it("a decision in the language of the live text is not lost when the screen shows another one", () => {
+    // body.ru is the live text
+    const room = { ...NOTE, kind: "deviation", description: { ru: "Закрыли", en: "Closed" } };
+    const shown = fromPayload({ ...room, body: { ru: "Течь" } }, undefined, "atom", "en");
+    expect(shown).toMatchObject({ body: "Течь", decided: "Closed" });
+    const note = withKind({ ...shown, decided: "Replaced" }, "note", room, "ru");
+    expect(note.body).toBe("Течь\n\nЗакрыли\n\nReplaced");
+    expect(ownFields(note, T("note"), room, undefined, "ru")).toEqual(NOTE);
+  });
+
+  it("a kind changed there and back leaves the words of «Решили» once, in the texts", () => {
+    const words = { ru: "Закрыли", en: "Closed" };
+    const room = { ...NOTE, kind: "deviation", body: { en: "Leak" }, description: words };
+    const note = withKind({ ...draft(room, "deviation"), body: "Течь" }, "note", room, "ru");
+    const back = withKind(note, "deviation", ownFields(note, undefined, room, undefined, "ru"), "ru");
+    expect(back).toMatchObject({ body: "Течь\n\nЗакрыли", decided: "" });
+    const moved = { ...NOTE, kind: "deviation", body: { en: "Leak\n\nClosed" } };
+    expect(ownFields(back, undefined, room, undefined, "ru")).toEqual(moved);
+    const again = ownFields({ ...back, decided: "Сняли" }, undefined, room, undefined, "ru");
+    expect(again).toEqual({ ...moved, description: { ru: "Сняли" } });
+  });
+
+  it("«Решили» typed over a note and taken back into its text stays in no field; words of another do", () => {
+    const typed = { ...withKind(draft(NOTE), "deviation", NOTE, "ru"), body: "Течь", decided: "Закрыли" };
+    const sent = { ...NOTE, description: { ru: "Закрыли" } };
+    const note = withKind(typed, "note", sent, "ru");
+    expect(note.body).toBe("Течь\n\nЗакрыли");
+    expect(ownFields(note, T("note"), sent, undefined, "ru")).toEqual(NOTE);
+    const theirs = { ...NOTE, description: { ru: "Закрыли", en: "Moved." } };
+    const left = { ...NOTE, description: { en: "Moved." } };
+    expect(ownFields(note, T("note"), theirs, undefined, "ru")).toEqual(left);
+  });
+
+  it("«Решили» typed over a note and erased leaves the room, and the kind taken back brings it to no text", () => {
+    const typed = { ...withKind(draft(NOTE), "deviation", NOTE, "ru"), body: "Течь", decided: "" };
+    const sent = { ...NOTE, description: { ru: "Закрыли" } };
+    expect(ownFields(typed, T("note"), sent, undefined, "ru")).toEqual({ ...NOTE, kind: "deviation" });
+    const note = withKind(typed, "note", sent, "ru");
+    expect(note.body).toBe("Течь");
+    expect(ownFields(note, T("note"), sent, undefined, "ru")).toEqual(NOTE);
+  });
+
+  it("words another types into «Решили» after the kind was changed here stay there", () => {
+    const room = { ...NOTE, kind: "deviation", description: { ru: "Закрыли", en: "Closed" } };
+    const note = withKind({ ...draft(room, "deviation"), body: "Течь" }, "note", room, "ru");
+    const theirs = { ...room, description: { ru: "Новое" } };
+    expect(ownFields(note, undefined, theirs, undefined, "ru")).toEqual({ ...theirs, kind: "note" });
+    // there and back: they are seen in the field, and what is in it in the other language stays too
+    expect(withKind(note, "deviation", theirs, "ru").decided).toBe("Новое");
+    const back = withKind(note, "deviation", ownFields(note, undefined, room, undefined, "ru"), "ru");
+    const english = { ...room, description: { en: "New" } };
+    expect(ownFields(back, undefined, english, undefined, "ru")).toEqual(english);
+  });
+
   it("an untouched form changes nothing, whatever it spells another way", () => {
     const stored = {
       kind: "parameter",
@@ -43,6 +118,13 @@ describe("the form and the fields of the record", () => {
       about: [E3],
       basis: "author",
     });
+  });
+
+  it("the words of description are the text: neither they nor a gist made of them are a change", () => {
+    const moved = { kind: "note", label: { ru: "Датчик" }, basis: "author" };
+    const stored = { ...moved, description: { ru: "Ёмкостный" } };
+    expect(ownFields(draft(stored), T("note"), stored)).toEqual(stored); // a room of 0.1.0a19
+    expect(ownFields(draft(stored), T("note"), moved)).toEqual(moved);
   });
 
   it("knows which fields of the record a field of the form writes", () => {
@@ -93,7 +175,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
   function form(typed: Partial<Draft> = {}, stored: Body = NOTE, by = T("note"), there = stored) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const sent: Body[] = [];
-    const answer = { ms: 0 }; // how long the answer to a set is on its way
+    const answer = { ms: 0, lost: false }; // how long the answer to a set is on its way; whether it is lost
     const text = new SharedText({
       crystal: "c",
       record: "r",
@@ -105,6 +187,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
       post: async (body) => {
         sent.push(body);
         if (body.type === "room.set" && answer.ms) await new Promise((done) => setTimeout(done, answer.ms));
+        if (body.type === "room.set" && answer.lost) return { ok: false, status: 0, json: null };
         return { ok: true, status: 200, json: null };
       },
     });
@@ -155,6 +238,19 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets()).toEqual([]);
   });
 
+  it("returning with a copy never sends back an older title or summary in the other language", async () => {
+    const label = { ru: "Мачта", en: "Mast" };
+    const summary = { ru: "Осмотр", en: "Inspection" };
+    const copied = { label, summary_plain: { ...summary, en: "Check" } };
+    const stored = { ...NOTE, label, summary_plain: summary };
+    const { latest, result, room, wait, sets } = form({ copied }, stored);
+    const value = { ...label, en: "Main mast" };
+    room("room.set", { ...boris, value });
+    expect(result.current.own(latest.current)).toMatchObject({ label: value, summary_plain: summary });
+    await wait(2000);
+    expect(sets()).toEqual([]);
+  });
+
   it("a typed value goes to the others after a pause, once", async () => {
     const { type, wait, sets } = form();
     type({ label: "Мач" });
@@ -168,10 +264,53 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets()).toHaveLength(1);
   });
 
+  it("the short text that only repeats the title goes with it, the old one never comes back", async () => {
+    const named = (ru: string) => ({ label: { ru }, summary_plain: { ru } });
+    const { result, latest, type, wait, sets } = form({}, { ...NOTE, ...named("Мачта") });
+    const both = (ru: string) => Object.entries(named(ru));
+    type({ label: "Мачта М-2" });
+    await wait(6000);
+    expect(sets()).toEqual(both("Мачта М-2"));
+    type({ label: "Мачта М-3" });
+    await wait(6000);
+    expect(sets()).toEqual([...both("Мачта М-2"), ...both("Мачта М-3")]);
+    expect(result.current.own(latest.current)).toMatchObject(named("Мачта М-3"));
+  });
+
+  it("a day goes to the others once it is whole; what is no day stays here, and goes with an own save", async () => {
+    const { result, latest, type, wait, sets } = form({}, { ...NOTE, valid_from: "2026-11-05" });
+    const day = (valid_from: string) => type({ values: { ...latest.current.values, valid_from } });
+    for (const typed of ["05.1", "31.02.2026", "2026-02-31"]) {
+      day(typed);
+      await wait(1000);
+      expect(result.current.own(latest.current)).toMatchObject({ valid_from: typed });
+    }
+    expect(await act(() => result.current.flush())).toBe(false); // left with it: the draft keeps it
+    expect(sets()).toEqual([]);
+    day("2026-12-07");
+    await wait(1000);
+    expect(sets()).toEqual([["valid_from", "2026-12-07"]]);
+    expect(result.current.rest()).toBe(false);
+  });
+
   it("what was typed before the text opened goes too", async () => {
     const { wait, sets } = form({ summary: "своё" });
     await wait(0);
     expect(sets()).toEqual([["summary_plain", { ru: "своё" }]]);
+  });
+
+  it("a typed bibliography never goes into the room, and another's takes nothing from it", async () => {
+    const bib = { type: "report", title: "Мачта" };
+    const card = { bib: { ...bib, publisher: "Наука", abstract: "Свои слова" }, en: {} };
+    const stored = { ...NOTE, kind: "document", bib };
+    const { result, text, latest, room, type, wait, sets } = form({ card }, stored);
+    const theirs = { ...bib, publisher: "Мир" };
+    room("room.set", { key: "bib", value: theirs, version: 2, from: 2 });
+    type({ summary: "своё" });
+    await wait(2000);
+    expect(sets()).toEqual([["summary_plain", { ru: "своё" }]]);
+    expect([result.current.rest(), text.aside, text.start.bib]).toEqual([false, {}, theirs]);
+    expect(latest.current.card).toEqual(card);
   });
 
   it("both changed the title: the form shows the other's, the own one is kept to choose", async () => {
@@ -252,6 +391,21 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets().slice(1)).toEqual([["tags", ["ветер", "снег"]]]);
   });
 
+  it("the answer to a set is lost: what was typed since goes in over the own value", async () => {
+    const { text, latest, room, type, wait, sets, answer } = form();
+    Object.assign(answer, { ms: 100, lost: true });
+    type({ label: "Мачта М" });
+    await wait(850);
+    type({ label: "Мачта М-2" });
+    await wait(100);
+    expect(text.state).toBe("offline");
+    answer.lost = false;
+    room("room.open", { version: 2, you: 1, fields: { ...NOTE, label: { ru: "Мачта М" } } });
+    await wait(1000);
+    expect(sets().map(([, value]) => value)).toEqual([{ ru: "Мачта М" }, { ru: "Мачта М-2" }]);
+    expect([latest.current.label, text.aside]).toEqual(["Мачта М-2", {}]);
+  });
+
   it("the same with a property of several values: the typed one stays in the text (read-26)", async () => {
     const field = (key: string) => ({ key, path: `qualifiers[property=${key}]`, type: "text" });
     const by = { ...T("note"), form: ["status", "owner"].map(field) } as unknown as Template;
@@ -296,6 +450,23 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets().slice(1)).toEqual([["content", { values: [load(6), load(4)] }]]);
   });
 
+  it("one changed the strength, another the thickness: both stand, nothing waits", async () => {
+    const v = (property: string, amount: number, unit: string) => ({ property, amount, unit });
+    const record = (strength: number, thickness: number) => ({
+      kind: "parameter",
+      label: { ru: "Стекло" },
+      content: { values: [v("strength", strength, "MPa"), v("thickness", thickness, "mm")] },
+    });
+    const by = T("parameter");
+    const { values } = fromPayload(record(5, 4), by, "atom");
+    const typed = { values: { ...values, value: v("strength", 6, "MPa") } };
+    const { text, latest, wait, sets } = form(typed, record(5, 4), by, record(5, 3));
+    await wait(1000);
+    expect(sets()).toEqual([["content", record(6, 3).content]]);
+    expect(text.aside).toEqual({});
+    expect(latest.current.values.value).toMatchObject({ amount: 6 });
+  });
+
   it("the own value that waits has what the others changed beside it, also a new property (read-25)", async () => {
     const field = (key: string) => ({ key, path: `qualifiers[property=${key}]`, type: "text" });
     const by = { ...T("note"), form: ["status", "due", "owner"].map(field) } as unknown as Template;
@@ -319,6 +490,35 @@ describe("useSharedFields (spec-28 live-4)", () => {
     type({ kind: "lesson" });
     await wait(2000);
     expect([result.current.rest(), sets()]).toEqual([true, []]);
+  });
+
+  const LEAK = { ...NOTE, kind: "deviation", description: { ru: "Закрыли" } };
+  const toNote = (d: Draft) => withKind({ ...d, body: "Течь" }, "note", LEAK, "ru");
+
+  it("the moved «Решили» leaves the room once; what another types there since is theirs", async () => {
+    const { result, latest, room, type, wait, sets } = form({}, LEAK);
+    type(toNote(latest.current));
+    await wait(1000);
+    expect(sets()).toEqual([["description", null]]);
+    room("room.set", { key: "description", value: null, version: 2, from: 1 });
+    // the moved words too, once they are typed anew
+    for (const [i, ru] of ["Новое", "Закрыли"].entries()) {
+      room("room.set", { key: "description", value: { ru }, version: 3 + i, from: 2 });
+      await wait(2000);
+      expect(result.current.left(latest.current)).toEqual({ ru });
+    }
+    expect(sets()).toHaveLength(1);
+  });
+
+  it("another is in «Решили» while the kind changes here: their words stand, and nothing gives way", async () => {
+    const { text, latest, room, type, wait, sets } = form({}, LEAK);
+    room("room.people", { held: { description: 2 } });
+    type(toNote(latest.current));
+    await wait(1000);
+    room("room.set", { key: "description", value: { ru: "Новое" }, version: 2, from: 2 });
+    room("room.people", { held: {} });
+    await wait(2000);
+    expect([sets(), text.aside, text.fields.description]).toEqual([[], {}, { ru: "Новое" }]);
   });
 
   it("what was typed just now goes before this person leaves; another's field stays here", async () => {

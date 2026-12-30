@@ -1,15 +1,18 @@
 import type { components } from "../../api/schema";
 import base from "../../mocks/fixtures/graph-base.json";
 import {
+  ATOM_LABEL_ZOOM,
   arrowNeighbour,
   buildMap,
-  dimmed,
+  labelCandidates,
+  labelCount,
   labelOrder,
   nodeRadius,
   POINT_RADIUS,
   placeLabels,
   visibleLabels,
 } from "./model";
+import { paintRadius } from "./paint";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -94,33 +97,20 @@ test("a bounded view ignores missing endpoints and collapses duplicate records a
   expect(s.total).toBe(80);
 });
 
-test("records: objects are marked, pending records are flagged", () => {
+test("a record is as large as the number of its neighbours", () => {
   const s = model();
-  const e3 = s.byId.get(E3);
-  const a3 = s.byId.get(A3);
-  expect(e3?.object).toBe(true);
-  expect(e3?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
-  expect(a3?.pending).toBe(true);
+  expect(s.byId.get(E3)?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
   expect(s.neighbours.get(A3)?.has(E3)).toBe(true);
   expect(s.total).toBe(31);
 });
 
-test("фильтр приглушает, а не убирает", () => {
-  const s = model();
-  const d = dimmed(s, { families: new Set(["object"]), pendingOnly: false });
-  expect(d.has(A3)).toBe(true);
-  expect(d.has(E3)).toBe(false);
-  expect(s.nodes).toHaveLength(31);
-  const p = dimmed(s, { families: new Set(), pendingOnly: true });
-  expect(p.has(A3)).toBe(false);
-  expect(p.has(E3)).toBe(true);
-});
-
-test("the full overview leaves lines clear, selection and zoom reveal record titles", () => {
+test("the full overview names the largest five points on desktop and three on a phone, plus focus", () => {
   const graph = { ...model(), center: null };
-  expect([...visibleLabels(graph, null, 0.1)]).toEqual([]);
-  expect([...visibleLabels(graph, A3, 0.1)]).toEqual([A3]);
-  expect([...visibleLabels({ ...graph, center: E3 }, null, 0.1)]).toEqual([E3]);
+  const hubs = [...graph.hubs.keys()];
+  expect([...visibleLabels(graph, null, 0.1, 0, labelCount(1024))]).toEqual(hubs.slice(0, 5));
+  expect([...visibleLabels(graph, null, 0.1, 0, labelCount(390))]).toEqual(hubs.slice(0, 3));
+  expect(visibleLabels(graph, A3, 0.1)).toEqual(new Set([A3, ...hubs.slice(0, 5)]));
+  expect(visibleLabels({ ...graph, center: A3 }, null, 0.1)).toContain(A3);
   expect(visibleLabels(graph, null, 3).has(A3)).toBe(true);
 });
 
@@ -131,18 +121,134 @@ test("a dense fitted map stays quiet at a high-resolution viewport's actual fit 
     ...sample,
     nodes: [...sample.nodes, ...Array.from({ length: 150 }, (_, i) => atom(`atm:extra${i}`))],
   });
-  expect(visibleLabels(full, null, 0.78, 0.78).size).toBe(0);
-  expect(visibleLabels(full, A3, 0.78, 0.78)).toEqual(new Set([A3]));
-  expect(visibleLabels(full, null, 1.5, 0.78)).toContain(E3);
+  const top = [...full.hubs.keys()].slice(0, 5);
+  expect([...visibleLabels(full, null, 0.78, 0.78)]).toEqual(top);
+  expect(visibleLabels(full, A3, 0.78, 0.78)).toEqual(new Set([A3, ...top]));
+  expect(visibleLabels(full, null, 1.5, 0.78).size).toBe(12);
   expect(visibleLabels(graph, null, 1.5, 1.5)).toContain(E3);
 });
 
-test("at reading scale the map labels objects, the selection and its neighbours", () => {
-  const s = model();
-  expect(visibleLabels(s, null).has(A3)).toBe(false);
-  expect(visibleLabels(s, null).has(E3)).toBe(true);
-  expect(visibleLabels(s, A3).has(A3)).toBe(true);
-  expect(labelOrder(s, A3, visibleLabels(s, A3))[0]?.id).toBe(A3);
+test("labels start with the twelve largest radii, tied by id regardless of stored degree", () => {
+  const nodes = [..."mlkjihgfedcba"].map((id) => ({ ...atom(id), degree: 2 }));
+  nodes.unshift({ ...atom("p"), family: "object", degree: 0 });
+  nodes.push({ ...atom("n"), family: "source", degree: 3 });
+  const graph = buildMap({
+    ref: null,
+    nodes,
+    edges: [edge("l", "m", "about")],
+    total: nodes.length,
+    truncated: false,
+  });
+  const best = [..."lmabcdefghij"];
+  expect([...visibleLabels(graph, null, 0.6)]).toEqual(best);
+  expect([...labelCandidates(graph, 1)]).toEqual(best);
+  const close = visibleLabels(graph, null, ATOM_LABEL_ZOOM);
+  expect(close.size).toBe(nodes.length);
+  expect([...labelCandidates(graph, ATOM_LABEL_ZOOM)]).toEqual([...close]);
+  const order = labelOrder(graph, null, close).map((n) => n.id);
+  expect(order.slice(0, 12)).toEqual(best);
+  const centred = { ...graph, center: "p" };
+  const focused = labelOrder(centred, "l", visibleLabels(centred, "l"));
+  expect(focused.map((n) => n.id)).toEqual(["l", "p", ...best.slice(1)]);
+});
+
+test("a crowded cluster keeps its largest names inside the canvas without covering another name", () => {
+  const bounds = { x: 0, y: 0, w: 200, h: 180 };
+  const items = [..."abcdef"].map((id, i) => ({
+    id,
+    keep: i < 5,
+    x: 22,
+    y: 90,
+    r: 8,
+    w: 145,
+    h: 18,
+  }));
+  const dots = Array.from({ length: 10 }, (_, i) => ({
+    id: `dot${i}`,
+    x: 70,
+    y: i * 18,
+    r: 2,
+    w: 0,
+    h: 0,
+  }));
+  const placed = placeLabels(items, 3, dots, bounds);
+  const boxes = [...placed.values()].filter((b) => b !== null);
+  expect(boxes).toHaveLength(5);
+  expect(placed.get("f")).toBeNull();
+  for (const box of boxes) {
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.w).toBeLessThanOrEqual(bounds.w);
+    for (const other of boxes) if (box !== other) expect(overlap(box, other)).toBe(false);
+  }
+});
+
+test("a large point without free room is named where it covers the least, never a named point", () => {
+  const strip = { x: 0, y: 0, w: 60, h: 16 };
+  const hub = { id: "hub", x: 6, y: 8, r: 5, w: 40, h: 12, keep: true };
+  const dot = { id: "dot", x: 24, y: 8, r: 2, w: 10, h: 12 };
+  const pair = [dot, { ...dot, id: "extra", x: 40 }];
+  expect(placeLabels([hub], 2, pair, strip).get("hub")?.side).toBe("right");
+  expect(placeLabels([{ ...hub, keep: false }], 2, [dot], strip).get("hub")).toBeNull();
+  expect(placeLabels([hub, { ...dot, keep: true }], 2, [dot], strip).get("hub")).toBeNull();
+  // a covered point has no name of its own
+  const both = placeLabels([hub, dot], 2, [dot], strip);
+  expect(both.get("hub")?.side).toBe("right");
+  expect(both.get("dot")).toBeNull();
+  const selected = { ...hub, keep: false, selected: true };
+  expect(placeLabels([selected], 2, pair, strip).get("hub")?.side).toBe("right");
+
+  const middle = { ...hub, x: 50, y: 30 };
+  const room = { x: 0, y: 24, w: 100, h: 12 };
+  const right = [64, 74, 84].map((x) => ({ ...dot, id: `r${x}`, x, y: 30 }));
+  const left = { ...dot, id: "left", x: 30, y: 30 };
+  expect(placeLabels([middle], 2, [...right, left], room).get("hub")?.side).toBe("left");
+  const rawRadius = nodeRadius(1);
+  const enlarged = { ...left, rawRadius, r: paintRadius(rawRadius, 0.3) };
+  expect(placeLabels([middle], 2, [...right.slice(1), enlarged], room).get("hub")?.side).toBe("left");
+  const large = { ...left, rawRadius: nodeRadius(8), r: 5 };
+  expect(placeLabels([middle], 2, [...right.slice(1), large], room).get("hub")?.side).toBe("right");
+});
+
+test("a name leaves its point only past other names, not past records", () => {
+  const bounds = { x: 0, y: 0, w: 200, h: 400 };
+  const far = { id: "far", x: 60, y: 30, r: 8, w: 195, h: 18, keep: true };
+  const hub = { ...far, id: "hub", y: 200 };
+  const dots = Array.from({ length: 40 }, (_, i) => ({ id: `d${i}`, x: 100, y: i * 10, r: 2, w: 0, h: 0 }));
+  expect(placeLabels([far, hub], 3, dots, bounds).get("hub")?.y).toBe(211);
+  const twin = { ...hub, id: "twin" };
+  expect(placeLabels([hub, twin], 3, dots, bounds).get("twin")?.y).toBe(171);
+});
+
+test("on a map of two thousand records the five largest keep their names beside their points", () => {
+  const bounds = { x: 0, y: 0, w: 1000, h: 650 };
+  const dots = Array.from({ length: 2000 }, (_, i) => ({
+    id: `d${i}`,
+    x: 10 + (i % 50) * 20,
+    y: 8 + Math.floor(i / 50) * 16,
+    r: 2.6,
+    w: 0,
+    h: 0,
+  }));
+  const hubs = [
+    [150, 100],
+    [420, 110],
+    [700, 320],
+    [300, 480],
+    [800, 560],
+  ].map(([x = 0, y = 0], i) => ({ id: `hub${i}`, x, y, r: 10, w: 217, h: 18, keep: true }));
+  const placed = placeLabels(hubs, 3, [...dots, ...hubs], bounds);
+  const boxes = hubs.map((h) => placed.get(h.id)).filter((b) => b != null);
+  expect(boxes).toHaveLength(5);
+  for (const hub of hubs) {
+    const box = placed.get(hub.id);
+    if (!box) continue;
+    expect(Math.abs(box.y + box.h / 2 - hub.y)).toBeLessThanOrEqual(22);
+    for (const other of hubs) {
+      if (other === hub) continue;
+      expect(overlap(box, { x: other.x - other.r, y: other.y - other.r, w: 20, h: 20 })).toBe(false);
+      expect(boxes.filter((b) => overlap(box, b))).toEqual([box]);
+    }
+  }
 });
 
 test("раскладка подписей: справа, слева, под, над — без наложений, иначе прячет", () => {
@@ -172,14 +278,13 @@ test("close-zoom labels leave reading space even when the text boxes could fit s
   expect(spaced.get("second")).toBeNull();
 });
 
-test("the selected title stays inside the viewport when all adjacent positions overlap another glyph", () => {
+test("even the first label leaves an unlabelled point uncovered", () => {
   const selected = { id: "selected", x: 45, y: 30, r: 3, w: 30, h: 12 };
   const obstacle = { id: "other", x: 45, y: 30, r: 50, w: 0, h: 0 };
   const bounds = { x: 0, y: 0, w: 100, h: 64 };
   expect(placeLabels([selected], 2, [obstacle], bounds).get("selected")).toBeNull();
-  const label = placeLabels([selected], 2, [obstacle], bounds, 0, "selected").get("selected");
-  expect(label).toBeTruthy();
-  expect((label?.x ?? -1) + selected.w).toBeLessThanOrEqual(bounds.w);
+  const right = { ...obstacle, x: 65, r: 3 };
+  expect(placeLabels([selected], 2, [right], bounds).get("selected")?.side).toBe("left");
 });
 
 test("стрелки: ближайший сосед в направлении нажатия", () => {

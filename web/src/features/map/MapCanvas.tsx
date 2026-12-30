@@ -5,6 +5,8 @@ import type { MapColors } from "./colors";
 import { fillPositions, placeMap, restLength } from "./layout";
 import {
   ATOM_LABEL_ZOOM,
+  type LabelItem,
+  labelCount,
   labelOrder,
   type MapModel,
   type MapNode,
@@ -33,8 +35,10 @@ export interface MapCanvasApi {
 export interface MapCanvasProps {
   initialCamera?: Camera2D;
   model: MapModel;
+  /** Visible graph for labels, while the full graph keeps its coordinates. */
+  labelModel: MapModel;
   selected: string | null;
-  dim: Set<string>;
+  aboveCard?: boolean;
   /** Nodes outside the author scope: kept in the layout, neither drawn nor picked, with their links. */
   hidden?: Set<string>;
   /** Highlighted named group: visible members and the keys (linkKey) of the real links among them. */
@@ -71,6 +75,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   const pendingCamera = useRef(props.initialCamera);
   const linkStyle = useRef(linkStyles(props.colors));
   const physics = useRef<LivePhysics | null>(null);
+  const relabel = useRef(true);
 
   // один экземпляр force-graph на окно
   useEffect(() => {
@@ -90,10 +95,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       onFrame: () => {},
       onSettle: (all) => {
         rememberPositions(`2d|${live.current.sessionKey}`, all);
+        relabel.current = true;
         g.autoPauseRedraw(false);
-        setTimeout(() => {
-          if (fg.current === g) g.autoPauseRedraw(true);
-        }, 50);
       },
     });
     physics.current = engine;
@@ -114,6 +117,20 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     }
     let lastClick = { id: "", at: 0 };
     let lastBg = 0;
+    let labels: LabelOffset[] | undefined;
+    let panEnd: ReturnType<typeof setTimeout> | undefined;
+    let panning = false;
+    const pressed = new Set<number>();
+    // An animated fit ends a zoom on every frame. Measure once the camera stops.
+    const rest = (wait: number) => {
+      clearTimeout(panEnd);
+      if (!panning) return;
+      panEnd = setTimeout(() => {
+        panning = false;
+        relabel.current = true;
+        g.autoPauseRedraw(false);
+      }, wait);
+    };
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel((n) => {
@@ -144,7 +161,6 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         const style = linkStyle.current;
         const s = idOf(l.source);
         const t = idOf(l.target);
-        if (p.dim.has(s) || p.dim.has(t)) return style.dim;
         if (p.group?.links.has(groupKey(s, t))) return style.group;
         if (p.selected && (s === p.selected || t === p.selected)) return style.selected;
         return p.selected ? style.quiet : style.base;
@@ -170,10 +186,16 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         else live.current.onSelect(null);
         lastBg = now;
       })
-      .onZoom((t) => {
+      .onZoom(() => {
         // зум от колеса или перетаскивания фона — карта «тронуто»
-        if (t && performance.now() - fit.current.at > 600) touched.current = true;
+        if (performance.now() - fit.current.at > 600) touched.current = true;
+        panning = true;
+        clearTimeout(panEnd);
+        // The library does not tell the end of a gesture whose first finger lies on a record. With nothing pressed
+        // a camera that has not moved for longer than the library waits after the wheel (150 ms) is at rest too.
+        if (!pressed.size) rest(250);
       })
+      .onZoomEnd(() => rest(50))
       .onNodeDrag((n) => {
         touched.current = true; // a moved map is not refitted when it settles
         engine.grab(n.id);
@@ -184,10 +206,25 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         engine.release();
       })
       .onRenderFramePost((ctx, scale) => {
-        paintNodes(ctx, order.current, scale, live.current, viewBox(ctx), flashes.current, performance.now());
-        drawLabels(ctx, scale, live.current, nodes.current, fit.current.zoom);
+        const p = live.current;
+        const view = viewBox(ctx);
+        paintNodes(ctx, order.current, scale, p, view, flashes.current, performance.now());
+        ctx.font = `600 ${12 / scale}px ${p.colors.font}`;
+        ctx.textBaseline = "middle";
+        // The selection comes first in labelOrder. Place it as soon as it enters the view, even mid-pan.
+        const pick =
+          p.selected && labels?.[0]?.id !== p.selected && inView(nodes.current.get(p.selected), view, p);
+        const moving = engine.running || flashes.current.size > 0;
+        if (!labels || pick || (relabel.current && !moving && !panning)) {
+          relabel.current = false;
+          labels = layoutLabels(ctx, scale, p, nodes.current, fit.current.zoom, labelCount(g.width()), view);
+        }
+        drawLabels(ctx, scale, p, nodes.current, labels);
+        // Pause only after the requested frame. Camera movement queues its own frames.
+        if (!moving && !g.autoPauseRedraw()) g.autoPauseRedraw(true);
       })
       .onEngineStop(() => {
+        relabel.current = true;
         // вписываем, когда укладка остыла, — один раз на новые данные
         // вписываем на каждой остановке, пока карту не трогали руками
         if (needFit.current || !touched.current) {
@@ -204,12 +241,30 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     // force-graph finds the pressed record on its hover canvas, which it repaints at most every 800 ms. A press soon
     // after the camera moved (a large map still easing into its first fit) read the old picture there, found no
     // record and panned instead of dragging. Setting the hit painter again flushes the pending repaint first.
-    const freshHits = () => g.nodePointerAreaPaint(paintHitArea);
-    el.addEventListener("pointerdown", freshHits, { capture: true });
+    const press = (event: PointerEvent) => {
+      if (event.button === 0) pressed.add(event.pointerId);
+      g.nodePointerAreaPaint(paintHitArea);
+    };
+    // A finger that began on a record belongs to the drag, which hides its end from the zoom. With a second finger on
+    // the background the zoom gesture then stays open for good, and force-graph takes every second tap for a pan.
+    let closing: ReturnType<typeof setTimeout> | undefined;
+    const release = (event: PointerEvent) => {
+      if (!pressed.delete(event.pointerId) || pressed.size) return;
+      rest(250);
+      clearTimeout(closing);
+      closing = setTimeout(() => {
+        const gesture = el.querySelector<ZoomedCanvas>("canvas")?.__zooming;
+        if (gesture && !gesture.wheel && !pressed.size) gesture.end();
+      });
+    };
+    el.addEventListener("pointerdown", press, { capture: true });
+    window.addEventListener("pointerup", release, { capture: true });
+    window.addEventListener("pointercancel", release, { capture: true });
     let resizeT: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       const { clientWidth: width, clientHeight: height } = el;
       if (g.width() === width && g.height() === height) return;
+      relabel.current = true;
       // force-graph derives its resize offset from the integral backing store.
       // Keep the user's world centre across resizes on fractional-DPR displays.
       const center = touched.current ? g.centerAt() : null;
@@ -217,14 +272,18 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       if (center) g.centerAt(center.x, center.y);
       // пока карту не трогали руками, после смены размера вписываем заново
       clearTimeout(resizeT);
-      if (!touched.current)
+      if (!touched.current && !live.current.aboveCard)
         resizeT = setTimeout(() => fitCapped(g, true, fit.current, live.current.hidden), 60);
     });
     ro.observe(el);
     return () => {
+      clearTimeout(panEnd);
+      clearTimeout(closing);
       clearTimeout(resizeT);
       ro.disconnect();
-      el.removeEventListener("pointerdown", freshHits, { capture: true });
+      el.removeEventListener("pointerdown", press, { capture: true });
+      window.removeEventListener("pointerup", release, { capture: true });
+      window.removeEventListener("pointercancel", release, { capture: true });
       engine.stop();
       physics.current = null;
       g._destructor();
@@ -288,14 +347,17 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         g.autoPauseRedraw(false);
         setTimeout(() => {
           for (const id of added) flashes.current.delete(id);
-          g.autoPauseRedraw(true);
+          relabel.current = true;
+          if (fg.current === g) g.autoPauseRedraw(false);
         }, 700);
       }
       return () => clearTimeout(t);
     }
     if (added.length || (!prev.size && !live.current.initialCamera)) {
       const t = setTimeout(
-        () => fitCapped(g, props.reducedMotion, fit.current, live.current.hidden),
+        () => {
+          if (!live.current.aboveCard) fitCapped(g, props.reducedMotion, fit.current, live.current.hidden);
+        },
         props.reducedMotion ? 0 : 900,
       );
       return () => clearTimeout(t);
@@ -303,16 +365,24 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   }, [props.model, props.reducedMotion, props.sessionKey]);
 
   useEffect(() => {
+    if (!props.aboveCard || !props.selected) return;
+    const n = nodes.current.get(props.selected);
+    if (n?.x == null || n.y == null) return;
+    needFit.current = false;
+    touched.current = true;
+    fg.current?.centerAt(n.x, n.y, props.reducedMotion ? 0 : 300);
+  }, [props.aboveCard, props.selected, props.reducedMotion]);
+
+  useEffect(() => {
     linkStyle.current = linkStyles(props.colors);
   }, [props.colors]);
 
-  // выбор, приглушение, цвета — только перерисовка (холст читает их из live.current)
+  // выбор, видимость, цвета — только перерисовка (холст читает их из live.current)
   // biome-ignore lint/correctness/useExhaustiveDependencies: зависимости — триггер перерисовки, внутри они не читаются
   useEffect(() => {
+    relabel.current = true;
     fg.current?.autoPauseRedraw(false);
-    const t = setTimeout(() => fg.current?.autoPauseRedraw(true), 50);
-    return () => clearTimeout(t);
-  }, [props.selected, props.dim, props.hidden, props.group, props.colors]);
+  }, [props.selected, props.hidden, props.group, props.colors, props.labelModel, props.labelMax]);
 
   useImperativeHandle(ref, () => ({
     view() {
@@ -423,10 +493,9 @@ function viewBox(ctx: CanvasRenderingContext2D): ViewBox {
   return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
 }
 
-/** The five link colours, built once per theme instead of once per link and frame. */
+/** The link colours, built once per theme instead of once per link and frame. */
 function linkStyles(c: MapColors) {
   return {
-    dim: withAlpha(c.muted, 0.08),
     group: withAlpha(c.focus, 0.9),
     selected: withAlpha(c.ink, 0.75),
     quiet: withAlpha(c.muted, 0.18),
@@ -434,86 +503,108 @@ function linkStyles(c: MapColors) {
   };
 }
 
-function drawLabels(
+/** Where d3-zoom keeps a gesture that has not ended. */
+type ZoomedCanvas = HTMLCanvasElement & { __zooming?: { wheel?: unknown; end: () => void } };
+type LabelOffset = { id: string; text: string; dx: number; dy: number };
+
+function inView(n: N | undefined, view: ViewBox, p: MapCanvasProps) {
+  return (
+    n?.x != null &&
+    n.y != null &&
+    n.x >= view.x0 &&
+    n.x <= view.x1 &&
+    n.y >= view.y0 &&
+    n.y <= view.y1 &&
+    !p.hidden?.has(n.id)
+  );
+}
+
+function layoutLabels(
   ctx: CanvasRenderingContext2D,
   scale: number,
   p: MapCanvasProps,
   nodes: Map<string, N>,
   fitZoom: number,
-) {
-  const visible = visibleLabels(p.model, p.selected, scale, fitZoom);
-  if (!visible.size) return;
-  const m = ctx.getTransform().inverse();
-  const a = m.transformPoint({ x: 0, y: 0 });
-  const b = m.transformPoint({ x: ctx.canvas.width, y: ctx.canvas.height });
-  for (const id of visible) {
-    const n = nodes.get(id);
-    if (
-      !n ||
-      n.x == null ||
-      n.y == null ||
-      n.x < a.x ||
-      n.x > b.x ||
-      n.y < a.y ||
-      n.y > b.y ||
-      p.dim.has(id) ||
-      p.hidden?.has(id)
-    )
-      visible.delete(id);
-  }
-  if (!visible.size) return;
+  keep: number,
+  view: ViewBox,
+): LabelOffset[] {
+  const visible = visibleLabels(p.labelModel, p.selected, scale, fitZoom, keep);
+  for (const id of visible) if (!inView(nodes.get(id), view, p)) visible.delete(id);
+  if (!visible.size) return [];
+  const { x0, x1, y0, y1 } = view;
+  const bounds = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   const size = 12 / scale;
-  ctx.font = `500 ${size}px ${p.colors.font}`;
-  ctx.textBaseline = "middle";
-  const order = labelOrder(p.model, p.selected, visible);
+  const order = labelOrder(p.labelModel, p.selected, visible);
   const pad = 3 / scale;
   const h = size + 2 * pad;
   const items = order.flatMap((s) => {
     const n = nodes.get(s.id);
     if (!n || n.x == null || n.y == null) return [];
-    const text = clip(s.label, p.labelMax ?? LABEL_DEFAULT);
+    let text = clip(s.label, p.labelMax ?? LABEL_DEFAULT);
+    const selected = s.id === p.selected;
+    const important =
+      selected || s.id === p.labelModel.center || (p.labelModel.hubs.get(s.id) ?? keep) < keep;
+    const room = bounds.w - 2 * pad;
+    let width = ctx.measureText(text).width;
+    while (important && width > room && text.length > 2) {
+      const max = Math.min(text.length - 1, Math.floor((text.length * room) / width));
+      text = clip(text, Math.max(2, max));
+      width = ctx.measureText(text).width;
+    }
     return [
       {
         id: s.id,
+        keep: important,
+        selected,
         text,
         x: n.x,
         y: n.y,
         r: paintRadius(n.r, scale) + 2 / scale,
-        w: ctx.measureText(text).width + 2 * pad,
+        w: width + 2 * pad,
         h,
       },
     ];
   });
   const closeZoom = scale >= ATOM_LABEL_ZOOM;
-  const obstacles = [...nodes.values()]
-    .filter(
-      (n) =>
-        (n.object || closeZoom) &&
-        n.x != null &&
-        n.y != null &&
-        n.x >= a.x &&
-        n.x <= b.x &&
-        n.y >= a.y &&
-        n.y <= b.y,
-    )
-    .map((n) => ({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: paintRadius(n.r, scale), w: 0, h: 0 }));
-  const bounds = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
-  const placed = placeLabels(
-    items,
-    3 / scale,
-    obstacles,
-    bounds,
-    closeZoom ? 32 / scale : 0,
-    p.selected ?? p.model.center,
-  );
-  for (const it of items) {
-    const b = placed.get(it.id);
-    if (!b) continue;
-    ctx.fillStyle = withAlpha(p.colors.bg, 0.72);
-    ctx.beginPath();
-    ctx.roundRect(b.x, b.y, b.w, b.h, 3 / scale);
-    ctx.fill();
-    ctx.fillStyle = it.id === p.selected ? p.colors.ink : withAlpha(p.colors.ink, 0.86);
-    ctx.fillText(it.text, b.x + pad, b.y + b.h / 2);
+  const obstacles: LabelItem[] = [];
+  for (const { id, x, y, r } of nodes.values()) {
+    if (x == null || y == null || p.hidden?.has(id)) continue;
+    const radius = paintRadius(r, scale);
+    if (x + radius < x0 || x - radius > x1 || y + radius < y0 || y - radius > y1) continue;
+    obstacles.push({ id, x, y, r: radius, rawRadius: r, w: 0, h: 0 });
   }
+  const placed = placeLabels(items, 3 / scale, obstacles, bounds, closeZoom ? 32 / scale : 0);
+  const labels: LabelOffset[] = [];
+  for (const it of items) {
+    const box = placed.get(it.id);
+    if (!box) continue;
+    const dx = (box.x + pad - it.x) * scale;
+    const dy = (box.y + box.h / 2 - it.y) * scale;
+    labels.push({ id: it.id, text: it.text, dx, dy });
+  }
+  return labels;
+}
+
+function drawLabels(
+  ctx: CanvasRenderingContext2D,
+  scale: number,
+  p: MapCanvasProps,
+  nodes: Map<string, N>,
+  labels: LabelOffset[],
+) {
+  ctx.save();
+  ctx.strokeStyle = p.colors.bg;
+  ctx.lineWidth = 3 / scale;
+  ctx.lineJoin = "round";
+  const ink = withAlpha(p.colors.ink, 0.86);
+  for (const { id, text, dx, dy } of labels) {
+    const n = nodes.get(id);
+    if (n?.x == null || n.y == null || p.hidden?.has(id)) continue;
+    const x = n.x + dx / scale;
+    const y = n.y + dy / scale;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = id === p.selected ? p.colors.ink : ink;
+    ctx.fillText(text, x, y);
+  }
+  ctx.restore();
 }

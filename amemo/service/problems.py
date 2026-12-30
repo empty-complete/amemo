@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from datetime import datetime
 
@@ -27,8 +28,9 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
-    sync, sync_docs, team, updates, vocab
+from .. import api, binding, bundle, cloud_scope, db, embed, graph_roles, link_review, mine, names, objects, records, \
+    review, rights, sync, sync_docs, tasks, team, updates, vocab
+from .. import private
 from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
@@ -44,7 +46,7 @@ MEDIA_TYPE = "application/problem+json"
 log = logging.getLogger("amemo.service")
 
 # заголовок — короткая фраза по-английски, как и подробность: их читают агенты и журналы. Экран показывает свой
-# заголовок на языке интерфейса по code и статусу (веб — словарь error.*), а этот — только когда своего нет
+# заголовок на языке интерфейса по code и статусу (веб — словарь error.*)
 TITLES = {
     400: "Bad request", 401: "Sign-in required", 403: "Forbidden", 404: "Not found", 405: "Method not allowed",
     408: "The request body did not arrive", 409: "Conflict", 413: "Too much data", 415: "Unsupported media type",
@@ -52,10 +54,11 @@ TITLES = {
     500: "Internal service error", 501: "Not done yet", 503: "The service is unavailable", 507: "No space left",
 }
 CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
-               "forbidden": "Only for a person", "check_rejected": "Rejected by the check",
+               "session_old": "This window is out of date", "check_rejected": "Rejected by the check",
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
                "crystal_exists": "The crystal already exists", "crystal_retired": "The crystal was merged",
                "crystal_main": "The main crystal cannot be merged",
+               "crystal_read_only": "This crystal is only read",
                "tag_exists": "The tag already exists", "tag_not_found": "No such tag",
                "tag_invalid": "The tag name is not allowed",
                "migration_invalid": "The notes cannot be migrated",
@@ -63,8 +66,12 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "db_unavailable": "The database is unavailable",
                "store_unavailable": "The file store is unavailable", "timeout": "The request took too long",
                "body_timeout": "The request body did not arrive", "quota_exceeded": "No space left for bundles",
+               "bundle_empty": "No record matches the selection",
+               "bundle_blocked": "Records refer to private or rejected ones",
                "ambiguous": "Ambiguous", "template_exists": "The kind code is taken",
                "template_in_use": "The kind has records", "template_invalid": "The kind did not pass the check",
+               "kind_changed": "The kind was changed meanwhile", "kind_missing": "The crystal has no such kind",
+               "ontology_changed": "The kinds of the crystal changed meanwhile",
                "task_closed": "The task is already closed", "task_claimed": "Another agent holds the task",
                "update_unsupported": "Updated elsewhere", "backup_required": "A backup is required",
                "no_update": "No updates", "update_busy": "An update is already being installed",
@@ -95,19 +102,26 @@ FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty
           "not_found": (404, "folder_not_found")}
 CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
            "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid"),
-           "service": (409, "crystal_service"), "version_there": (409, "version_there")}
+           "service": (409, "crystal_service"), "version_there": (409, "version_there"),
+           "kind_missing": (409, "kind_missing")}
 TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "invalid": (422, "tag_invalid"),
-       "unwritable": (409, "tag_unwritable")}
+       "unwritable": (409, "tag_unwritable"),
+       "team": (409, "team_remote"), "moved": (409, "version_moved"), "pending": (409, "version_waits")}   # tags.tidy
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
-        "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
+        "not_found": (404, "not_found"), "forbidden": (403, "forbidden"), "changed": (409, "kind_changed"),
+        "ontology_changed": (409, "ontology_changed")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
           "not_sent": (404, "not_sent"), "not_downloaded": (409, "not_downloaded"),
-          "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable")}
+          "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable"),
+          "too_long": (400, "too_long"), "not_readable": (422, "not_readable")}
 TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claimed": (409, "task_claimed"),
         "forbidden": (403, "forbidden"), "invalid": (400, "bad_request")}
 MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid"),
              "empty": (422, "migration_empty"), "path": (422, "path_invalid"), "no_folder": (404, "folder_not_found")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
+RIGHT = re.compile(r"amemo_right: ([0-9a-f-]{36})")
+# предел остановил поиск переехавшего файла (api.CopyMissing.cut) — то же, что расширение cut: у ответа HEAD нет тела
+CUT = {"X-Amemo-Cut": "1"}
 
 
 class Problem(Exception):
@@ -147,7 +161,9 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, api.ReceiptConflict):
         return Problem(409, "client_key_reused", message)
     if isinstance(exc, api.Forbidden):
-        return Problem(403, "forbidden", message)
+        return Problem(403, "forbidden", message, **({"reason": exc.reason} if exc.reason else {}))
+    if isinstance(exc, rights.CrystalReadOnly):
+        return Problem(403, "crystal_read_only", message, **exc.extra)
     if isinstance(exc, api.RunCredentialRequired):
         return Problem(401, "run_credential_required", message)
     if isinstance(exc, api.Conflict):
@@ -165,6 +181,8 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(409, "snapshot_stale", f"{message}: read /graph/roles again")
     if isinstance(exc, (records.RecordNotFound, api.Missing)):
         return Problem(404, "not_found", message)
+    if isinstance(exc, cloud_scope.OutsideGrant):       # the answer is about what this agent does not see
+        return Problem(404, "not_found", "no such record")
     if isinstance(exc, review.ReviewError):
         status, code = REVIEW.get(exc.code, (400, "review_bad"))
         if exc.code == "closed":
@@ -186,7 +204,7 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(409, exc.code, message, **({"bound_to": exc.bound_to} if exc.bound_to else {}))
     if isinstance(exc, CrystalError):
         status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
-        return Problem(status, code, message)
+        return Problem(status, code, message, **exc.extra)
     if isinstance(exc, TagError):
         status, code = TAG.get(exc.code, (422, "tag_invalid"))
         return Problem(status, code, message, **({"target": exc.target} if exc.target else {}))
@@ -216,19 +234,28 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
+    if isinstance(exc, psycopg.errors.RaiseException) and (closed := RIGHT.match(message)):
+        # the guard of the rights (0096): a write that forgot to ask rights.require gets the same words
+        return Problem(403, "crystal_read_only", rights.sentence(closed[1]), crystal={"id": closed[1], "name": None})
     if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник; extra — identity_taken reason
         return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, updates.UpdateError):
-        return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
+        return Problem(400 if exc.code == "bad_request" else 409, exc.code, message, **exc.extra)
     if isinstance(exc, bundle.BundleError):
         problem = Problem(422, exc.code or "bundle_invalid", message)
         problem.extra = dict(exc.details)        # ключи деталей — любые, в том числе detail и headers
         return problem
+    if isinstance(exc, api.CopyMissing) and exc.cut:
+        return Problem(404, "not_found", message, headers=CUT, cut=True)
     if isinstance(exc, objects.ObjectError):
         status, code = OBJECT.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
-    if isinstance(exc, (api.BadRequest, records.RecordError, CheckError, db.BaseNameError, vocab.VocabError,
-                        CanonError, PackError)):
+    if isinstance(exc, (api.BadRequest, records.RecordError)):  # code — предел, до которого доходит человек (too_long)
+        return Problem(400, exc.code or "bad_request", message)
+    if isinstance(exc, names.NotPlain):         # код знака и его место — только в журнале службы
+        log.info("a text refused: %s", message)
+        return Problem(400, "hidden_character", "the text has a hidden character")
+    if isinstance(exc, (CheckError, db.BaseNameError, vocab.VocabError, CanonError, PackError)):
         return Problem(400, "bad_request", message)
     if isinstance(exc, embed.EmbeddingError):
         return Problem(503, "semantic_unavailable", f"semantic search is unavailable: {message}")
@@ -253,8 +280,47 @@ def to_problem(exc: BaseException) -> Problem:
     return Problem(500, "internal", "internal service error; the details are in the service log")
 
 
+REFUSED = "the request was refused"             # in place of words that name what the agent does not see
+
+
+def cleaned(conn, scope, problem: Problem) -> Problem:
+    """The refusal without what the agent does not see: detail and the extensions go through cloud_scope.clean strictly
+    (a string that names it is dropped whole); what still names it leaves a common sentence. Nothing to drop — the same
+    problem."""
+    try:
+        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
+        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
+    except cloud_scope.OutsideGrant:
+        detail, extra = None, {}
+    if detail == problem.detail and extra == dict(problem.extra or {}):
+        return problem
+    if detail is None and problem.detail is not None:
+        detail = REFUSED
+    for name in ("issues", "warnings"):     # the contract wants a message in each
+        for issue in extra[name] if isinstance(extra.get(name), list) else ():
+            if isinstance(issue, dict) and "code" in issue:
+                issue.setdefault("message", REFUSED)
+    out = Problem(problem.status, problem.code, detail, headers=problem.headers)
+    out.extra = extra                       # the keys of the details are any, as in to_problem
+    return out
+
+
+def _log_detail(code: str, detail: str) -> str:
+    # Первое замечание проверки может цитировать запись, а неоднозначный запрос — искомый текст.
+    if code == "check_rejected":
+        count = re.search(r"\berrors: \d+", detail)
+        return count.group() if count else "batch rejected"
+    if code == "ambiguous":
+        return "multiple matches"
+    return " ".join(detail.splitlines())
+
+
 async def handle(request: Request, exc: Exception) -> JSONResponse:
     problem = to_problem(exc)
+    if 400 <= problem.status < 500 and problem.detail:
+        # Без тела запроса, адреса и расширений ответа (в них бывают тексты записей).
+        detail = _log_detail(problem.code, private.strip(problem.detail))
+        log.info("%s %s: %s", problem.status, problem.code, REFUSED if private.secret_like(detail) else detail)
     if problem.code == "db_unavailable":
         log.warning("%s %s: the database is unavailable: %s", request.method, request.url.path, exc)
     elif problem.code == "timeout":
@@ -269,10 +335,12 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 # классы, которые ловит ExceptionMiddleware (поиск по MRO исключения); Exception — последний рубеж
 # (ServerErrorMiddleware): он отвечает 500 и передаёт исключение серверу дальше
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
-           api.RunCredentialRequired, api.Conflict, binding.Conflict, link_review.LinkReviewError,
-           records.RecordError, review.ReviewError, FolderError, TagError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
+           rights.CrystalReadOnly, api.RunCredentialRequired, api.Conflict, binding.Conflict,
+           link_review.LinkReviewError, records.RecordError, review.ReviewError, FolderError, TagError,
+           MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
            objects.ObjectError, CheckError, VersionError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
-           api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)
+           cloud_scope.OutsideGrant, api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException,
+           ValueError, Exception)
 HANDLERS = {cls: handle for cls in HANDLED}

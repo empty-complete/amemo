@@ -16,7 +16,24 @@ function Open() {
   return <span data-testid="open">{usePersonPage() ?? ""}</span>;
 }
 
-test("«Люди»: you, «Знакомы» with numbers and crystals, «Убраны: 1»; a row opens the person", async () => {
+function many() {
+  for (let i = 0; i < 20; i++) {
+    const who = String(i);
+    peopleMock.rows.push({ who, name: who, label: null, num: null, met: [], removed: false });
+  }
+}
+
+test("an empty list leaves the introduction to the page heading", async () => {
+  peopleMock.rows = [];
+  await renderWithApp(<People />);
+  const empty = await screen.findByText("Пока никого нет");
+  expect(empty).toBeVisible();
+  expect(empty.closest(".settings__row")).toContainElement(
+    screen.getByRole("button", { name: ru.people.crystals }),
+  );
+});
+
+test("a short list needs no search, opens a person and brings a hidden one back", async () => {
   const user = userEvent.setup();
   await renderWithApp(
     <>
@@ -24,20 +41,23 @@ test("«Люди»: you, «Знакомы» with numbers and crystals, «Убр�
       <Open />
     </>,
   );
-  expect(await screen.findByText(ru.people.you)).toBeInTheDocument();
-  const met = screen.getByRole("region", { name: ru.people.met });
+  const met = await screen.findByRole("region", { name: ru.people.met });
   expect(within(met).getByText("Анна Петрова (2)")).toBeInTheDocument();
-  expect(within(met).getByText("Кухня, Лаборатория")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Убраны: 1" }));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(within(met).getByText("Общие кристаллы: Кухня, Лаборатория")).toBeInTheDocument();
+  // every row has a small still portrait: a picture of its id, or bare plastic without a card
+  await waitFor(() => expect(met.querySelectorAll("canvas.pface")).toHaveLength(3));
+  await user.click(screen.getByRole("button", { name: "Скрытые · 1" }));
   expect(screen.getByText("Вера")).toBeInTheDocument();
-  await user.type(screen.getByRole("searchbox", { name: ru.people.find }), "бор");
-  await waitFor(() => expect(within(met).queryByText("Анна Петрова (2)")).toBeNull());
+  await user.click(screen.getByRole("button", { name: ru.people.return }));
+  expect(await within(met).findByText("Вера")).toBeInTheDocument();
   await user.click(within(met).getByText("Борис"));
   expect(screen.getByTestId("open").textContent).toBe("0193b000-0000-7000-8000-0000000000b0");
 });
 
-test("the search runs on the service and finds a word of «О себе»; without hits it says so and keeps the field", async () => {
+test("the search runs on the service and finds a word of the card; without hits it says so and keeps the field", async () => {
   const user = userEvent.setup();
+  many();
   const boris = peopleMock.rows.find((r) => r.name === "Борис");
   if (boris) boris.about = "Повар, kitchen.example.org";
   await renderWithApp(<People />);
@@ -45,9 +65,10 @@ test("the search runs on the service and finds a word of «О себе»; withou
   await user.type(field, "kitchen.ex");
   await waitFor(() => expect(screen.queryByText("Анна Петрова")).toBeNull());
   expect(screen.getByText("Борис")).toBeInTheDocument();
+  expect(screen.getByText("Повар, kitchen.example.org")).toBeInTheDocument();
   await user.clear(field);
   await user.type(field, "никого такого");
-  expect(await screen.findByText("Ничего не нашлось")).toBeInTheDocument();
+  expect(await screen.findByText("Никого не нашлось")).toBeInTheDocument();
   expect(screen.queryByText(ru.people.nobody)).toBeNull();
   expect(screen.getByRole("searchbox", { name: ru.people.find })).toHaveValue("никого такого");
   await user.clear(field);
@@ -89,16 +110,20 @@ test("«Получать» stands before the first unknown card and after the la
 
 test("«Очистить» does not stand beside the number of a search", async () => {
   const user = userEvent.setup();
+  many();
   const card = { num: null, label: null, met: [], removed: false };
   peopleMock.strangers = [
     { who: "K7QFxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA", name: "Глеб", ...card },
     { who: "9TRAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA", name: "Дарья", ...card },
   ];
   await renderWithApp(<People />);
-  expect(await screen.findByRole("button", { name: "Не встречались: 2" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Нет общих записей · 2" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: ru.people.clear })).toBeInTheDocument();
   await user.type(screen.getByRole("searchbox", { name: ru.people.find }), "глеб");
-  await user.click(await screen.findByRole("button", { name: "Не встречались: 1" }));
+  expect(await screen.findByRole("button", { name: "Нет общих записей · 1" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   expect(screen.getByText("Глеб")).toBeInTheDocument();
   expect(screen.queryByText("Дарья")).toBeNull();
   expect(screen.queryByRole("button", { name: ru.people.clear })).toBeNull();

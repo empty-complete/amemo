@@ -1,8 +1,8 @@
 """Ревизия переименования тега меняет метку, а не содержание (спецификация 2026-12-21-amemo-tag-management-design,
-«Служебная ревизия»): где программа спрашивает, кто писал текст или когда он менялся, она смотрит сквозь неё."""
+«Служебная ревизия»): где программа спрашивает, кто писал текст или когда он менялся, она смотрит сквозь неё. Так же
+и сквозь правку оформления по нажатию человека (tags.tidy)."""
 
 import pytest
-from psycopg.types.json import Jsonb
 
 from amemo import authorship, check, db, records, review, tags
 from amemo.catalyst import credits
@@ -13,6 +13,7 @@ AUTHOR = "model:writer"
 OTHER = "model:other"
 PERSON = "person:ann"
 PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
+UNTIDY = {"ru": "Нужно:\n- доски\n- масло"}
 
 
 @pytest.fixture
@@ -52,9 +53,20 @@ def renamed(kb):
     return tags.rename(kb, "yfxer", "научка", agent=PERSON)
 
 
-def test_text_revision_looks_through_a_rename(kb, store, docs):
-    rec = send(kb, store, docs, wind()).records[0]
-    renamed(kb)
+def tidied(kb):
+    for record_id, n in kb.execute("SELECT atom_id, n FROM atom_current WHERE payload->'tags' @> '[\"yfxer\"]'"
+                                   ).fetchall():
+        assert tags.tidy(kb, record_id, n, agent=PERSON) == (n + 1, True)
+
+
+@pytest.fixture(params=[renamed, tidied])
+def relabelled(request):
+    return request.param
+
+
+def test_text_revision_looks_through_a_rename(kb, store, docs, relabelled):
+    rec = send(kb, store, docs, wind(body=UNTIDY)).records[0]
+    relabelled(kb)
     head = authorship.text_head(kb, rec["record_id"])
     assert head == (rec["revision_id"], 1, AUTHOR)
     assert current(kb, rec["record_id"])[1] == 2
@@ -63,8 +75,9 @@ def test_text_revision_looks_through_a_rename(kb, store, docs):
 
 def test_the_condition_of_a_rename_knows_its_report_and_no_other(kb):
     def wrote(report) -> bool:
-        return kb.execute(f"SELECT {authorship.renamed_sql('c')} FROM (SELECT %s::jsonb AS check_report) c",
-                          (None if report is None else Jsonb(report),)).fetchone()[0]
+        cs = records.reject(kb, agent=AUTHOR, check_report=report)
+        return kb.execute(f"SELECT {authorship.renamed_sql('c')} FROM changeset c WHERE c.id = %s",
+                          (cs,)).fetchone()[0]
 
     assert wrote(authorship.tag_report("ё" * tags.NAME_MAX, "я" * tags.NAME_MAX)) is True
     assert wrote(None) is False and wrote("amem.check/1") is False
@@ -110,15 +123,16 @@ def test_records_written_by_hand_are_not_rewritten_by_the_helper(kb):
 # --- отмены видят сквозь переименование ---
 
 def plain(text: str, tagged=("yfxer",)) -> dict:
-    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "tags": list(tagged)}
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "body": UNTIDY,
+            "tags": list(tagged)}
 
 
-def test_agent_batch_reverts_after_a_rename(kb):
+def test_agent_batch_reverts_after_a_rename(kb, relabelled):
     [old] = [r.record_id for r in records.commit(kb, [records.Item("atom", plain("было", ()))],
                                                  agent=PERSON).revisions]
     batch = records.commit(kb, [records.Item("atom", plain(f"новая {i}")) for i in range(3)]
                            + [records.Item("atom", plain("стало"), old)], agent=AUTHOR)
-    renamed(kb)
+    relabelled(kb)
     out = records.revert(kb, batch.changeset_id, agent=PERSON)
     assert len(out["retired"]) == 3 and out["restored"] == [f"atm:{old}"] and out["skipped"] == []
     payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (old,)).fetchone()[0]
@@ -134,14 +148,15 @@ def test_real_later_edit_still_blocks_the_revert(kb):
     assert out["skipped"] == [{"ref": f"atm:{record_id}", "why": "changed_later"}]
 
 
-def test_rename_changeset_is_not_reverted(kb):
+def test_rename_changeset_is_not_reverted(kb, relabelled):
     [rev] = records.commit(kb, [records.Item("atom", plain("модель"))], agent=AUTHOR).revisions
-    renamed(kb)
+    relabelled(kb)
     cs = kb.execute("SELECT changeset_id FROM atom_current WHERE atom_id = %s", (rev.record_id,)).fetchone()[0]
     before = kb.execute("SELECT count(*) FROM atom_revision").fetchone()[0]
     logged = kb.execute("SELECT count(*) FROM status_log").fetchone()[0]
-    with pytest.raises(records.RecordError, match="rename the tag back"):
+    with pytest.raises(records.RecordError) as e:
         records.revert(kb, cs, agent=PERSON)
+    assert e.value.code == {renamed: "tag_rename", tidied: "layout_tidied"}[relabelled]
     assert kb.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == before
     assert kb.execute("SELECT count(*) FROM status_log").fetchone()[0] == logged
 
@@ -162,19 +177,19 @@ def test_record_merge_is_undone_after_a_rename(kb):
 
 # --- Каталист, карточка и дубликаты не замечают переименования ---
 
-def test_wording_edit_is_still_refused_for_a_model_note(kb):
+def test_wording_edit_is_still_refused_for_a_model_note(kb, relabelled):
     from amemo import enrichment
     [rev] = records.commit(kb, [records.Item("atom", plain("заметка модели"))], agent=AUTHOR).revisions
-    renamed(kb)
+    relabelled(kb)
     with pytest.raises(enrichment.Conflict) as e:
         enrichment._human_head(kb, rev.record_id)
     assert e.value.code == "not_human_revision"
 
 
-def test_rename_is_not_a_person_touch_for_duplicates(kb):
+def test_rename_is_not_a_person_touch_for_duplicates(kb, relabelled):
     from amemo import duplicates
     [rev] = records.commit(kb, [records.Item("atom", plain("заметка модели"))], agent=AUTHOR).revisions
-    renamed(kb)
+    relabelled(kb)
     assert duplicates._touched_by_person(kb, rev.record_id) is False
 
 
@@ -191,7 +206,7 @@ def test_merge_reason_still_names_the_author_of_the_text(kb):
     assert reason.endswith(f"the text taken from atm:{b} was written by {AUTHOR}")
 
 
-def test_rename_does_not_wake_the_linker(kb):
+def test_rename_does_not_wake_the_linker(kb, relabelled):
     from amemo.maintenance import runs
     from amemo.service.capture_work import next_capture
     records.commit(kb, [records.Item("atom", plain("заметка человека"))], agent=PERSON)
@@ -200,11 +215,11 @@ def test_rename_does_not_wake_the_linker(kb):
     assert last is not None
     kb.execute("UPDATE maintenance_state SET checkpoint = %s WHERE id = 1", (last,))
     assert next_capture(kb) is None
-    renamed(kb)
+    relabelled(kb)
     assert next_capture(kb) is None
 
 
-def test_scan_window_skips_a_renamed_record(kb, monkeypatch):
+def test_scan_window_skips_a_renamed_record(kb, monkeypatch, relabelled):
     from datetime import timedelta
 
     from amemo.maintenance import runs, scan
@@ -214,7 +229,7 @@ def test_scan_window_skips_a_renamed_record(kb, monkeypatch):
     start = kb.execute("SELECT clock_timestamp()").fetchone()[0]
     kb.execute("UPDATE maintenance_state SET checkpoint = %s WHERE id = 1", (start,))
     records.commit(kb, [records.Item("atom", plain("и текст, правка"), edited)], agent=PERSON)
-    renamed(kb)
+    relabelled(kb)
     run = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5",
                      interval_start=runs.state(kb)["checkpoint"],
                      interval_end=kb.execute("SELECT clock_timestamp()").fetchone()[0])

@@ -1,0 +1,772 @@
+/* The sheet, including a narrow sheet beside a source. */
+.main__in:has(.news-page) {
+  max-width: calc(60rem + 2 * var(--s-xl));
+  padding-bottom: calc(var(--s-xl) + var(--s-lg));
+}
+.news-page,
+.news-record {
+  container: news / inline-size;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.news-value > strong {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 600;
+  line-height: 2.125rem;
+}
+.news-page h1:focus {
+  outline: none;
+}
+.news-page ul,
+.needs,
+.need-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.news-page > .sheet-head:not(.news-pair) {
+  padding-bottom: var(--s-sm);
+}
+.news-page > .sheet-head .news-btn {
+  min-height: var(--sheet-line);
+}
+.news-lines,
+.news-values {
+  margin-top: var(--s-lg);
+}
+.news-line,
+.news-word,
+.news-btn,
+.news-cite,
+button.need-title,
+a.need-title {
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.news-line,
+.news-pair,
+.need-actions,
+.news-empty,
+.news-document header,
+.news-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--s-md);
+}
+.news-pair,
+.news-empty,
+.news-document header {
+  justify-content: space-between;
+}
+.news-empty,
+.need-loading {
+  min-height: 3.5rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.need-loading {
+  margin-block: var(--s-2xs);
+  border-radius: var(--radius);
+  background: var(--quiet);
+}
+.news-line,
+.news-pair {
+  min-height: 2.5rem;
+}
+.news-line {
+  width: fit-content;
+  gap: var(--s-2xs);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.news-day,
+.news-line > span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+}
+.news-day {
+  padding-block: var(--s-md) var(--s-2xs);
+  margin: 0;
+}
+.news-line > svg,
+.need-title > svg,
+.news-cite > svg {
+  display: inline-block;
+  vertical-align: middle;
+  color: var(--muted);
+  transition: rotate 300ms var(--sp-pop);
+}
+.need-title > svg,
+.news-page-number,
+.news-cite > svg {
+  margin-inline-start: var(--s-2xs);
+}
+/* The sign sits beside the last visible line, outside the clamped text. */
+.need-title > svg {
+  margin-block-end: calc((1.25rem - 14px) / 2);
+}
+:is(.news-line, .need-title)[aria-expanded="true"] > svg {
+  rotate: 180deg;
+}
+.news-indent {
+  padding-inline-start: var(--s-md);
+}
+.news-back {
+  display: none;
+}
+html:not([data-w="wide"]) .news-back {
+  display: flex;
+}
+/* above a record the question stands over its column, its sign left of it; the record has the rest of the window */
+.main__in:has(> .news-over + .rec) {
+  display: flex;
+  flex-direction: column;
+}
+.news-over + .rec {
+  flex: 1;
+}
+.news-over:has(+ .rec) {
+  --hang: calc(2rem + var(--s-sm));
+  padding: var(--s-md) 3rem 0;
+}
+html[data-w="slim"] .news-over:has(+ .rec) {
+  --hang: 0px;
+  padding-inline: 1rem;
+}
+.news-over:has(+ .rec) > .news-record {
+  max-width: calc(42.5rem + var(--hang));
+  margin-inline-start: max(0px, (100% - 42.5rem) / 2 - var(--hang));
+}
+.news-over:has(+ .rec) .ritem {
+  margin: var(--s-xs) 0 0;
+  padding-inline-start: var(--hang);
+}
+.need {
+  --facts: initial;
+  --question: initial;
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  column-gap: var(--s-sm);
+  align-items: center;
+  min-height: 3.5rem;
+  padding-block: var(--s-xs);
+  transition: color 120ms;
+}
+.need + .need {
+  border-top: 1px solid var(--separator);
+}
+.need-sign {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius);
+  background: var(--quiet);
+  box-shadow: inset 0 0 0 1px var(--separator);
+}
+.need-text {
+  min-width: 0;
+  padding-inline-end: var(--s-2xs);
+}
+.need-text h2 {
+  margin: 0;
+  min-height: var(--question, 0);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.need-title {
+  display: flex;
+  align-items: flex-end;
+  width: fit-content;
+  max-width: 100%;
+}
+.need-title > [data-name] {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.need-facts,
+.need-fact,
+.news-why {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: var(--s-2xs);
+  overflow: hidden;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.need-facts {
+  max-height: var(--facts, 2.5rem);
+}
+.need-fact + .need-fact::before,
+.need-error + .need-fact::before {
+  content: "·";
+}
+.need-error {
+  flex: none;
+  color: var(--bad);
+  font-weight: 400;
+}
+.need-fact > [data-name],
+.news-cite > [data-name],
+.news-short,
+.news-why > span[data-tip],
+.news-thing > a,
+.news-document header strong,
+.need-child .need-title > [data-name] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Each named file gets room. ShortName fits the text to that share. */
+.news-files {
+  display: flex;
+  min-width: 0;
+}
+.news-files > span {
+  flex: 1;
+  max-width: max-content;
+}
+.news-phone-rest {
+  display: none;
+}
+/* the last folder of a path stays whole, close to the rest of it */
+.need-fact > [data-tail] {
+  flex: none;
+  margin-inline-start: calc(-1 * var(--s-2xs));
+}
+/* a value is never cut: beside it only the name of a long file gives way */
+.need-fact[data-as="value"]:not(:has(.news-cite)),
+.need-fact[data-as="value"] > [data-name] {
+  flex: none;
+}
+/* a quote is read whole on lines of its own, and so is the link to its document */
+.need-facts:has(> [data-as="quote"] > .news-cite) {
+  max-height: none;
+}
+.need-fact[data-as="quote"] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.need-fact[data-as="quote"]::before {
+  content: none;
+}
+.need-fact[data-as="quote"] > [data-name] {
+  white-space: normal;
+}
+.need-fact[data-as="quote"] > .news-cite {
+  flex: none;
+  max-width: 100%;
+}
+/* both names of a repeat are read in a group too */
+.need-child .need-title[data-both] > [data-name] {
+  display: -webkit-box;
+  white-space: normal;
+}
+.news-cite {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--foreground);
+}
+.news-page-number,
+.news-cite > svg {
+  flex: none;
+}
+.news-cite::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+}
+.need-fact > .news-cite:focus-visible {
+  outline-offset: -2px;
+}
+.news-short {
+  display: none;
+}
+.news-cite[data-brief] [data-name] {
+  display: none;
+}
+.news-cite[data-brief] .news-short {
+  display: inline;
+}
+/* The original supplies the natural width. File lists also use it as their accessible text. */
+.news-fit {
+  display: block;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.news-fit > span {
+  display: block;
+  width: max-content;
+}
+.news-fit > :last-child {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+}
+.news-fit[data-cut] > :first-child {
+  clip-path: inset(50%);
+}
+.news-short .news-fit[data-cut] > :first-child {
+  visibility: hidden;
+}
+.news-fit[data-cut] > :last-child {
+  visibility: visible;
+}
+.need-actions {
+  justify-content: flex-end;
+  min-height: 2rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.need:not(.need-child) > .need-actions {
+  width: 21.5rem;
+}
+.need:not(.need-child) > .need-actions[data-one],
+.news-empty > .news-btn {
+  width: 10.5rem;
+}
+.need-actions:has(.news-btn) {
+  gap: var(--s-xs);
+}
+.news-btn,
+.news-word {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  color: var(--foreground);
+  text-align: center;
+  transition:
+    background 100ms,
+    scale 80ms ease-out;
+}
+.news-btn {
+  flex: 1 1 0;
+  padding: var(--s-2xs) var(--s-sm);
+  min-height: 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.news-empty > .news-btn {
+  flex: none;
+}
+@media (hover: hover) {
+  .news-btn:enabled:hover {
+    background: var(--quiet);
+  }
+}
+:is(.news-word, .news-btn):enabled:active {
+  scale: var(--mv-press);
+}
+:is(.news-word, .news-cite, a.need-title, button.need-title, .news-line):hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.need[data-done] > :is(.need-text, .need-sign),
+.need[data-done] > .need-text :is(.need-facts, .need-fact, .news-cite, h2),
+.news-why,
+.news-value[data-muted] {
+  color: var(--muted);
+  font-weight: 400;
+}
+.need > .unfold {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.news-page .need-items {
+  margin-top: var(--s-sm);
+  border-top: 1px solid var(--separator);
+}
+/* an open group keeps the height it had folded: its heading and answers stay under the pointer */
+.need[data-group] > .need-text:has([aria-expanded="true"]) {
+  min-height: var(--folded, 0);
+}
+@container news (width >= 40rem) {
+  .need:not(.need-child) {
+    grid-template-columns: 2rem minmax(0, 1fr) 21.5rem;
+  }
+  .need:not(.need-child):has(> .need-actions[data-one]) {
+    grid-template-columns: 2rem minmax(0, 1fr) 10.5rem;
+  }
+}
+.need-child,
+.news-thing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 12.75rem;
+  gap: var(--s-sm);
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0;
+}
+.news-thing {
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr) 10.5rem;
+}
+.need-child > .need-text {
+  display: contents;
+}
+.need-child:has(.need-title[data-both]) {
+  padding-block: var(--s-xs);
+}
+.need-child h2 {
+  min-width: 0;
+  font-size: inherit;
+  font-weight: 400;
+}
+.news-wheel {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--border);
+  border-top-color: var(--foreground);
+  border-radius: 50%;
+  animation: news-wheel 750ms linear infinite;
+}
+.rec .news-mark {
+  background-color: var(--mark);
+}
+::highlight(news) {
+  background-color: var(--mark);
+}
+.news-over .diff :is(ins, del),
+.news-lit {
+  animation: news-lit 900ms ease-out;
+}
+@keyframes news-wheel {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes news-lit {
+  from {
+    background: var(--select);
+  }
+}
+.frametip[data-whole] {
+  max-width: 28rem;
+  background: var(--overlay);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.frametip[data-cited] {
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 16px));
+}
+
+/* Each right and its crystals share one row beside the choice. */
+.news-access .settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+  min-height: var(--set-h);
+  padding-block: 0;
+}
+.news-access .settings__ctl {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.news-access .settings__hint {
+  margin: 0;
+  padding: 0;
+}
+
+/* Source beside the sheet. */
+.main__in:has(.news-document) {
+  max-width: none;
+  padding-inline-end: calc(min(36vw, 30rem) + var(--s-lg));
+}
+.news-document {
+  position: fixed;
+  inset: var(--bar-h) 0 var(--status-height, 0px) auto;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(36vw, 30rem);
+  background: var(--background);
+  color: var(--foreground);
+  border-inline-start: 1px solid var(--separator);
+}
+.news-document header,
+.news-pager,
+.news-document footer {
+  padding: var(--s-xs) var(--s-md);
+}
+.news-document button,
+.news-pager {
+  min-height: 2rem;
+}
+.news-pager {
+  justify-content: flex-end;
+}
+.news-paper[data-single] .pdf__leaf {
+  display: none;
+}
+.news-paper {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.news-document footer {
+  display: grid;
+  gap: var(--s-xs);
+}
+.news-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.news-values[data-two] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.news-value {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  padding-inline: var(--s-md);
+}
+/* An unused row of the subgrid has no gap. */
+.news-value > :not(:first-child) {
+  margin-top: var(--s-sm);
+}
+.news-value > .news-source {
+  grid-row: 3;
+}
+.news-value > .news-why {
+  grid-row: 4;
+}
+.news-value > .need-actions {
+  grid-row: 5;
+}
+.news-value + .news-value {
+  border-inline-start: 1px solid var(--separator);
+}
+.news-value .need-actions,
+.news-page > .news-pair > .need-actions {
+  width: min(100%, 10.5rem);
+  justify-content: flex-start;
+}
+.need-actions[data-hidden] {
+  visibility: hidden;
+}
+/* two documents on one line: the long name of one does not press the value beside the other */
+@container news (width >= 60rem) {
+  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) > .need-fact {
+    max-width: 50%;
+  }
+  /* A document and a plain title can take unequal shares. Move the second fact to the
+     next line before shrinking either one. Only a title longer than a line is cut. */
+  .need[data-cited] .need-facts:has(> .need-fact:not([data-as])) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    > .need-fact {
+      max-width: 100%;
+    }
+  }
+}
+@container news (width < 60rem) {
+  .need:not(.need-child) a.need-title > [data-name] {
+    -webkit-line-clamp: 3;
+    text-wrap: balance;
+  }
+  .need-facts {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  /* a dot between two facts; where the next one begins a line, its dot is cut off with the edge */
+  .need-facts:not([data-failed]) {
+    column-gap: 0;
+    margin-inline-start: -1rem;
+    clip-path: inset(0 0 0 1rem);
+  }
+  .need-facts:not([data-failed]) > .need-fact::before {
+    content: "·";
+    flex: 0 0 1rem;
+    margin-inline-end: calc(-1 * var(--s-2xs));
+    text-align: center;
+  }
+  .need-fact {
+    max-width: 100%;
+  }
+  .news-cite [data-name] {
+    display: none;
+  }
+  .news-short {
+    display: inline;
+  }
+  .need-facts > .need-fact:has(.news-cite)::before {
+    content: none;
+  }
+  /* it breaks into lines of its own, and each of them begins at the edge */
+  .need-facts:not([data-failed]) > .need-fact:has(.news-cite) {
+    padding-inline-start: 1rem;
+  }
+  .news-thing {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10.5rem;
+  }
+}
+@container news (width < 40rem) {
+  .news-files > span:not(:first-child),
+  .news-files + span:not(.news-phone-rest) {
+    display: none;
+  }
+  .news-phone-rest {
+    display: inline;
+  }
+  .need {
+    grid-template-columns: 2rem minmax(0, 1fr);
+    row-gap: var(--s-sm);
+    padding-block: var(--s-sm);
+  }
+  .news-lines,
+  .news-values {
+    margin-top: var(--s-sm);
+  }
+  .news-page .need-items {
+    margin-top: 0;
+  }
+  .need-title > [data-name] {
+    -webkit-line-clamp: 3;
+  }
+  .need:not(.need-child) > .need-text .need-title {
+    text-wrap: balance;
+  }
+  .need:not(.need-child) > .need-actions,
+  .need:not(.need-child) > .need-actions[data-one],
+  .need > .unfold {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .need > .unfold,
+  .news-indent {
+    padding-inline-start: var(--s-sm);
+  }
+  .news-line,
+  .news-word,
+  .news-btn,
+  .need-actions,
+  .news-document button {
+    min-height: 2.75rem;
+  }
+  /* The space below the last line is already in the target or in the plain line beside it. */
+  .need:not(.need-child):has(> .need-text .news-cite) {
+    row-gap: 0;
+  }
+  .need-facts:has(.news-cite) {
+    max-height: var(--facts, none);
+  }
+  .need[data-cited] .need-fact:not([data-as]) > [data-name] {
+    white-space: normal;
+    text-wrap: balance;
+  }
+  /* One 44px target leaves 12px on either side of its text. Give the plain line the other
+     outside space. Two 32px targets share the middle space and need half at each end. */
+  .need[data-cited] .need-fact:not(:has(.news-cite)) {
+    padding-block-end: var(--s-sm);
+  }
+  .need[data-cited] .need-fact:first-child:not(:has(.news-cite)) {
+    padding-block: var(--s-sm) 0;
+  }
+  .need[data-cited] .need-facts:has(> :first-child > .news-cite):has(> :last-child > .news-cite) {
+    --cite-height: 2rem;
+    padding-block: 0.375rem;
+  }
+  .need-fact:has(.news-cite),
+  .news-cite {
+    min-height: var(--cite-height, 2.75rem);
+    align-items: center;
+  }
+  .need-fact:has(.news-cite) {
+    width: 100%;
+  }
+  .need-fact[data-as="quote"] > [data-name] {
+    flex: 1 0 100%;
+  }
+  .need-child,
+  .news-thing {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--s-xs);
+    padding-block: var(--s-2xs);
+  }
+  .need-child h2,
+  .news-thing > a {
+    grid-column: 1 / -1;
+  }
+  .need-child {
+    position: relative;
+  }
+  .need-child .need-facts {
+    max-height: var(--facts, none);
+  }
+  .need-child:has(.need-error) h2 {
+    padding-inline-end: 8rem;
+  }
+  .need-child .need-error {
+    position: absolute;
+    top: var(--s-2xs);
+    right: 0;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .need-child .need-error + .need-fact::before {
+    display: none;
+  }
+  .need-child .need-fact [data-name],
+  .news-why {
+    white-space: normal;
+  }
+  .news-values,
+  .news-values[data-two] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .news-value {
+    padding: var(--s-sm) 0;
+  }
+  .news-value:first-child {
+    padding-top: 0;
+  }
+  .news-value + .news-value {
+    border-inline-start: 0;
+    border-top: 1px solid var(--separator);
+  }
+  .news-page > .news-pair:has(h1) {
+    flex-wrap: wrap;
+    row-gap: var(--s-sm);
+  }
+  .news-page > .news-pair:has(> .need-actions) h1 {
+    flex-basis: calc(100% - var(--sheet-line) - var(--s-md));
+  }
+}
+@media (width < 44rem) {
+  .main__in:has(.news-document) {
+    padding-inline-end: var(--s-md);
+  }
+  .news-document {
+    width: 100%;
+  }
+}

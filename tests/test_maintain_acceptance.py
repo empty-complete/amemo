@@ -216,6 +216,7 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
     client = serve()
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")                  # by default the pass waits for the night, not for a saved note
     label = {"en": ANSWER}
     written = client.post("/api/v1/submit", json={"proposals": [{"target": "atom", "payload": {
         "ref": "@answer", "kind": "note", "basis": "author", "label": label, "summary_plain": label, "body": label}}]})
@@ -224,7 +225,7 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
     while time.monotonic() < until and not published(kb):
         time.sleep(0.1)
     assert published(kb) == 1
-    assert {row["model_source"] for row in runs.recent(kb)} == {"observed"}
+    assert {row["model_source"] for row in runs.recent(kb) if "empty" not in row["flags"]} == {"observed"}
 
 
 def test_opencode_background_uses_run_scoped_mcp_and_leaves_proposals_pending(kb, menv, pair, strict):
@@ -284,9 +285,9 @@ def _keep_client_stderr(monkeypatch, executors):
 
     drain = executors._drain
 
-    def keep(pipe, sink):
+    def keep(pipe, sink, *more):
         streams.append((pipe, sink))
-        drain(pipe, sink)
+        drain(pipe, sink, *more)
 
     monkeypatch.setattr(executors.subprocess, "Popen", Keeping)
     monkeypatch.setattr(executors, "_drain", keep)
@@ -328,7 +329,7 @@ def test_real_opencode_uses_scoped_mcp_tools(kb, menv, monkeypatch):
             returned = any(i.get("type") == "function_call_output" for i in body["input"])
             calls.append((names, returned))
             tool = next((name for name in names if name.endswith("amemo_link_changes")), None)
-            if tool and not returned and len(calls) == 1:
+            if tool and not returned:           # a later request too: the first start may go on without the tools
                 item = {"type": "function_call", "name": tool, "arguments": '{"limit":2}',
                         "status": "completed", "id": "fc_fixture", "call_id": "call_fixture"}
             else:

@@ -26,20 +26,32 @@ pub struct State {
     /// мастер пройден: при запуске — фон и окно amemo, а не мастер
     #[serde(default)]
     pub setup_done: bool,
-    /// zip плагина для приложения Claude, если в мастере выбран Claude: тогда приложение следит, когда плагин из
-    /// аккаунта появится в Claude Code, и снимает прямую установку (`amemo install claude-code --unless-synced`)
+    /// в мастере выбран Claude Code: приложение держит в нём amemo одним способом — плагином, если он есть, иначе прямой
+    /// установкой этой версии (`amemo install claude-code --unless-synced`)
     #[serde(default)]
+    pub claude_code: bool,
+    /// та же отметка 0.1.0a19 и раньше — путь к zip плагина, который тогда собирал мастер
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<String>,
-    /// версия комплекта, переход на которую откатился (upgrade.rs): не пробовать её снова при каждом запуске
+    /// версия комплекта, которая не встала (upgrade.rs): не пробовать её снова при каждом запуске
     #[serde(default)]
     pub skipped_runtime: Option<String>,
-    /// причина отката skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Профиль,
-    /// amemo/updates.py: rolled_back), а «Попробовать снова» снимает обе метки
+    /// причина skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Общие,
+    /// amemo/updates.py: rolled_back), а «Попробовать снова» снимает все метки
     #[serde(default)]
     pub skipped_reason: Option<String>,
+    /// переход skipped_runtime не дошёл до миграций (бэкап, загрузка): при следующем запуске приложения — снова
+    #[serde(default)]
+    pub skipped_retry: bool,
     /// обновления выключены (значок: «Обновлять автоматически»)
     #[serde(default)]
     pub no_auto_update: bool,
+}
+
+impl State {
+    pub fn keeps_claude_code(&self) -> bool {
+        self.claude_code || self.plugin.is_some()
+    }
 }
 
 impl Paths {
@@ -182,5 +194,20 @@ pub fn amemo_version(app_version: &str) -> String {
             };
             format!("{core}{tag}{number}")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_claude_code_mark_of_0_1_0a19_still_holds() {
+        let read = |text: &str| serde_json::from_str::<State>(text).unwrap();
+        let old = read(r#"{"runtime": "0.1.0a19", "setup_done": true, "plugin": "C:\\Downloads\\amemo-plugin.zip"}"#);
+        assert!(old.setup_done && old.keeps_claude_code());
+        assert!(read(&serde_json::to_string(&old).unwrap()).keeps_claude_code()); // и после записи этой версией
+        assert!(!read(r#"{"setup_done": true, "plugin": null}"#).keeps_claude_code());
+        assert!(read(r#"{"claude_code": true}"#).keeps_claude_code());
     }
 }

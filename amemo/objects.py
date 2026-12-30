@@ -148,6 +148,11 @@ def _clean(path: str) -> str:
     return path.strip().replace("\\", "/")
 
 
+def path_key(path: str) -> str:
+    """Путь файла папки документов, каким его держит object_path."""
+    return _nfc(posixpath.normpath(_clean(path)))
+
+
 def _is(check, path: Path | None) -> bool:
     """is_file / is_dir без исключения: слишком длинное имя или нет прав — «нет такого»."""
     try:
@@ -399,11 +404,12 @@ def _edition_file(conn, docs: Path | None, object_id: uuid.UUID, row, forbidden:
 
 
 def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
-           among: list | None = None, online: bool = False) -> Path:
+           among: list | None = None, online: bool = False, cut: list | None = None) -> Path:
     """Файл версии n: копия в хранилище, потом файл папки документов с тем же размером и отпечатком (правила — выше).
     among — объекты, у которых можно взять те же байты (None — любые с этим digest); сама версия — всегда. Нет
     версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere; файл облачного
-    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл)."""
+    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл). cut — отметка,
+    что переехавший файл искали не везде (moved.relocate)."""
     object_id = object_uuid(object_id)
     found, how = _find(conn, store, object_id, n, among=among, ask_zotero=True, online=online)
     if how == "not_downloaded" and not online:
@@ -414,7 +420,7 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
         # folder and the folders of other known files (lit-9, 6.5); only outside a transaction: it writes the place
         from . import moved
         try:
-            found = moved.relocate(conn, store, object_id, n)
+            found = moved.relocate(conn, store, object_id, n, cut=cut)
         except (moved.MovedError, OSError):
             found = None
     if found is None:
@@ -601,11 +607,19 @@ def keep_bytes(conn, store: ObjectStore, object_id: uuid.UUID, n: int, file: Pat
         return
     if to_uploads(conn, store.docs, object_id, Path(file), name or "file", digest, at) is None:
         raise ObjectError(f"{name}: the file is known, but its bytes could not be kept (no copy of version {n} "
-                          "and no documents folder to put it in)")
+                          "and no documents folder to put it in)", code="docs_unavailable")
 
 
 def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, *, agent: str) -> Version:
-    """Файл из папки документов → объект и версия (правила — в описании модуля)."""
+    """Файл из папки документов → объект и версия (правила — в описании модуля). Записи, которые цитировали его
+    раньше, сверяются с ним (moved.arrived)."""
+    from . import moved
+    version = _ingest(conn, store, docs, path, agent=agent)
+    moved.arrived(conn, store, version.digest)
+    return version
+
+
+def _ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, *, agent: str) -> Version:
     _require_autocommit(conn)
     _check_agent(agent)
     docs = Path(docs).resolve()
@@ -616,7 +630,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         raise ObjectError(f"{path}: no such file in the documents folder")
     if places.online_only(file):
         raise _online_only(path)
-    key = _nfc(posixpath.normpath(path))
+    key = path_key(path)
     name = _nfc(file.name)          # имя самого файла: у ссылки без расширения текст извлекался бы как у «без текста»
     try:
         with open(file, "rb") as f:
@@ -625,7 +639,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
             st = os.fstat(f.fileno())
             size = st.st_size
     except OSError as e:
-        raise ObjectError(f"{path}: the file is not readable ({e.strerror or e})") from e
+        raise ObjectError(f"{path}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     if (before.st_size, before.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
         # файл записывали, пока считался digest: такого содержимого не было ни у одного файла
         raise ObjectError(f"{path}: the file is changing — cite it again when it is written")
@@ -778,6 +792,7 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
     читать только эти страницы PDF (папка, lit-7: COVER_PAGES); остальные дочитывает extraction, когда нужны.
     text=False — страниц сейчас не читать вовсе (перенос заметок, amemo.migrate): их прочтёт extraction. online — как
     у _read_once: перенос нажал человек, и файл облачного диска скачивается, как заметки и картинки рядом с ним."""
+    from . import moved
     _require_autocommit(conn)
     _check_agent(agent)
     file = Path(file)
@@ -822,8 +837,8 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
         pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
         if same is not None and row is None:
             # the same text as the version before: no questions, as on «Проверить файлы» (6.6, moved-select-5)
-            from . import moved
             moved.questions(conn, version.object_id, version.n - 1, version.n, got, agent=agent, at=at)
+    moved.arrived(conn, store, digest)
     return AddedFile(version, got is None, pages)
 
 
@@ -904,13 +919,16 @@ def add_zotero_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *,
                      (st.st_size, st.st_mtime_ns if st.st_mtime_ns > 0 else None, place))
         conn.execute("INSERT INTO object_facts (digest, md5) VALUES (%s, %s) ON CONFLICT (digest) DO UPDATE "
                      "SET md5 = EXCLUDED.md5", (digest, md5.hexdigest()))
+    from . import moved
+    moved.arrived(conn, store, digest)
     return version
 
 
 def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     """Правило 4 раздела 6.2: содержимое, текст и лист этого файла — только человеку. Личная база; файл человек
     добавил не из папки документов (место, которое записал человек, или место Zotero, и ни одного пути в папке
-    документов); галочки «Для AI» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) — как раньше: False."""
+    документов); галочки «Для агентов» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) —
+    как раньше: False."""
     try:
         object_id = object_uuid(object_id)
     except ValueError:
@@ -918,7 +936,7 @@ def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     if _team_server(conn) or conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:
         return False
     row = conn.execute(
-        # a file from Zotero is the person's as well (9.4, 11.2): programs read it only with «Для AI»; a Zotero place
+        # a file from Zotero is the person's as well (9.4, 11.2): programs read it only with «Для агентов»; a place
         # found by md5 for a file of the exchange or a kept attachment does not close it
         "SELECT EXISTS (SELECT 1 FROM object_place WHERE object_id = %s AND (kind = 'path' "
         "AND starts_with(coalesce(added_by, ''), 'person:') OR kind = 'zotero' "
@@ -930,7 +948,7 @@ def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
 
 
 def set_agents(conn: psycopg.Connection, object_id: uuid.UUID | str, allowed: bool, *, by: str) -> bool:
-    """Галочка «Для AI» у документа: строка object_agents есть — программы читают его файл. Вернуть новое значение."""
+    """Галочка «Для агентов» у документа: строка object_agents есть — программы читают файл. Вернуть новое значение."""
     object_id = object_uuid(object_id)
     with conn.transaction():
         if conn.execute("SELECT 1 FROM object WHERE id = %s AND kind = 'file'", (object_id,)).fetchone() is None:
@@ -978,7 +996,14 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
     """Файл не из папки документов (вложение перенесённой заметки, amemo.migrate) → объект и версия, без пути
     в object_path: путь чужой папки не должен стать ключом пути документов. Такое содержимое (digest) уже есть — та
     же версия (created False); иначе новый объект с одной версией и копией в хранилище. Блокировка и порядок — как у
-    ingest."""
+    ingest; записи, которые цитировали файл раньше, тоже сверяются с ним (moved.arrived)."""
+    from . import moved
+    version = _store_file(conn, store, file, name, agent=agent)
+    moved.arrived(conn, store, version.digest)
+    return version
+
+
+def _store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, agent: str) -> Version:
     _require_autocommit(conn)
     _check_agent(agent)
     name = _nfc(PurePosixPath(_clean(name)).name) or "file"
@@ -987,7 +1012,7 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
             digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
             size = os.fstat(f.fileno()).st_size
     except OSError as e:
-        raise ObjectError(f"{name}: the file is not readable ({e.strerror or e})") from e
+        raise ObjectError(f"{name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)
@@ -1055,7 +1080,7 @@ def upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, part
     - по пути уже лежит тот же файл (тот же digest) — его ingest, part не нужен;
     - по пути лежит другой файл или папка — ObjectError(path_taken), файл на диске не тронут;
     - иначе part становится файлом по пути одним шагом (os.link — не затирает того, кто успел раньше; где ссылок
-      нет, NO_LINKS, — os.replace после проверки; длинное имя — ObjectError(invalid), прочий сбой — ObjectError) и
+      нет, NO_LINKS, — os.replace после проверки; длинное имя — too_long, прочий сбой — docs_unavailable) и
       разбирается ingest; сбой ingest удаляет записанный файл. Если то же содержимое уже есть у объекта по другому
       пути, ingest новой версии не создаёт — второй элемент ответа False (200, а не 201).
     part удаляется в любом случае."""
@@ -1084,7 +1109,8 @@ def upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, part
         except (FileExistsError, NotADirectoryError) as e:
             raise ObjectError(f"{key}: a part of the path is a file, not a folder", code="path_taken") from e
         except OSError as e:
-            raise ObjectError(f"{key}: the folder for the file cannot be created ({e.strerror or e})") from e
+            raise ObjectError(f"{key}: the folder for the file cannot be created ({e.strerror or e})",
+                              code="docs_unavailable") from e
         try:
             os.link(part, target)                     # не затирает файл, который успел появиться
         except FileExistsError:
@@ -1093,9 +1119,10 @@ def upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, part
             return ingest(conn, store, root, key, agent=agent), False
         except OSError as e:
             if e.errno == errno.ENAMETOOLONG:
-                raise ObjectError(f"{key}: the file name or the path is too long", code="invalid") from None
+                raise ObjectError(f"{key}: the file name or the path is too long", code="too_long") from None
             if e.errno not in NO_LINKS:
-                raise ObjectError(f"{key}: the file cannot be written to the documents folder ({e.strerror or e})") from None
+                raise ObjectError(f"{key}: the file cannot be written to the documents folder ({e.strerror or e})",
+                                  code="docs_unavailable") from None
             if same():                                # в этой файловой системе нет жёстких ссылок
                 return ingest(conn, store, root, key, agent=agent), False
             os.replace(part, target)
@@ -1223,6 +1250,9 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                            user=agent, message=f"amemo: adopt {label}", origin="bundle")
     except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as e:      # ограничения таблиц, неверные даты
         raise ObjectError(f"{label}: the object record is not accepted: {e.diag.message_primary}") from e
+    from . import moved
+    for _, _, digest in copies:
+        moved.arrived(conn, store, digest)
     return warnings
 
 
@@ -1317,7 +1347,7 @@ def require_accepted(conn, path: str) -> None:
     заставил бы сервер прочесть и выдать читателям любой файл папки документов сервера. Вне режима команды — ничего."""
     if not _team_server(conn):
         return
-    key = _nfc(posixpath.normpath(_clean(path)))
+    key = path_key(path)
     if conn.execute("SELECT 1 FROM object_path WHERE path = %s", (key,)).fetchone() is None:
         raise ObjectError(f"{path}: on a team server a document is a file uploaded to the server, and this path is "
                           "not one — upload the file, or cite an object (obj:)", code="not_found")
@@ -1472,7 +1502,8 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
             # меняется. Текст страниц — не кэш (0070, amemo_text_guard): строка скана уходит только в транзакции
             # нового чтения тех же байт, и настройка живёт до её конца
             if cached[0][0] == 0:       # весь файл был сканом без текста: строка page 0 уступает страницам
-                scans, rows = ([0], rows) if got.pages is not None else ([], [])
+                # распознано, а текста не нашлось (схема, фото) — none: распознавать его снова незачем
+                scans, rows = ([0], rows) if got.pages is not None or not got.ocr_unavailable else ([], [])
             else:
                 scans = [page for page, _, src in cached if src == "image"]
                 fresh = {r[1]: r for r in rows}
@@ -1488,6 +1519,12 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
                 got = _from_cache(sorted(kept.values()), total)
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
+        if read is not None and got.pages is not None and got.numbers is None:
+            # начатый по страницам скан (amemo/scans.py) прочитан здесь весь
+            cur.execute("UPDATE object_facts SET pages = %s, read_pages = %s::jsonb WHERE digest = %s "
+                        "AND jsonb_array_length(read_pages) < %s",
+                        (len(got.pages), "[" + ",".join(str(i + 1) for i in range(len(got.pages))) + "]", digest,
+                         len(got.pages)))
     return got
 
 

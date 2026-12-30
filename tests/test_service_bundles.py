@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 import contract
-from amemo import api, check, db, journal, review
+from amemo import api, check, db, journal, records, review
 from amemo.check import Proposal
+from amemo.records import Item
 from amemo.service import app as service_app
 from amemo.service import http_v1
 from check_support import atom
@@ -120,7 +121,7 @@ def test_export_selection_and_packs(start, kb):
 def test_anthology_report_inline_in_sandbox(start, kb):
     client = start(person=True)
     title = "Датчики «зима»/2026"
-    made = export(client, {"selection": {}, "anthology": True, "title": title})
+    made = export(client, {"selection": {}, "anthology": True, "title": title, "with_files": True})
     assert made["report"] == f"{V1}/bundles/{made['id']}/report" and made["summary"]["anthology"] is True
     response = client.get(made["report"])
     assert response.status_code == 200
@@ -132,7 +133,11 @@ def test_anthology_report_inline_in_sandbox(start, kb):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert title in response.text and "кронштейн" in response.text.lower()
     # имя zip — заголовок без «/» и кавычек, не ASCII — filename* (RFC 5987), как у файлов объектов
-    disposition = client.get(made["download"]).headers["content-disposition"]
+    archive = client.get(made["download"])
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        assert "report.html" in json.loads(z.read("manifest.json"))["parts"]
+        assert z.read("report.html").decode() == response.text
+    disposition = archive.headers["content-disposition"]
     assert disposition.startswith("attachment; filename*=utf-8''") and "/" not in disposition.split("''", 1)[1]
     assert "%C2%AB" not in disposition                     # «» заменены: в имени файла только буквы, цифры, -_.()
 
@@ -150,18 +155,66 @@ def test_export_errors(start, kb, pg):
     # проект — любая запись (atm:/ent:, objects-as-atoms); записи нет — отказ библиотеки подборок
     problem(client.post(f"{V1}{path}", json={"selection": {"project": "atm:x"}}), 422, "bundle_invalid", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {"since": "вчера"}}), 400, "bad_request", path, "post")
+    for wrong in ({"tags_mode": "some"}, {"authors": ["all", "mine"]}, {"crystals": ["нет"]}, {"projects": ["obj:x"]}):
+        problem(client.post(f"{V1}{path}", json={"selection": wrong}), 400, "bad_request", path, "post")
+    problem(client.post(f"{V1}{path}", json={"selection": {"crystals": [str(uuid.uuid4())]}}), 404,
+            "crystal_not_found", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "with_files": "да"}), 400, "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "with_packs": True}), 400,
             "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "title": "я" * 201}), 400,
-            "bad_request", path, "post")
-    # антология без проверенного — BundleError → 422; папки подборки после отказа нет
-    body = problem(client.post(f"{V1}{path}", json={"selection": {"tags": ["нет такого"]}, "anthology": True}),
-                   422, "bundle_invalid", path, "post")
-    assert "the anthology is empty" in body["detail"]
+            "too_long", path, "post")
+    # под отбор не подошло ничего — свой код у подборки, антологии и заметок; папки подборки после отказа нет
+    for how in ({}, {"anthology": True}, {"format": "markdown"}):
+        problem(client.post(f"{V1}{path}", json={"selection": {"tags": ["нет такого"]}, **how}), 422,
+                "bundle_empty", path, "post")
     # ссылка на запись, которой нет, — тоже отказ библиотеки
     problem(client.post(f"{V1}{path}", json={"selection": {"refs": [f"atm:{uuid.uuid4()}"]}}), 422,
             "bundle_invalid", path, "post")
+
+
+def _own(pg, **fields) -> str:
+    done = records.commit(pg, [Item("atom", atom("@own", kind="note", basis="author", sources=None, **fields))],
+                          agent=PERSON)
+    return f"atm:{done.revisions[0].record_id}"
+
+
+def test_count_says_what_the_export_takes_and_private_records_only_to_the_person(start, kb, pg, tmp_path):
+    _own(pg, scope={"visibility": "private"})
+    path = "/bundles/count"
+
+    def count(client, selection, **more):
+        body = {"selection": selection, **more}
+        contract.check_request(body, path, "post")
+        response = client.post(f"{V1}{path}", json=body)
+        assert response.status_code == 200, response.text
+        return contract.check(response, path, "post")
+
+    person, model = start(person=True), start()
+    assert count(person, {}) == {"records": 2, "outdated": 0, "private": 1}
+    assert export(person)["summary"]["counts"]["atoms"] == 2
+    assert count(person, {"include_private": True})["records"] == 3
+    assert count(person, {"authors": ["mine"], "tags": ["зима"]})["records"] == 1
+    assert count(person, {"authors": ["agents", "others"]})["records"] == 0             # пусто — число, а не отказ
+    assert count(person, {}, anthology=True) == {"records": 2, "outdated": 0, "private": 0}    # личная — черновик
+    assert len(list((state_dir(tmp_path) / "bundles").iterdir())) == 1                  # счёт файлов не пишет
+    # модель о личной записи не узнаёт ни числом, ни тем, что её попросили посчитать
+    assert count(model, {"include_private": True}) == {"records": 2, "outdated": 0, "private": None}
+
+
+def test_a_blocked_export_names_the_records_and_goes_without_them(start, kb, pg):
+    private = _own(pg, scope={"visibility": "private"})
+    client, path = start(person=True), "/bundles/export"
+    about = _own(pg, derived_from=[private])
+    body = problem(client.post(f"{V1}{path}", json={"selection": {}}), 422, "bundle_blocked", path, "post")
+    assert body["blocked"] == [{"ref": private, "why": "private"}]
+    assert [(r["ref"], r["why"]) for r in body["records"]] == [(about, "private")]
+    for how in ({}, {"format": "markdown"}):
+        ask = {"selection": {}, "leave_out": True, **how}
+        contract.check_request(ask, path, "post")
+        summary = export(client, ask)["summary"]
+        assert summary["left"] == body["records"]
+        assert summary["counts"]["notes" if how else "atoms"] == 2
 
 
 def test_export_failure_leaves_nothing(start, kb, tmp_path):
@@ -373,6 +426,8 @@ def test_read_only_token_exports_inspects_and_plans(start, kb, tmp_path):
     client = start({"AMEMO_TOKENS": path})
     client.headers["Authorization"] = "Bearer t-read"
     made = export(client)
+    counted = contract.check(client.post(f"{V1}/bundles/count", json={"selection": {}}), "/bundles/count", "post")
+    assert counted == {"records": 2, "outdated": 0, "private": None}
     uploaded = contract.check(upload(client, downloaded(client, made)), "/bundles/inspect", "post")
     plan = contract.check(client.post(f"{V1}/bundles/import", json={"upload_id": uploaded["upload_id"]}),
                           "/bundles/import", "post")

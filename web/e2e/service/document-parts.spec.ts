@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 /** A PDF of `n` pages, each with one line of text, and a title in its properties and in large letters on page 1:
  * step 1 takes the largest text of the first page for the title (lit-20), and the properties are weaker. */
@@ -41,16 +41,23 @@ test("another document makes a card of pages; another file joins a known file to
   const whole = page.url();
 
   // «Ещё документ»: pages 2–3 of the file become a card of their own
+  await openFile(page, "proc.pdf");
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Документ", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё документ" }).click();
-  await block.getByLabel("Страницы").fill("2-3");
+  await block.getByRole("textbox", { name: "Страницы" }).fill("2-3");
   await block.getByRole("button", { name: "Создать" }).click();
   await expect(page.getByRole("heading", { name: "proc, 2–3", level: 1 })).toBeVisible();
-  // the container title, once: the reference line holds it among other words
-  await expect(page.getByText("Proceedings of the wind conference", { exact: true })).toBeVisible();
+  // the container title is a row of its bibliography; the first page of the file beside it has these words too
+  const card = page.getByRole("article");
+  await expect(card.getByText("Proceedings of the wind conference", { exact: true })).toBeVisible();
 
-  // the card of the whole file lists it under «Страницы»
+  // the page of the file lists it under «Страницы»
   await page.goto(whole);
+  await openFile(page, "proc.pdf");
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Документ", exact: true }).click();
   const pages = page.getByRole("region", { name: "Страницы" });
   await expect(pages.getByRole("link", { name: "proc, 2–3" })).toBeVisible();
 
@@ -58,5 +65,8 @@ test("another document makes a card of pages; another file joins a known file to
   await block.getByRole("button", { name: "Ещё файл" }).click();
   await block.getByRole("searchbox", { name: "Документы" }).fill("text-copy");
   await block.getByRole("button", { name: "text-copy.pdf" }).click();
-  await expect(page.getByRole("region", { name: "Файл" })).toHaveCount(2);
+  await expect(block.getByRole("searchbox", { name: "Документы" })).toHaveCount(0);
+  await page.goto(whole);
+  await expect(page.getByRole("button", { name: "proc.pdf" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "text-copy.pdf" })).toBeVisible();
 });

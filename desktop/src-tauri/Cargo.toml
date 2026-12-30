@@ -6,6 +6,11 @@ edition = "2021"
 license = "AGPL-3.0-only"
 publish = false
 
+[features]
+# src/probe.rs, a second window and global shortcuts for the look into WebView2 (desktop.yml, job probe): off in every
+# shipped build
+probe = ["dep:tauri-plugin-global-shortcut", "windows-sys/Win32_Graphics_Gdi"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -27,6 +32,7 @@ dirs = "7"
 sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-global-shortcut = { version = "2", optional = true }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]

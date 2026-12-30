@@ -74,6 +74,19 @@ def parse(text):
     return value
 
 
+def _named(definitions, entries):
+    """The definitions that the changes and the obstacles name: concept.kind.<code>, template.atom.<code>, kind.<code>.
+    A rule takes the kind it is for along: the screen calls it by the name of the kind."""
+    concepts = {tuple(entry.removeprefix("concept.").split(".", 1)) for entry in entries}
+    rules = {name[1].split(".", 1)[-1] for name in concepts if name[0] == "template" and len(name) == 2}
+    concepts |= {("kind", code) for code in rules}
+    return {
+        **definitions,
+        "concepts": [c for c in definitions.get("concepts", []) if (c["scheme"], c["code"]) in concepts],
+        "templates": [t for t in definitions.get("templates", []) if t["code"] in rules],
+    }
+
+
 def propose(conn, owner, snapshot, args):
     """Join the proposed definitions to the crystal's schema and open the wizard's preview for it."""
     crystal = snapshot["inputs"]["crystal"]
@@ -88,7 +101,7 @@ def propose(conn, owner, snapshot, args):
             # the crystal's own ontology, changed: its id and version stay, the digest tells the two apart
             "id": doc["id"],
             "version": doc["version"],
-            "core": artifact.core().version,
+            "core": artifact.schema_core(),
             "concepts": [c for c in doc["concepts"] if (c["scheme"], c["code"]) not in codes] + args["concepts"],
             "templates": [t for t in doc["templates"] if t["code"] not in names] + args["templates"],
         }
@@ -102,8 +115,10 @@ def propose(conn, owner, snapshot, args):
     except (ValueError, TypeError, KeyError):
         return {"crystal": crystal, "invalid": True}
     # the ids of every revision of the crystal only fence applying, which needs the stored token alone; kept, they
-    # outgrow the 64000 bytes of a step answer on an ordinary crystal
-    return {"crystal": crystal, "preview": {k: v for k, v in preview.items() if k != "revisions"}}
+    # outgrow the 64000 bytes of a step answer on an ordinary crystal, and so do the starting texts of its other kinds
+    entries = [entry for part in (*preview["diff"].values(), preview["conflicts"]) for entry in part]
+    shown = {**preview, "definitions": _named(preview.get("definitions") or {}, entries)}
+    return {"crystal": crystal, "preview": {k: v for k, v in shown.items() if k != "revisions"}}
 
 
 def register(registry, *, connections=tariffs.candidates):

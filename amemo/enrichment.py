@@ -23,6 +23,10 @@ step 2) is the one batch no reviewer run judges: the keeper offers 1–3 titles 
 only the owner applies one (title_accept, a revision written as the owner's edit) or declines them (title_reject);
 a declined title is not proposed again for the same wording.
 
+A cloud crystal the owner lets Catalyst write takes the same work, only its server writes the texts (_send): it checks
+them like any edit, and what a person checked before waits there for that person. A batch of kinds keeps to one such
+crystal; a record is split in the own crystals only, since no server keeps the mark of a split.
+
 Principals are structural (link_review._principal): only a server-issued run credential builds them; client labels
 and agent strings are refused. Owner operations take a person:* agent the caller authenticated as the owner."""
 from __future__ import annotations
@@ -39,7 +43,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .catalyst import credits
-from . import authorship, derived, link_review, private, records, verbatim, visibility
+from .check.level1 import catalyst_text
+from . import authorship, derived, link_review, private, records, rights, textform, verbatim, visibility, vocab
 from .maintenance import access, runs
 from .ids import uuid7
 
@@ -85,12 +90,32 @@ def _translate(e: Exception) -> EnrichError:
     return _BY_STATUS.get(getattr(e, "status", 400), Invalid)(e.code, str(e), **getattr(e, "detail", {}))
 
 
+def _allowed_sql(op: str, record: str) -> str:
+    """Catalyst may do op with the record: give it other words, a title or a kind (access.text_sql); name it in a group,
+    which stays at home and changes nothing in it (work_sql); split it, in the own crystals only (writable_sql)."""
+    if op == "split":
+        return access.writable_record_sql(record)
+    return access.work_record_sql(record) if op == "group" else access.text_record_sql(record)
+
+
+def writable_sql(alias: str = "p") -> str:
+    """A batch Catalyst can write: every record of it is one he may do this with (_allowed_sql)."""
+    split, group, words = (f"NOT EXISTS (SELECT 1 FROM unnest({alias}.atoms) one(id) "
+                           f"WHERE NOT {_allowed_sql(op, 'one.id')})" for op in ("split", "group", "classify"))
+    return f"(CASE {alias}.op WHEN 'split' THEN {split} WHEN 'group' THEN {group} ELSE {words} END)"
+
+
 class _Closed(Exception):
     """Raised inside an apply transaction: the batch closes (or waits) with this state and reason."""
 
     def __init__(self, state: str, reason: str, result: dict | None = None):
         super().__init__(reason)
         self.state, self.reason, self.result = state, reason, result
+
+
+class _Waits(Exception):
+    """Raised inside an apply transaction: the server of the cloud crystal cannot be asked now. The verdict stays as it
+    is, and the next pass applies it."""
 
 
 # --- helpers -------------------------------------------------------------------------------------------------
@@ -139,7 +164,7 @@ def resolve_kind(conn, code) -> str | None:
     alias of the same spelling; atoms always store the kind code."""
     if not isinstance(code, str):
         return None
-    if conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s", (code,)).fetchone():
+    if vocab.known_kind(conn, code):
         return code
     row = conn.execute("SELECT kind FROM kind_alias WHERE alias = %s AND retired_at IS NULL", (code,)).fetchone()
     return row[0] if row else None
@@ -392,6 +417,7 @@ def _split_body(conn, body) -> tuple[dict, list]:
         raise _translate(e) from None
     ancestors = {_norm(t) for t in _ancestor_texts(conn, payload)}
     for p in parts:
+        p["text"] = catalyst_text(conn, p["text"], p["quote"])
         if _norm(p["text"]) in ancestors:
             raise Invalid("recursive_decomposition", f"parts[{p['position']}] repeats an ancestor of {_ref(parent)}")
     return ({"parent": _ref(parent), "revision": n, "reason": reason,
@@ -462,7 +488,7 @@ def _is_title(body) -> bool:
 
 
 def _human_head(conn, atom_id) -> None:
-    # a tag rename (authorship.TAG_REPORT) does not make the person the author of a model's text
+    # a tag rename or a tidied layout (authorship.relabelled_sql) does not make a model's text the person's
     author = conn.execute(f"SELECT coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, cs.agent) "
                           "FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
                           "WHERE c.atom_id = %s", (atom_id,)).fetchone()[0]
@@ -502,6 +528,7 @@ def _title_body(conn, body) -> tuple[dict, list]:
     open_or_declined = conn.execute(
         "SELECT state FROM enrich_proposal WHERE op = 'clarify' AND body->>'field' = 'label' AND atoms @> %s::uuid[] "
         "AND body->>'lang' = %s AND (state = 'pending' OR (state IN ('rejected', 'withdrawn') "
+        f"AND {access.counted_sql('pending_reason')} "         # what the pass put aside the owner did not decline
         "AND body->>'before' = %s)) LIMIT 1", ([atom_id], slot, before)).fetchone()
     if open_or_declined:
         raise Conflict("title_pending" if open_or_declined[0] == "pending" else "owner_declined",
@@ -509,6 +536,13 @@ def _title_body(conn, body) -> tuple[dict, list]:
                        else "the owner has declined a new title for this wording")
     return {"atom": _ref(atom_id), "revision": n, "field": "label", "lang": slot, "before": before,
             "variants": clean, "reason": reason}, [(_ref(atom_id), n)]
+
+
+def _linked(conn, atom_id, text: str, before: str) -> str:
+    """The new words of a record with the links that open where it lies (catalyst_text): in a cloud crystal only those
+    to its own records."""
+    crystal, = conn.execute("SELECT crystal FROM atom WHERE id = %s", (atom_id,)).fetchone()
+    return catalyst_text(conn, text, before, crystal=crystal)
 
 
 def _clarify_body(conn, body) -> tuple[dict, list]:
@@ -528,6 +562,9 @@ def _clarify_body(conn, body) -> tuple[dict, list]:
         raise Invalid("bad_edit", "lang must name the existing English or Russian body")
     original = (payload.get("body") or {}).get(slot)
     before, after = body.get("before"), body.get("after")
+    if (isinstance(before, str) and isinstance(after, str) and max(len(before), len(after)) <= 240
+            and "\x00" not in after and not private.marked(after)):
+        after = _linked(conn, atom_id, after, before)
     if (not isinstance(original, str) or not isinstance(before, str) or not isinstance(after, str)
             or not before.strip() or not after.strip() or max(len(before), len(after)) > 240
             or before == after or original.count(before) != 1
@@ -581,6 +618,14 @@ def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
             raise NotFound("no_atom", "a document card is not an input of a proposal")
         pins = [{"atom": a, "revision": n} for a, n in inputs]
         atoms = [a[4:] for a, _ in inputs]
+        closed = conn.execute(f"SELECT one.id FROM unnest(%s::uuid[]) WITH ORDINALITY one(id, i) "
+                              f"WHERE NOT {_allowed_sql(op, 'one.id')} ORDER BY one.i LIMIT 1", (atoms,)).fetchone()
+        if closed:
+            raise Conflict("cloud_record", f"atm:{closed[0]} is a record Catalyst may not change: it is left as it is")
+        if op == "classify" and conn.execute(
+                f"SELECT count(DISTINCT a.crystal) > 1 AND bool_or(NOT {access.own_sql('a')}) FROM atom a "
+                "WHERE a.id = ANY(%s::uuid[])", (atoms,)).fetchone()[0]:
+            raise Conflict("mixed_crystals", "the records of a cloud crystal are classified in a batch of their own")
         digest = _digest({"op": op, "body": normal})
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 19))", (digest,))
         seen = conn.execute("SELECT id FROM enrich_proposal WHERE digest = %s", (digest,)).fetchone()
@@ -655,19 +700,22 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
             "replayed": False}
 
 
+def _queued(conn, run_id, limit: int) -> list:
+    return [r[0] for r in conn.execute(
+        f"SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
+        f"AND p.op <> 'define' AND {visible_proposal()} AND {writable_sql()} "
+        "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
+        "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
+        "ORDER BY p.created_at, p.id LIMIT %s", (run_id, limit))]
+
+
 @link_review.bound("reviewer", _principal)
 def queue(conn: psycopg.Connection, *, principal, limit=None) -> list[dict]:
     """Pending proposals a reviewer run may judge (no staged verdict, not its own), with the pinned texts to read."""
     run = principal
     limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 100 else 20
-    ids = [r[0] for r in conn.execute(
-        f"SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
-        f"AND p.op <> 'define' AND {visible_proposal()} "
-        "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
-        "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
-        "ORDER BY p.created_at, p.id LIMIT %s", (run.run_id, limit))]
     out = []
-    for proposal_id in ids:
+    for proposal_id in _queued(conn, run.run_id, limit):
         view = proposal(conn, proposal_id)
         view["texts"] = {}
         for item in (i for i in view["inputs"] if "atom" in i):
@@ -702,6 +750,19 @@ def withdraw(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) 
         return {**proposal(conn, proposal_id), "replayed": False}
 
 
+def withdraw_unwritable(conn: psycopg.Connection) -> int:
+    """Close the waiting batches Catalyst may not write (writable_sql), offered titles too: state withdrawn, reason
+    cloud_record. The runner calls it beside link_review.withdraw_unwritable."""
+    with conn.transaction():
+        ids = [row[0] for row in conn.execute(
+            "UPDATE enrich_proposal p SET state = 'withdrawn', pending_reason = 'cloud_record', decided_at = now() "
+            f"WHERE state = 'pending' AND op <> 'define' AND NOT {writable_sql()} AND {visible_proposal()} "
+            "RETURNING p.id").fetchall()]
+        conn.execute("UPDATE enrich_review SET outcome = 'void', void_reason = 'cloud_record', finalized_at = now() "
+                     "WHERE outcome = 'staged' AND proposal_id = ANY(%s::uuid[])", ([str(i) for i in ids],))
+    return len(ids)
+
+
 def _open_title(conn, proposal_id) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         p = cur.execute(f"SELECT * FROM enrich_proposal p WHERE id = %s AND {visible_proposal()} FOR UPDATE", (proposal_id,)).fetchone()
@@ -720,7 +781,7 @@ def _close(conn, proposal_id, state, reason, result) -> None:
 def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, reason=None, title=None) -> dict:
     """The owner accepts one variant of a proposed title: a new revision of the record with only the title changed
     (and the summary when it repeated the old title). The owner writes any revised wording. A record changed since the
-    proposal closes it as stale."""
+    proposal closes it as stale. In a cloud crystal it is the owner's edit there: it needs a connection."""
     agent = _person(agent)
     proposal_id = _uuid(proposal_id)
     reason = _text(reason, "reason", required=False)
@@ -743,9 +804,15 @@ def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, r
         if p["state"] != "pending":
             raise Conflict("proposal_closed", f"the proposal is {p['state']}")
         atom_id = uuid.UUID(body["atom"][4:])
-        n, payload, _kind, status = _head(conn, atom_id, lock=True)
-        slot = body["lang"]
-        if n != body["revision"] or status in INACTIVE or (payload.get("label") or {}).get(slot) != body["before"]:
+        remote, slot = _cloud(conn, [atom_id]), body["lang"]
+        there = None if remote is None else _arrived(
+            conn, p, remote, "person:", "", lambda _was, now: (now.get("label") or {}).get(slot) == title)
+        n, payload, _kind, status = _head(conn, atom_id, lock=remote is None)
+        if there is not None:                          # the press before this one was heard, its answer was lost
+            _close(conn, proposal_id, "applied", None,
+                   {"atom": body["atom"], **there[0], "choice": choice, "label": title, "by": agent})
+            out = proposal(conn, proposal_id)
+        elif n != body["revision"] or status in INACTIVE or (payload.get("label") or {}).get(slot) != body["before"]:
             _close(conn, proposal_id, "stale", "stale_revision", {"by": agent})
             out = proposal(conn, proposal_id)
         else:
@@ -753,14 +820,19 @@ def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, r
             new = {**payload, "label": {**payload["label"], slot: title}}
             if summary.get(slot) == body["before"]:
                 new["summary_plain"] = {**summary, slot: title}
-            written = records.commit(conn, [records.Item("atom", new, record_id=atom_id)], agent=agent,
-                                     reason=reason or "title proposed by Catalyst",
-                                     check_report={"clarify": {"proposal": str(proposal_id), "field": "label"}})
-            if written.revisions[0].created and title == proposed_title:
-                credits.from_run(conn, written.revisions[0].revision_id, p["proposer_run_id"])
-            _close(conn, proposal_id, "applied", None,
-                   {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id":
-                    str(written.changeset_id), "choice": choice, "label": title, "by": agent})
+            reason = reason or "title proposed by Catalyst"
+            if remote is not None:
+                done = _sent(conn, _submit(conn, [(atom_id, n, new)], agent=agent, reason=reason))
+                result = {"atom": body["atom"], **done[0]}
+            else:
+                written = records.commit(conn, [records.Item("atom", new, record_id=atom_id)], agent=agent,
+                                         reason=reason,
+                                         check_report={"clarify": {"proposal": str(proposal_id), "field": "label"}})
+                if written.revisions[0].created and title == proposed_title:
+                    credits.from_run(conn, written.revisions[0].revision_id, p["proposer_run_id"])
+                result = {"atom": body["atom"], "revision": written.revisions[0].n,
+                          "changeset_id": str(written.changeset_id)}
+            _close(conn, proposal_id, "applied", None, {**result, "choice": choice, "label": title, "by": agent})
             out = proposal(conn, proposal_id)
     if out["state"] == "stale":
         raise Conflict("stale_revision", f"{body['atom']} changed after the title was proposed")
@@ -859,7 +931,8 @@ def proposals(conn: psycopg.Connection, *, atom=None, state=None, op=None, limit
 
 def _ready(conn, run):
     return conn.execute(
-        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id, p.atoms "
+        "FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
         "WHERE r.outcome = 'staged' AND p.op <> 'define' "
         "AND (%s::uuid IS NULL OR %s IN (p.proposer_run_id, r.reviewer_run_id)) "
@@ -874,11 +947,13 @@ def apply_ready(conn: psycopg.Connection, *, read_run=None, run=None) -> dict:
     records._require_autocommit(conn)
     counts = {"applied": 0, "rejected": 0, "deferred": 0, "stale": 0, "withdrawn": 0, "waiting": {}}
     for row in _ready(conn, run):
-        result = runs.apply_review(conn, row, _apply, read_run)
+        result = runs.apply_review(conn, row, _apply, read_run, _put_aside)
         if result is None:
             continue
         if result.startswith("waiting:"):
             counts["waiting"][result[8:]] = counts["waiting"].get(result[8:], 0) + 1
+        elif result.startswith("void:"):
+            counts["withdrawn"] += 1
         else:
             counts[result] += 1
     return counts
@@ -893,9 +968,17 @@ def complete_run(conn: psycopg.Connection, evidence, *, read_run=None) -> dict:
     return out
 
 
+def reviewable(conn: psycopg.Connection) -> bool:
+    """Is there a link or an enrichment proposal for a reviewer run to judge? Without one it is not started."""
+    from . import link_review_claims
+    return bool(_queued(conn, uuid.UUID(int=0), 1)) or link_review_claims.waiting(conn)
+
+
 class _Store:
-    """The link store with the enrichment step added to complete_run; every other attribute is link_review's."""
+    """The link store with the enrichment step added to complete_run and to the question whether there is anything to
+    review; every other attribute is link_review's."""
     complete_run = staticmethod(complete_run)
+    reviewable = staticmethod(reviewable)
 
     def __getattr__(self, name):
         return getattr(link_review, name)
@@ -904,14 +987,24 @@ class _Store:
 STORE = _Store()
 
 
+def _put_aside(conn, review_id, reason: str) -> None:
+    """Close a staged verdict that cannot be written, and its batch: no pass takes it again (runs.apply_review)."""
+    pid = conn.execute("UPDATE enrich_review SET outcome = 'void', void_reason = %s, finalized_at = now() "
+                       "WHERE id = %s RETURNING proposal_id", (reason, review_id)).fetchone()[0]
+    conn.execute("UPDATE enrich_proposal SET state = 'withdrawn', pending_reason = %s, decided_at = now() "
+                 "WHERE id = %s AND state = 'pending'", (reason, pid))
+
+
 def _apply(conn, review_id, read_run) -> str | None:
     with conn.cursor(row_factory=dict_row) as cur:
-        inputs = cur.execute("SELECT p.id, p.atoms FROM enrich_review r JOIN enrich_proposal p ON p.id=r.proposal_id "
+        inputs = cur.execute("SELECT p.id, p.op, p.atoms FROM enrich_review r "
+                             "JOIN enrich_proposal p ON p.id=r.proposal_id "
                              f"WHERE r.id=%s AND p.op<>'define' AND {visible_proposal()}", (review_id,)).fetchone()
         if inputs is None:
             return None
         pid = inputs["id"]
-        link_review._lock_atoms(conn, *inputs["atoms"])
+        if inputs["op"] not in _THERE or _cloud(conn, inputs["atoms"]) is None:
+            link_review._lock_atoms(conn, *inputs["atoms"])
         p = cur.execute(f"SELECT * FROM enrich_proposal p WHERE id=%s AND op <> 'define' AND {visible_proposal()} "
                         "FOR UPDATE", (pid,)).fetchone()
         if p is None:
@@ -954,20 +1047,116 @@ def _apply(conn, review_id, read_run) -> str | None:
     try:
         with conn.transaction():                       # a failure inside rolls back every partial write of the batch
             result = _APPLY[p["op"]](conn, p, context)
+    except _Waits as waits:
+        return f"waiting:{waits}"
     except _Closed as closed:
         finish("void", closed.state, closed.reason, void_reason=closed.reason, result=closed.result)
         return closed.state
+    except (link_review.LinkReviewError, derived.DerivedError, records.RecordError) as e:
+        # a check refuses now what it allowed when the batch was offered: closed, not tried at every pass
+        finish("void", "rejected", "not_written", void_reason="not_written", result={"message": str(e)})
+        return "rejected"
     finish("applied", "applied", None, result=result)
     return "applied"
 
 
-def _lock_inputs(conn, p) -> dict[uuid.UUID, tuple]:
-    """Lock every input atom (in id order) and check it is still at its pinned revision and active."""
+# --- the texts of a cloud crystal ---
+
+_THERE = ("classify", "clarify")              # what writes texts, in a cloud crystal on its server
+
+
+def _cloud(conn, atoms):
+    """The connection of the cloud crystal these records lie in, None for the own ones: propose lets no batch mix
+    them."""
+    from . import sync
+    row = conn.execute("SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) LIMIT 1",
+                       ([str(a) for a in atoms],)).fetchone()
+    return sync.by_crystal(conn, row[0]) if row else None
+
+
+def _fresh(conn, remote) -> None:
+    """The copy catches up before an edit goes out: else the server would keep it as a second version of a text that
+    has moved on."""
+    from . import api
+    api._catch_up(conn, remote, None)
+
+
+def _submit(conn, texts: list[tuple[uuid.UUID, int, dict]], *, agent: str, reason: str,
+            key: str | None = None) -> dict:
+    """New texts [(record, its revision, payload)] on the road of any edit of a cloud record: its server checks and
+    writes them, and the copy catches up. No atom is locked meanwhile: an exchange may be writing it."""
+    from . import api
+    return api.submit(conn, None, None, agent=agent, reason=reason, client_key=key, proposals=[
+        {"target": "atom", "record_id": str(record), "base_revision": n, "payload": payload}
+        for record, n, payload in texts])
+
+
+def _sent(conn, answer: dict) -> list[dict]:
+    """What the server made of the texts, in their order: the revision (by its number here), its package, and waits —
+    a person of that crystal checked the text before and decides about this edit."""
+    numbers = {str(i): n for i, n in conn.execute(
+        "SELECT id, n FROM atom_revision WHERE id = ANY(%s::uuid[])", ([r["revision_id"] for r in answer["records"]],))}
+    return [{"revision": numbers.get(r["revision_id"]), "changeset_id": answer["changeset_id"],
+             **({"waits": True} if r["review_state"] == "pending" else {})} for r in answer["records"]]
+
+
+def _send(conn, p, texts: list[tuple[uuid.UUID, int, dict]], *, reason: str) -> list[dict]:
+    """The texts of a verified batch, as Catalyst of this member (identity.on_server)."""
+    from . import api, sync
+    from .service import problems
+    if conn.execute("SELECT count(*) FROM sync_known WHERE ref = ANY(%s::uuid[])",
+                    ([str(t[0]) for t in texts],)).fetchone()[0] < len(texts):
+        raise _Waits("not_sent")                       # the record itself has not left yet
+    try:
+        return _sent(conn, _submit(conn, texts, agent=PUBLISHER, reason=reason, key=f"catalyst:{p['id']}"))
+    except sync.SyncError as e:
+        if e.state == "offline" or e.code == "first_read_running":
+            raise _Waits(e.code) from None
+        raise _Closed("rejected", "not_written", {"message": str(e)}) from None
+    except (api.BadRequest, problems.Problem) as e:    # refused before it left: a link of the text opens nothing there
+        raise _Closed("rejected", "not_written", {"message": str(e)}) from None
+
+
+def _arrived(conn, p, remote, agent: str, reason: str, same=None) -> list[dict] | None:
+    """What this batch has written on the server already, when only the answer was lost, in the form of _sent; None —
+    nothing. The copy catches up first, then every record is asked for a version after the pinned one by this member
+    under the name agent (its beginning) with the reason of the batch (its beginning too). same(pinned text, that
+    version) tells the batch where the reason is not its own. Asked before anything else: the text may have moved on
+    since, and what is done is done."""
+    _fresh(conn, remote)
+    out = []
+    for pin in p["inputs"]:
+        rows = conn.execute(
+            "SELECT was.id, was.payload, r.id, r.payload, r.n, r.changeset_id, r.review_state FROM atom_revision was "
+            "JOIN atom a ON a.id = was.atom_id JOIN remote m ON m.crystal = a.crystal "
+            "JOIN atom_revision r ON r.atom_id = was.atom_id AND r.n > was.n "
+            "JOIN changeset c ON c.id = r.changeset_id AND c.person = m.member "
+            "WHERE was.atom_id = %s AND was.n = %s AND starts_with(c.agent, %s) AND starts_with(c.reason, %s) "
+            "ORDER BY r.n", (pin["atom"][4:], pin["revision"], agent, reason)).fetchall()
+        found = next((row for row in rows if same is None or same(
+            verbatim.overlay(conn, "atom", row[0], row[1]), verbatim.overlay(conn, "atom", row[2], row[3]))), None)
+        if found is None:
+            return None
+        *_, n, changeset, state = found
+        # a person decides about it, or has decided meanwhile
+        out.append({"revision": n, "changeset_id": str(changeset), **({"waits": True} if state != "none" else {})})
+    return out
+
+
+def _lock_inputs(conn, p, remote=None) -> dict[uuid.UUID, tuple]:
+    """Lock every input atom (in id order) and check it is still at its pinned revision and active. Records of a cloud
+    crystal are read from a copy that has just caught up (_arrived), without a lock (_submit); whether Catalyst may
+    change them is asked once more, for a batch of an older version did not ask."""
+    if remote is not None:
+        rights.require(conn, [remote.crystal])
+        if conn.execute("SELECT 1 FROM unnest(%s::uuid[]) one(id) "
+                        f"WHERE NOT {access.text_record_sql('one.id')} LIMIT 1", (p["atoms"],)).fetchone():
+            raise _Closed("withdrawn", "cloud_record")
     heads = {}
     for item in sorted(p["inputs"], key=lambda x: x["atom"]):
         atom_id = uuid.UUID(item["atom"][4:])
         try:
-            heads[atom_id] = _head(conn, atom_id, lock=True)
+            heads[atom_id] = _head(conn, atom_id, lock=remote is None)
         except NotFound:
             raise _Closed("stale", "stale_revision") from None
         n, _payload, _kind, status = heads[atom_id]
@@ -979,14 +1168,31 @@ def _lock_inputs(conn, p) -> dict[uuid.UUID, tuple]:
 def _apply_clarify(conn, p, context) -> dict:
     if _is_title(p["body"]):
         raise _Closed("pending", "owner_decides")       # never staged (review refuses it); the owner decides
+    body = p["body"]
+    atom_id, slot = uuid.UUID(body["atom"][4:]), body["lang"]
+
+    def words(was: dict) -> str:
+        text = was["body"][slot]
+        return _linked(conn, atom_id, text.replace(body["before"], body["after"], 1), text)
+
+    def read(text: str) -> str:
+        """As the server may give it back: with the layout tidied, and a link under the id its record has there."""
+        return textform.link_words(textform.tidy(text))
+
+    def same(was: dict, now: dict) -> bool:
+        return read(words(was)) == read((now.get("body") or {}).get(slot) or "")
+
+    remote = _cloud(conn, [atom_id])
+    if remote is not None:
+        done = _arrived(conn, p, remote, authorship.KEEPER_THERE, body["reason"], same)
+        if done is not None:
+            return {"atom": body["atom"], **done[0]}
     if not _clarity_allowed(conn):
         raise _Closed("withdrawn", "clarity_disabled")
-    body = p["body"]
-    atom_id = uuid.UUID(body["atom"][4:])
-    _, payload, _, status = _lock_inputs(conn, p)[atom_id]
-    slot = body["lang"]
-    words = payload["body"][slot].replace(body["before"], body["after"], 1)
-    payload = {**payload, "body": {**payload["body"], slot: words}}
+    n, payload, _, status = _lock_inputs(conn, p, remote)[atom_id]
+    payload = {**payload, "body": {**payload["body"], slot: words(payload)}}
+    if remote is not None:
+        return {"atom": body["atom"], **_send(conn, p, [(atom_id, n, payload)], reason=body["reason"])[0]}
     model = conn.execute("SELECT model FROM link_run WHERE run_id = %s", (p["proposer_run_id"],)).fetchone()[0]
     written = records.commit(conn, [records.Item("atom", payload, record_id=atom_id)],
                              agent=f"model:{model}", reason=body["reason"], check_report={"clarify": context})
@@ -1000,8 +1206,20 @@ def _apply_clarify(conn, p, context) -> dict:
 
 
 def _apply_classify(conn, p, context) -> dict:
-    heads = _lock_inputs(conn, p)
+    remote = _cloud(conn, p["atoms"])
     items = p["body"]["items"]
+    why = f"classification {context['proposal']} (runs {context['proposer_run']} → {context['reviewer_run']})"
+
+    def there(done: list[dict]) -> dict:               # its history of kinds is the history of the record there
+        return {"changeset_id": done[0]["changeset_id"], "items": [
+            {"atom": i["atom"], "before": i["before"], "kind": i["kind"],
+             **{k: v for k, v in d.items() if k != "changeset_id"}} for i, d in zip(items, done)]}
+
+    if remote is not None:                             # the reason names the batch, whichever run reviewed it
+        done = _arrived(conn, p, remote, authorship.KEEPER_THERE, f"classification {context['proposal']} ")
+        if done is not None:
+            return there(done)
+    heads = _lock_inputs(conn, p, remote)
     for item in items:
         if _pin(conn, uuid.UUID(item["atom"][4:])):
             raise _Closed("withdrawn", "owner_pinned")
@@ -1013,10 +1231,11 @@ def _apply_classify(conn, p, context) -> dict:
             issues[item["atom"]] = found
     if issues:
         raise _Closed("rejected", "template_unmet", {"issues": issues})
-    why = f"classification {context['proposal']} (runs {context['proposer_run']} → {context['reviewer_run']})"
+    texts = [(a := uuid.UUID(i["atom"][4:]), heads[a][0], {**heads[a][1], "kind": i["kind"]}) for i in items]
+    if remote is not None:
+        return there(_send(conn, p, texts, reason=why))
     try:
-        written = records.commit(conn, [records.Item("atom", {**heads[uuid.UUID(i['atom'][4:])][1], "kind": i["kind"]},
-                                                     record_id=uuid.UUID(i["atom"][4:])) for i in items],
+        written = records.commit(conn, [records.Item("atom", payload, record_id=a) for a, _n, payload in texts],
                                  agent=PUBLISHER, reason=why)
     except records.RecordError as e:
         raise _Closed("rejected", "template_unmet", {"issues": {"batch": [{"code": "record", "message": str(e)}]}})
@@ -1049,6 +1268,8 @@ def _apply_split(conn, p, context) -> dict:
     except derived.DerivedError as e:
         raise _Closed("rejected", e.code) from None
     slot = derived._slot(payload)
+    for part in checked:
+        part["text"] = catalyst_text(conn, part["text"], part["quote"])
     why = f"split {context['proposal']} of {body['parent']} revision {n} (runs {context['proposer_run']} → " \
           f"{context['reviewer_run']})"
     if visibility.current_atoms() is not None:
@@ -1130,11 +1351,14 @@ def _kind_atoms(conn, code: str) -> list:
 def _save_definition(conn, concept, template, code: str) -> str:
     """Write one version through the registry of own kinds, then require every existing record to stay valid."""
     from . import db, mine, packs
+    from .ontology import own
 
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
     before = _violations(conn, _kind_atoms(conn, code))
+    was = own.kinds(conn, code).get(code)
     if not mine._save(conn, concept, template, packs.load_packs()):
         raise _Closed("rejected", "no_change")
+    own.put(conn, was, own.kinds(conn, code)[code])
     issues = _compatible(conn, code, before)
     if issues:
         raise _Closed("rejected", "incompatible", {"issues": issues})
@@ -1197,11 +1421,12 @@ _APPLY = {"classify": _apply_classify, "split": _apply_split, "group": _apply_gr
 
 
 def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: dict) -> int:
-    """Move the pending proposals pinned to revision old_n of the atom onto new_n, when a tag rename wrote new_n
-    (amemo/tags.py) and what each proposal rests on still stands: a title proposal while the title is the one it
-    would replace, a wording edit while its passage stands once in the text, a split while the text it cuts is the
-    same; a kind or a group rests on no text. What cannot move stays pinned and closes as stale when it is used.
-    old and new are the bodies of the two revisions; the atom is locked. Returns how many proposals moved."""
+    """Move the pending proposals pinned to revision old_n of the atom onto new_n, when a tag rename or a tidied
+    layout wrote new_n (amemo/tags.py) and what each proposal rests on still stands: a title proposal while the title
+    is the one it would replace, a wording edit while its passage stands once in the text, a split while the text it
+    cuts is the same or only its layout changed; a kind or a group rests on no text. What cannot move stays pinned
+    and closes as stale when it is used. old and new are the bodies of the two revisions; the atom is locked. Returns
+    how many proposals moved."""
     ref = _ref(atom_id)
     moved = 0
     for pid, op, inputs, body in conn.execute(
@@ -1224,8 +1449,7 @@ def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: d
                 if not isinstance(text, str) or text.count(body.get("before") or "\x00") != 1:
                     continue
                 body["source_hash"] = hashlib.sha256(text.encode()).hexdigest()
-        elif op == "split" and body.get("parent") == ref and \
-                link_review.revision_text(new) != link_review.revision_text(old):
+        elif op == "split" and body.get("parent") == ref and not _move_parts(body["parts"], old, new):
             continue                                    # its parts are offsets in that text
         _repin(body, ref, old_n, new_n)
         digest = _digest({"op": op, "body": body})
@@ -1237,6 +1461,23 @@ def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: d
                      (Jsonb(pins), Jsonb(body), digest, pid))
         moved += 1
     return moved
+
+
+def _move_parts(parts: list[dict], old: dict, new: dict) -> bool:
+    """Move the parts of a split to the same letters of the new text (textform.moved), in place; False — a part has
+    no place there."""
+    before, after = link_review.revision_text(old), link_review.revision_text(new)
+    if before == after:
+        return True
+    for part in parts:
+        at = textform.moved(before, after, part["start"], part["end"])
+        if at is None or before[part["start"]:part["end"]] != part["quote"]:
+            return False
+        quote = after[at[0]:at[1]]
+        if part["text"] == part["quote"]:
+            part["text"] = quote
+        part.update(start=at[0], end=at[1], quote=quote)
+    return True
 
 
 def _repin(value, ref: str, old_n: int, new_n: int) -> None:

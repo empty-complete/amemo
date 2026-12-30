@@ -55,6 +55,65 @@ describe("fieldPlan (read-3 together-send-2)", () => {
     const changed = { qualifiers: [status("новая"), status("в работе")] };
     expect(fieldPlan(changed, two, two)).toMatchObject({ set: changed, clash: [] });
   });
+
+  const v = (property: string, amount: number, at?: number) => ({
+    property,
+    amount,
+    ...(at === undefined ? {} : { qualifiers: [{ property: "temperature", amount: at }] }),
+  });
+  const content = (...values: unknown[]) => ({ content: { values } });
+
+  it("the content goes value by value: only one both changed is in dispute", () => {
+    const was = content(v("strength", 5), v("thickness", 4));
+    const theirs = content(v("strength", 5), v("thickness", 3));
+    expect(fieldPlan(content(v("strength", 6), v("thickness", 4)), was, theirs)).toEqual({
+      set: content(v("strength", 6), v("thickness", 3)),
+      clash: [],
+      mine: {},
+      plain: [],
+    });
+    expect(fieldPlan(content(v("strength", 5), v("thickness", 9), v("mass", 1)), was, theirs)).toEqual({
+      set: content(v("strength", 5), v("thickness", 3), v("mass", 1)),
+      clash: ["content"],
+      mine: content(v("strength", 5), v("thickness", 9), v("mass", 1)),
+      plain: [],
+    });
+    // taken away here, untouched by the other: gone
+    expect(fieldPlan(content(v("thickness", 4)), was, theirs)).toMatchObject({
+      set: content(v("thickness", 3)),
+      clash: [],
+    });
+  });
+
+  it("a property at another temperature is another value; the formula is a place of its own", () => {
+    const was = { content: { values: [v("load", 5, 20), v("load", 7, 40)], formula: "a" } };
+    const own = { content: { values: [v("load", 6, 20), v("load", 7, 40)], formula: "a" } };
+    const room = { content: { values: [v("load", 5, 20), v("load", 8, 40)], formula: "b" } };
+    expect(fieldPlan(own, was, room)).toMatchObject({
+      set: { content: { values: [v("load", 6, 20), v("load", 8, 40)], formula: "b" } },
+      clash: [],
+    });
+    expect(fieldPlan({ content: { ...own.content, formula: "c" } }, was, room)).toMatchObject({
+      clash: ["content"],
+      mine: { content: { formula: "c" } },
+    });
+  });
+
+  it("a title goes language by language; both changed one: that one alone is in dispute", () => {
+    const label = (ru: string, en: string) => ({ label: { ru, en } });
+    const was = label("Мачта", "Mast");
+    expect(fieldPlan(label("Мачта М-2", "Mast"), was, label("Мачта", "The mast"))).toMatchObject({
+      set: label("Мачта М-2", "The mast"),
+      clash: [],
+    });
+    expect(fieldPlan(label("Мачта М-2", "Mast 2"), was, label("Мачта", "The mast"))).toMatchObject({
+      set: label("Мачта М-2", "The mast"),
+      clash: ["label"],
+      mine: label("Мачта М-2", "Mast 2"),
+    });
+    // a title that is no list of languages is one place, as before
+    expect(fieldPlan({ label: "А" }, was, label("Б", "Mast"))).toMatchObject({ set: {}, clash: ["label"] });
+  });
 });
 
 it("the live text is one language of the body; the others are a field", () => {

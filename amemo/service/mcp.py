@@ -32,6 +32,7 @@ scope["user"], SDK запоминает на initialize и чужому вход
 (их отвергает SDK до инструмента) — тоже isError с problem+json bad_request (_Server.call_tool). Явные amemo_search и amemo_similar пишут
 строку журнала запросов (amemo/journal.py), как /search службы.
 """
+import base64
 import collections
 import contextlib
 import hashlib
@@ -43,6 +44,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from importlib import resources
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -52,17 +54,18 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp_types import CallToolResult, TextContent, ToolAnnotations
+from mcp_types import CallToolResult, Icon, TextContent, ToolAnnotations
 from psycopg.pq import TransactionStatus
 from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
 from ..catalyst import destinations
-from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
+from .. import __version__, api, identity, journal, private, rights, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
-from ..agents import hook_tool, seen
+from ..agents import hook_tool, hostpath, seen
+from ..agents.cowork import HOMEPAGE
 from ..ids import uuid7
 from . import mcp_explorer, mcp_skills, problems
 
@@ -88,16 +91,19 @@ INSTRUCTIONS = (
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
 INSTRUCTIONS += (" How-to skills: skill://amemo-answer/SKILL.md (answer with sources), skill://amemo-remember/SKILL.md "
-                 "(save findings).")
+                 "(read before the first amemo_submit).")
 INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
                  "that helped in the summary.")
 HINTS = {
     "not_found": "find the record with amemo_search(query) and pass its atm: reference (ent: still resolves)",
     "check_rejected": "fix what the issues name and send the batch again",
     "read_only": "the token is read-only: writing needs a token with write = true",
+    "crystal_read_only": "nothing was written: save a record of your own in another crystal and link it to this one, "
+                         "or ask the person",
     "forbidden": "your login may not do this: folders are created and renamed by a person, and helpful is only "
                  "for your own result",
-    "review_forbidden": "items free for you: amemo_review_claim",
+    "review_forbidden": "nothing to do in the person's own amemo: Catalyst compares there; on a team server take an "
+                        "item with amemo_review_claim",
     "review_closed": "the item is already resolved — take another: amemo_review_claim",
     "folder_not_found": "a record can only be moved to an existing folder",
     "db_unavailable": "the database is unavailable — try again later",
@@ -121,9 +127,15 @@ class Caller:
     run_principal: Any = None      # maintenance.runs.RunPrincipal, only from a verified one-run credential
     owner: str | None = None       # для кого пишет модель (amemo.identity): человек базы; по токену — никто
     scope: Any = None              # облачный чат: кристаллы выдачи (amemo.cloud_scope.Scope); иначе None
+    grant: uuid.UUID | None = None      # его же выданный доступ (oauth_grant): по нему права в каждом кристалле
     # своя сессия у этого клиента (Mcp-Session-Id или процесс amemo mcp): только тогда служба помнит привязку проекта
     # (amemo.binding) — метка клиента без сессии общая для его входа и меняется после простоя
     bindable: bool = False
+
+
+def _whose(caller: Caller, runtime) -> str:
+    """Whose records «mine» are, as in http_v1._owner: the signed-in member on a team server, else the person here."""
+    return caller.owner or runtime.settings.agent
 
 
 def _read_scope(ctx, caller):
@@ -166,27 +178,36 @@ class Runtime:
         перезапускается сама, поэтому по умолчанию — None."""
         return None
 
-    # --- журнал «Подключений» (amemo/agents/seen.py) ---
+    # --- журнал «Приложений» (amemo/agents/seen.py) ---
 
     def call_agent(self, ctx: Context) -> str | None:
         """Агент вызова для журнала; None — не отмечать (прогон обслуживания, сервер команды)."""
         return None
 
     def probe(self, ctx: Context) -> bool:
-        """Вызов — проверка «Подключений» (connections.check), а не обращение программы."""
+        """Вызов — проверка «Приложений» (connections.check), а не обращение программы."""
         return False
 
     def plugin_api(self, ctx: Context) -> int | None:
         return None
 
+    def place(self, ctx: Context) -> str | None:
+        """Где работает программа (seen.place); None — на этом компьютере."""
+        return None
+
+    def note_folder(self, ctx: Context, folder: str | None) -> None:
+        """Папка клиента из хука плагина: по ней место узнаётся и у плагина, который его не называет."""
+
     def note_call(self, ctx: Context) -> None:
-        """Отметить обращение программы: агент и имя клиента MCP (clientInfo.name — так Claude Code и приложение Claude
-        с одним плагином различаются). Проверка «Подключений» не отмечается. Ошибка журнала молчит."""
+        """Отметить обращение программы: агент, имя клиента MCP (clientInfo.name — так Claude Code и приложение Claude
+        с одним плагином различаются) и место: вызов из WSL не отмечает программу Windows. Проверка «Приложений» не
+        отмечается. Ошибка журнала молчит."""
         try:
             agent = self.call_agent(ctx)
             if agent is None or self.probe(ctx):
                 return
-            seen.record(self.settings.state, agent, self.plugin_api(ctx), client=_client_name(ctx))
+            seen.record(self.settings.state, agent, self.plugin_api(ctx), client=_client_name(ctx),
+                        place=self.place(ctx))
         except Exception:  # noqa: BLE001 — журнал — справка, а не условие работы
             log.debug("connections log: the call was not noted", exc_info=True)
 
@@ -344,11 +365,12 @@ def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
     arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
     with visibility.using(scope.crystals):
         try:
-            # For a local new record the destination may be a session binding. Submit validates its resolved target.
-            check_name = "" if name == "amemo_submit" and cloud_grant is None else name
-            cloud_scope.check_inputs(conn, scope, check_name, arguments or {})
+            # The hook carries the person's own words, not references to open: a prompt that mentions a record the
+            # agent cannot see must neither fail the hook nor tell that such a record exists.
+            if name != "amemo_submit":     # submit checked its fields and text separately in _authorized_tool
+                cloud_scope.check_inputs(conn, scope, name, {} if name == "amemo_hook" else arguments or {})
             if cloud_grant is not None and name in GRAPH_TOOLS:
-                cloud_scope.require_every_crystal(conn, cloud_grant)
+                cloud_scope.require_every_crystal(conn, scope)
             try:
                 result = work(conn, caller)
             except api.Ambiguous as e:
@@ -368,7 +390,7 @@ _RUN_TOOLS = frozenset({
     "amemo_link_changes", "amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_release",
     "amemo_link_review_resolve", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
     "amemo_duplicate_propose", "amemo_keeper_note", "amemo_keeper_lesson",
-    "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
+    "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion",
 })
 
 
@@ -390,20 +412,27 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             raise api.Forbidden("this tool is unavailable to a maintenance run")
         boundary = scope.run_operation(conn, owner, principal.run_id)
     else:
-        boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
+        # a site or a key — by its access, a program of this computer — by its name; both crystal by crystal (rights)
+        who = rights.grant_of(caller.grant) if cloud else rights.program_of(caller.agent, _client_name(ctx))
+        boundary = scope.operation(conn, owner, who=who, service=write)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
         if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
                 and name not in access.CLOUD_NEVER_VISIBLE:
-            modes, _ = scope.policy_for(conn, owner)
-            if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
-                raise api.Forbidden("this tool requires device-wide access")
+            every = {row[0] for row in conn.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
+            if not every <= visibility.current() or visibility.current_atoms() is not None:
+                raise api.Forbidden(rights.not_whole(rights.acting()))
         limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
         refused = None
         with conn.transaction() if write else contextlib.nullcontext():
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
+            if name == "amemo_submit":
+                args = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
+                guarded, links = cloud_scope.submit_links(args or {})
+                cloud_scope.check_inputs(conn, visible, name, guarded)
+                cloud_scope.check_submit_links(conn, guarded, links)
             try:
                 return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
             except problems.Problem as e:
@@ -417,21 +446,11 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
-    """Ошибка облачного вызова без чужого: detail, issues и warnings проходят cloud_scope.clean строго (строка,
-    где упомянуто чужое, убирается целиком); что осталось назвать чужое — общее сообщение без подробностей."""
-    from .. import cloud_scope
-
+    """Ошибка вызова без того, чего агент не видит (problems.cleaned); внутренняя — как есть."""
     problem = exc.problem if isinstance(exc, _Refused) else problems.to_problem(exc)
     if problem.code == "internal":
         return exc                                  # подробностей наружу и так нет; в журнал — как прежде
-    try:
-        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
-        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
-    except cloud_scope.OutsideGrant:
-        detail, extra = None, {}
-    if detail is None and problem.detail is not None:
-        detail = "the request was refused"
-    return problems.Problem(problem.status, problem.code, detail, headers=problem.headers, **extra)
+    return problems.cleaned(conn, scope, problem)
 
 
 GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})
@@ -463,10 +482,19 @@ def _quiet_root_logger():
         root.removeHandler(stub)
 
 
+def _icon() -> Icon:
+    """Значок amemo у панели в чате: web/public/favicon.svg, снятый в PNG 64×64. Ссылку и SVG Claude не берёт, а
+    протокол 2026-07-28 повторяет serverInfo в каждом ответе, поэтому картинка мала."""
+    raw = (resources.files("amemo.service") / "icon.png").read_bytes()
+    return Icon(src="data:image/png;base64," + base64.b64encode(raw).decode("ascii"), mime_type="image/png",
+                sizes=["64x64"])
+
+
 def build(runtime: Runtime) -> MCPServer:
     """Сервер MCP с инструментами amemo_* над runtime."""
     with _quiet_root_logger():
-        server = _Server("amemo", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING",
+        server = _Server("amemo", title="amemo", version=__version__, website_url=HOMEPAGE, icons=[_icon()],
+                         instructions=INSTRUCTIONS, log_level="WARNING",
                          warn_on_duplicate_tools=True, extensions=[mcp_skills.Skills()])
     mcp_skills.add_prompts(server)          # команды плагина — подсказки сервера (тонкий плагин)
 
@@ -535,15 +563,15 @@ def build(runtime: Runtime) -> MCPServer:
                 "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
                 "whose records: all (default), mine (written by the person of the crystal), agents (models and "
-                "agents except Catalyst), keeper (Catalyst's own notes) or ai (agents and Catalyst); old "
-                "records of unknown origin are only in all"))] = None,
+                "agents except Catalyst), keeper (Catalyst), others (other people and unknown authors) or "
+                "the id of a writer, such as person:anna; several are joined by commas: mine,agents"))] = None,
             crystal: Annotated[str | None, Field(description="only this crystal (UUID); default: every crystal")] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
             started = time.monotonic()
             result = api.search(conn, query, agent=caller.agent, kind=kind, limit=limit, provider=runtime.provider(),
                                 activity=runtime.activity(conn, caller.session), about=about, author=author,
-                                owner=runtime.settings.agent, crystal=crystal or None)
+                                owner=_whose(caller, runtime), crystal=crystal or None)
             logged(conn, caller, result, query, started)
             return short(result)
         return await call(ctx, work, lang=lang)
@@ -618,10 +646,15 @@ def build(runtime: Runtime) -> MCPServer:
     ) -> CallToolResult:
         data = {"session_id": session_id, "cwd": cwd, "prompt": prompt, "source": source,
                 "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
-        return await call(ctx, lambda conn, caller: hook_tool.answer(
-            conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session),
-            bind=(lambda crystal: runtime.bind(caller.session, crystal, hook_tool.root(data)))
-            if caller.bindable else None))
+
+        def work(conn, caller):
+            runtime.note_folder(ctx, cwd)
+            return hook_tool.answer(
+                conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session),
+                bind=(lambda crystal: runtime.bind(caller.session, crystal, hook_tool.root(data)))
+                if caller.bindable else None)
+
+        return await call(ctx, work)
 
     @server.tool(annotations=READ, description=(
         "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
@@ -657,10 +690,11 @@ def build(runtime: Runtime) -> MCPServer:
                 from .. import exchange, reference_list
                 source = {k: v for k, v in (("refs", refs), ("keys", keys), ("text", text)) if v}
                 try:
-                    out, count = exchange.text_of(conn, source, format)
+                    out, count, apart = exchange.text_of(conn, source, format)
                 except exchange.ExchangeError as e:
                     raise http_references._refuse(reference_list.ListError(e.code, str(e), **e.details)) from None
-                return {"format": format, "text": out, "count": count}
+                return {"format": format, "text": out, "count": count, "missing": apart["missing"],
+                        "left": apart["left"]}
             body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
                     "order": order, "language": language, "latin": latin}
             try:
@@ -704,7 +738,7 @@ def build(runtime: Runtime) -> MCPServer:
             return read()
 
     for uri in (mcp_explorer.URI, mcp_explorer.PREVIOUS_URI):
-        server.resource(uri, name="atom-explorer", title="amemo · Atom explorer", mime_type=mcp_explorer.MIME,
+        server.resource(uri, name="atom-explorer", title="amemo · Records", mime_type=mcp_explorer.MIME,
                         meta={"ui": {"prefersBorder": True, "csp": {"connectDomains": [], "resourceDomains": []}}}
                         )(mcp_explorer.html)
 
@@ -770,12 +804,14 @@ def build(runtime: Runtime) -> MCPServer:
     async def amemo_graph_roles(
             ctx: Context,
             ref: Annotated[str | None, Field(description="atm: — только роль этой мысли и итоги")] = None,
-            scope: Annotated[str | None, Field(description="all (по умолчанию), mine, agents, keeper или ai — до расчёта")] = None,
+            scope: Annotated[str | None, Field(description=(
+                "all (по умолчанию), mine, agents, keeper, others или id автора, несколько — через запятую; до "
+                "расчёта"))] = None,
             status: Annotated[list[str] | None, Field(description="статусы атомов; по умолчанию активные")] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
-            found = in_snapshot(conn, lambda: api.graph_roles(conn, scope=scope, owner=runtime.settings.agent,
-                                                           status=status))
+            found = in_snapshot(conn, lambda: api.graph_roles(conn, scope=scope, owner=_whose(caller, runtime),
+                                                              status=status))
             if ref in (None, ""):
                 return found
             node = next((n for n in found["nodes"] if n["ref"] == ref), None)
@@ -795,21 +831,29 @@ def build(runtime: Runtime) -> MCPServer:
             ref: Annotated[str, Field(description="atm: перехода из amemo_graph_roles")],
             ctx: Context,
             snapshot: Annotated[str | None, Field(description="snapshot сводки; другой — snapshot_stale")] = None,
-            scope: Annotated[str | None, Field(description="all (по умолчанию), mine или ai")] = None,
+            scope: Annotated[str | None, Field(description="как у amemo_graph_roles")] = None,
             status: Annotated[list[str] | None, Field(description="статусы атомов; по умолчанию активные")] = None,
             lang: Lang = None) -> CallToolResult:
         return await call(ctx, lambda conn, caller: in_snapshot(conn, lambda: api.graph_bridge(
-            conn, ref, scope=scope, owner=runtime.settings.agent, status=status, snapshot=snapshot)),
+            conn, ref, scope=scope, owner=_whose(caller, runtime), status=status, snapshot=snapshot)),
             where=ref, lang=lang)
 
     @server.tool(annotations=WRITE, description=(
-        "Записать пакет: proposals [{target, payload, record_id?}], links, reason; проходит автопроверку, <private> "
-        "вырезается. Атом: label до 80 знаков — предмет; утверждение с числами и LaTeX — в начало body; codes — "
-        "обозначения; tags — сфера; объекты — в about. / Submit a batch through the check."))
+        "Записать пакет с проверкой. Сначала прочитайте skill://amemo-remember/SKILL.md. Текст в body, факты "
+        "отдельно с about. При первом упоминании дайте ссылку на запись, а если её нет, создайте в этом же пакете. / "
+        "Submit a batch. Read the skill first. Text in body, facts in separate records with about. "
+        "Link each thing on first mention and create missing records in the same batch."))
     async def amemo_submit(
-            proposals: Annotated[list[dict[str, Any]], Field(description="[{target, payload, record_id?, base_revision?, distinct_from?}]; base_revision — номер ревизии из amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same name is a different thing")],
+            proposals: Annotated[list[dict[str, Any]], Field(description=(
+                "[{target: \"atom\", payload, record_id?, base_revision?, distinct_from?}]; payload: {kind, label, "
+                "summary_plain, body, content, about, codes, sources | basis}; <private> вырезается, label — предмет "
+                "до 80 знаков, summary_plain — одна фраза. base_revision — номер версии из "
+                "amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same "
+                "name is a different thing"))],
             ctx: Context,
-            links: Annotated[list[dict[str, Any]] | None, Field(description="тела связей")] = None,
+            links: Annotated[list[dict[str, Any]] | None, Field(description=(
+                "[{rel, src, dst, note?}]; part_of — only a real part of the same sort; \"speaks of\" is the field "
+                "about, not a link"))] = None,
             reason: Annotated[str | None, Field(description="причина пакета")] = None,
             crystal: Annotated[str | None, Field(description=(
                 "crystal of the new records (UUID); default: the crystal this project is bound to (.amemo.toml, "
@@ -819,7 +863,9 @@ def build(runtime: Runtime) -> MCPServer:
                                             bound=runtime.bound(caller.session) if caller.bindable else None)
             result = api.submit(conn, runtime.store, runtime.settings.docs, agent=caller.agent, proposals=proposals,
                                 links=links, reason=reason, activity=runtime.activity(conn, caller.session),
-                                provider=runtime.provider(), crystal=str(where) if where is not None else None)
+                                provider=runtime.provider(), crystal=str(where) if where is not None else None,
+                                outside=caller.run_principal is None,      # запуск службы — своя работа Каталиста
+                                tidy=True)
             # куда легли новые записи — агент видит кристалл в ответе (привязка проекта или явный crystal)
             return {**result, **({"crystal": str(where)} if where is not None else {})}
         return await call(ctx, work, write=True)
@@ -859,9 +905,9 @@ def build(runtime: Runtime) -> MCPServer:
                 targets = [str(c) for c in sorted(caller.scope.crystals, key=str)]
             else:
                 targets = [c["id"] for c in api.crystal_list(conn)["crystals"]]
-            return {"crystals": [api.crystal_news(conn, target, owner=owner, agent=caller.agent,
-                                                  everything=everything, topic=topic, limit=limit)
-                                 for target in targets]}
+            return {"crystals": [{**api.crystal_news(conn, target, owner=owner, agent=caller.agent,
+                                                     everything=everything, topic=topic, limit=limit),
+                                  **rights.access(target)} for target in targets]}
         return await call(ctx, work, lang=lang)
 
     @server.tool(annotations=SETTLE, description=(
@@ -895,8 +941,9 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, work, write=True)
 
     @server.tool(annotations=WRITE, description=(
-        "Смысловая проверка (навык amemo-verify): захватить пункты очереди, которые вправе решать модель — semantic, "
-        "не свой пакет; с телом и источниками. / Claim review items."))
+        "Только для сервера команды: взять чужие записи и сравнить их с источниками. На своём компьютере это делает "
+        "Каталист, список пуст. / Only for a team server: claim records of others to compare with their sources. On "
+        "the person's own computer Catalyst does it and the list is empty."))
     async def amemo_review_claim(
             ctx: Context,
             reasons: Annotated[list[str] | None, Field(description="причины пунктов, по умолчанию все доступные")] = None,
@@ -905,13 +952,16 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: {"items": api.review_claim(
             conn, agent=caller.agent, reasons=reasons, limit=limit)}, write=True)
 
-    @server.tool(annotations=WRITE, description="Вернуть захваченный пункт в очередь. / Release a claimed item.")
+    @server.tool(annotations=WRITE, description="Вернуть взятую запись в очередь сервера команды. / Release a "
+                 "claimed item of a team server.")
     async def amemo_review_release(item: Annotated[str, Field(description="id пункта")],
                                   ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.review_release(conn, item, agent=caller.agent), write=True)
 
     @server.tool(annotations=WRITE, description=(
-        "Решить захваченный пункт: outcome confirmed|refuted|partial|uncertain и confidence 0–1. / Resolve an item."))
+        "Только для сервера команды: ответить о взятой записи. confirmed — источник говорит то же; refuted — другое, "
+        "решит человек; иначе и при confidence ниже 0.8 — черновик. / Only for a team server: answer about a claimed "
+        "record. confirmed: the source says the same; refuted: something else, a person decides; otherwise a draft."))
     async def amemo_review_resolve(
             item: Annotated[str, Field(description="id пункта")],
             outcome: Annotated[str, Field(description="confirmed | refuted | partial | uncertain")],
@@ -922,10 +972,10 @@ def build(runtime: Runtime) -> MCPServer:
             conn, item, agent=caller.agent, outcome=outcome, confidence=confidence, note=note), write=True)
 
     @server.tool(annotations=READ, description=(
-        "Задачи агентам: свободные (open) и взятые вами — что разобрать (kind parse: объект и версия файла). Дальше — "
+        "Задачи агентам: свободные (open) и взятые вами — что разобрать (kind parse: документ и его версия). Дальше — "
         "amemo_task_claim. / Agent tasks: open ones and those you hold."))
     async def amemo_tasks(ctx: Context,
-                         object: Annotated[str | None, Field(description="только об этом объекте: UUID")] = None,
+                         object: Annotated[str | None, Field(description="только об этом файле: UUID")] = None,
                          limit: Annotated[int | None, Field(description="1–500, по умолчанию 500")] = None
                          ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: {"tasks": api.task_list(
@@ -968,8 +1018,9 @@ def build(runtime: Runtime) -> MCPServer:
                           write=True)
 
     @server.tool(annotations=READ, description=(
-        "Коды словаря с подписями: kind, property, rel, … (entity_class устарело: виды семьи object). "
-        "/ Vocabulary codes with labels."))
+        "Коды словаря с подписями: kind, property, rel, … "
+        "/ Vocabulary codes with labels. kind: with `start`, the text a new record begins with, and `properties`, "
+        "its fields."))
     async def amemo_vocab(scheme: Annotated[str, Field(description="схема: kind, property, rel, …")],
                          ctx: Context, crystal: Annotated[str | None, Field(
                              description="Crystal UUID. Defaults to the only granted crystal or the main crystal."
@@ -982,7 +1033,7 @@ def build(runtime: Runtime) -> MCPServer:
                 # Legacy stdio clients omit the UUID. The API still checks this
                 # default against the grant before opening the pinned schema.
                 selected = crystals.main_id(conn)
-            entries = api.vocab_entries(conn, scheme, crystal=selected)
+            entries = api.vocab_entries(conn, scheme, crystal=selected, templates=True)
             if caller.scope is not None:            # облачный чат: без понятий, которые знает только чужой кристалл
                 from .. import cloud_scope
                 entries = cloud_scope.vocab(conn, caller.scope, scheme, entries)
@@ -1004,7 +1055,7 @@ def build(runtime: Runtime) -> MCPServer:
         "Propose a typed edge between two exact current revisions for independent review. Linker runs only. "
         "Every call without dry_run creates a real proposal: never make probe or test calls; pass dry_run true to "
         "check. Returns pending, duplicate, exists (would_create with dry_run) or a refusal such as vetoed, "
-        "stale_revision, quote_not_found, quote_ambiguous or reason_placeholder."))
+        "stale_revision, quote_not_found, quote_ambiguous, reason_placeholder or cloud_record."))
     async def amemo_link_propose(
             rel: Annotated[Literal["answers", "refines", "example_of", "depends_on", "contradicts", "see_also"],
                            Field(description="relation code, direction src → dst")],
@@ -1047,7 +1098,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Page through every changed or new atom of this linker run's window, isolated atoms included. The server "
-        "records the progress; pass next as cursor until complete is true. Linker runs only."))
+        "records the progress; pass next as cursor until complete is true. by says who wrote the text (person, "
+        "program, me), was and now what changed since the last pass. Linker runs only."))
     async def amemo_link_changes(
             ctx: Context, cursor: Annotated[str | None, Field(description="next from the previous page")] = None,
             limit: Annotated[int, Field(ge=1, le=api.LINK_CHANGES_MAX)] = 50) -> CallToolResult:
@@ -1070,7 +1122,7 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Propose two live records of one named thing (one kind and crystal) that you are sure are duplicates though "
-        "their names differ, with one sentence why (linker only). The owner merges them or marks them different."))
+        "their names differ, with one sentence why (linker only). Another run of Catalyst decides about them."))
     async def amemo_duplicate_propose(
             a: Annotated[str, Field(description="atm: of one record")],
             b: Annotated[str, Field(description="atm: of the other record")],
@@ -1126,16 +1178,31 @@ def build(runtime: Runtime) -> MCPServer:
     # runner after the run finishes; amemo_review_resolve stays closed to run credentials (can_write is false) ---
 
     @server.tool(annotations=WRITE, description=(
-        "Your batch of the review queue (verifier runs only): the oldest semantic items, claimed for this run, and "
-        "the oldest items for the owner, each with the record and its source fragments. Call it once; a repeat call "
-        "returns the items not answered yet."))
+        "Your batch of the review queue (verifier runs only): the oldest records to compare with their sources, or "
+        "pairs of records that may be one thing, claimed for this run, each with its source fragments and the text "
+        "around them. Call it once; a repeat call returns the items not answered yet."))
     async def amemo_verify_queue(ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_queue(conn, principal=caller.run_principal))
 
     @server.tool(annotations=WRITE, description=(
-        "Record your verdict on a semantic item of your batch: confirmed, refuted, doubt (a one-sentence question "
-        "for the owner) or no_source. For confirmed and refuted give place {source: position, quote: a short exact "
-        "quote of that fragment}. It takes effect after the run; nothing is decided now."))
+        "Record your verdicts on the whole batch in one call (verifier runs only). A verdict that does not fit is "
+        "named in refused with its reason, the others stand: correct it and send only it again. They take effect "
+        "after the run; nothing is decided now."))
+    async def amemo_verify_portion(
+            verdicts: Annotated[list[dict[str, Any]], Field(description=(
+                "[{item, outcome, confidence, reason, place}]: item — id from amemo_verify_queue; outcome — confirmed, "
+                "refuted, doubt or no_source; confidence — 0-1, honestly; reason — one plain sentence in the owner's "
+                "language; place — for confirmed and refuted, not for a pair: {source: position, quote: a short exact "
+                "quote of the text you compared with}"))],
+            ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.verify_portion(
+            conn, principal=caller.run_principal, verdicts=verdicts))
+
+    # one item at a time: for the programs whose instructions are older than amemo_verify_portion
+    @server.tool(annotations=WRITE, description=(
+        "Record your verdict on an item of your batch: confirmed, refuted, doubt or no_source. For confirmed and "
+        "refuted give place {source: position, quote: a short exact quote of the text you compared with}. It takes "
+        "effect after the run; nothing is decided now."))
     async def amemo_verify_record(
             item: Annotated[str, Field(description="item id from amemo_verify_queue")],
             outcome: Annotated[Literal["confirmed", "refuted", "doubt", "no_source"], Field(description="verdict")],
@@ -1143,23 +1210,11 @@ def build(runtime: Runtime) -> MCPServer:
             reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
             ctx: Context,
             place: Annotated[dict[str, Any] | None,
-                             Field(description="{source: int, quote: exact text from that fragment}")] = None
+                             Field(description="{source: int, quote: exact text you compared with}")] = None
     ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_record(
             conn, principal=caller.run_principal, item=item, outcome=outcome, confidence=confidence, reason=reason,
             place=place))
-
-    @server.tool(annotations=WRITE, description=(
-        "Recommend a decision on a non-semantic item of your batch: accept or reject, sure true or false, one plain "
-        "sentence of reason. It changes nothing; the owner decides."))
-    async def amemo_review_recommend(
-            item: Annotated[str, Field(description="item id from amemo_verify_queue")],
-            recommendation: Annotated[Literal["accept", "reject"], Field(description="what the owner should do")],
-            sure: Annotated[bool, Field(description="true only when the record and its source leave no doubt")],
-            reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
-            ctx: Context) -> CallToolResult:
-        return await call(ctx, lambda conn, caller: api.review_recommend(
-            conn, principal=caller.run_principal, item=item, recommendation=recommendation, sure=sure, reason=reason))
 
     return server
 
@@ -1171,8 +1226,8 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
          "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
-         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
-         "amemo_references", "amemo_document")
+         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record",
+         "amemo_verify_portion", "amemo_references", "amemo_document")
 
 
 # --- /mcp службы ---
@@ -1204,6 +1259,7 @@ class ServiceRuntime(Runtime):
         self._settings = settings
         self.app = None
         self._open: collections.OrderedDict[str, tuple[str, float]] = collections.OrderedDict()
+        self._placed: collections.OrderedDict[str, str | None] = collections.OrderedDict()   # сессия → место по папке
 
     @property
     def settings(self) -> settings_.Settings:
@@ -1244,6 +1300,21 @@ class ServiceRuntime(Runtime):
     def issued_to(principal: str) -> str:
         return f"mcp:http:{principal}:"
 
+    def place(self, ctx: Context) -> str | None:
+        headers = ctx.request_context.request.headers
+        return seen.place(headers.get(seen.PLACE_HEADER)) or self._placed.get(headers.get(SESSION_HEADER))
+
+    def note_folder(self, ctx: Context, folder: str | None) -> None:
+        """Плагин до a20 места не называет: Claude Code внутри WSL выдаёт папка вида /home/… у службы в Windows."""
+        sid = ctx.request_context.request.headers.get(SESSION_HEADER)
+        if sid is None or sid in self._placed:
+            return
+        name = hostpath.distro(folder)
+        with self._lock:
+            self._placed[sid] = None if name is None else seen.WSL + name
+            while len(self._placed) > SESSIONS_KEPT:
+                self._placed.popitem(last=False)
+
     def caller(self, ctx: Context) -> Caller:
         request = ctx.request_context.request
         state = getattr(request, "scope", {}).get("state") or {}
@@ -1257,12 +1328,12 @@ class ServiceRuntime(Runtime):
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
             scope = _cloud_scope(state)
             return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner,
-                          bindable=scope is None, scope=scope)
+                          bindable=scope is None, scope=scope, grant=_grant_id(state))
         principal = _principal(state, agent)
         # A mounted widget can poll for hours while the agent is idle.
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
         return Caller(agent, can_write, self.open_label(principal, touch=touch), issued_to=self.issued_to(principal),
-                      run_principal=run, owner=owner, scope=_cloud_scope(state))
+                      run_principal=run, owner=owner, scope=_cloud_scope(state), grant=_grant_id(state))
 
 
 def _cloud_scope(state: dict):
@@ -1275,6 +1346,11 @@ def _cloud_scope(state: dict):
     return cloud_scope.Scope(frozenset(principal.crystals))
 
 
+def _grant_id(state: dict) -> uuid.UUID | None:
+    principal = state.get("cloud")
+    return None if principal is None else principal.grant_id
+
+
 
 
 def _scope_state(ctx) -> tuple[dict, Any]:
@@ -1283,7 +1359,7 @@ def _scope_state(ctx) -> tuple[dict, Any]:
 
 
 class _ServiceLog:
-    """Журнал «Подключений» для /mcp: агент из scope, X-Amemo-Probe — проверка, X-Amemo-Plugin — обвязка плагина."""
+    """Журнал «Приложений» для /mcp: агент из scope, X-Amemo-Probe — проверка, X-Amemo-Plugin — обвязка плагина."""
 
     @staticmethod
     def call_agent(ctx) -> str | None:
@@ -1365,12 +1441,12 @@ class HttpMcp:
         agent = self.agent(scope)
         team_principal = (scope.get("state") or {}).get("team")
         if not isinstance(agent, problems.Problem) and team_principal is not None:
-            from .session import _model_owner
+            from .access import Refusal
+            from .session import _model_name
 
-            # явное имя модели — только своё (access.model_owner); модель по умолчанию уникальна сама
-            taken = await anyio.to_thread.run_sync(_model_owner, self.runtime.app, team_principal, agent)
-            if taken is not None:
-                agent = problems.Problem(taken.status, taken.code, taken.detail)
+            # имя программы — с её участником (access.model_name); модель по умолчанию уникальна сама
+            named = await anyio.to_thread.run_sync(_model_name, self.runtime.app, team_principal, agent)
+            agent = problems.Problem(named.status, named.code, named.detail) if isinstance(named, Refusal) else named
         if isinstance(agent, problems.Problem):
             await problems.response(agent.status, agent.code, agent.detail)(scope, receive, send)
             return
@@ -1401,9 +1477,10 @@ class StdioRuntime(Runtime):
     после этого ответа (разд. 2 п. 6.7 спецификации обновлений)."""
 
     def __init__(self, settings: settings_.Settings, *, agent: str, pool, base_id: str | None, provider=None,
-                 provider_chosen: bool = False, run_credential: str | None = None) -> None:
+                 provider_chosen: bool = False, run_credential: str | None = None, place: str | None = None) -> None:
         super().__init__()
         self.run_credential = run_credential   # checked against the database on every call (expiry, revocation)
+        self._place = place                    # amemo mcp --place: программа работает в WSL
         from ..ocfl_store import ObjectStore
 
         self.settings, self.agent, self.pool, self.base_id = settings, agent, pool, base_id
@@ -1415,7 +1492,7 @@ class StdioRuntime(Runtime):
         self.new_version: str | None = None
         self.next_version_check = time.monotonic() + VERSION_EVERY
         self.done: anyio.Event | None = None      # serve_stdio: событие «пора завершаться»
-        self.probing = os.environ.get(seen.PROBE_ENV) == "1"   # запущен проверкой «Подключений»: не обращение
+        self.probing = os.environ.get(seen.PROBE_ENV) == "1"   # запущен проверкой «Приложений»: не обращение
         self.exiting = False
 
     def connection(self):
@@ -1460,6 +1537,9 @@ class StdioRuntime(Runtime):
     def probe(self, ctx: Context) -> bool:
         return self.probing
 
+    def place(self, ctx: Context) -> str | None:
+        return self._place
+
     def caller(self, ctx: Context) -> Caller:
         if not self.run_credential:
             return Caller(self.agent, True, self.label, owner=self.settings.agent, bindable=True)
@@ -1474,7 +1554,7 @@ class StdioRuntime(Runtime):
 
 @contextlib.contextmanager
 def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready: Callable | None = None,
-               run_credential: str | None = None):
+               run_credential: str | None = None, place: str | None = None):
     """Пул и StdioRuntime для amemo mcp; ready(conn) — проверка, что база подготовлена (CLI: миграции)."""
     from psycopg_pool import ConnectionPool
 
@@ -1483,7 +1563,8 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
     if not settings_.MODEL.fullmatch(agent):
         raise ValueError(f"MCP agent {agent!r}: model:<name> is required")
     pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=STDIO_POOL[0], max_size=STDIO_POOL[1],
-                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp", configure=db.configure)
+                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp",
+                          configure=db.configure, reset=rights.forget)
     pool.open(wait=True, timeout=OPEN_TIMEOUT)
     try:
         with pool.connection() as conn:
@@ -1494,7 +1575,7 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
             db.seed_ids(conn)
             row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         yield StdioRuntime(settings, agent=agent, pool=pool, base_id=row[0] if row else None, provider=provider,
-                           run_credential=run_credential)
+                           run_credential=run_credential, place=place)
     finally:
         pool.close()
 

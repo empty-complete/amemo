@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { arrowNeighbour } from "../src/features/map/model";
+import { clip, LABEL_DEFAULT } from "../src/features/map/prefs";
 import graph from "../src/mocks/fixtures/graph-a3.json" with { type: "json" };
 
 type Point = { x: number; y: number };
@@ -71,7 +72,7 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
   page,
 }, testInfo) => {
   await observeProjection(page);
-  await page.goto(`./?center=${center}&f=object`);
+  await page.goto(`./?center=${center}`);
   const memoryMap = page.getByRole("application");
   await memoryMap.getByRole("button", { name: "3D", exact: true }).press("Enter");
   await expect.poll(async () => (await positions(page)).size).toBe(graph.nodes.length);
@@ -101,7 +102,6 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
       });
     })
     .toBe(true);
-  // The object family is highlighted. Dimmed atom neighbours still participate.
   const move = arrows
     .map((key) => ({ key, id: arrowNeighbour(center, neighbours, screen, key) }))
     .find(({ id }) => id?.startsWith("atm:"));
@@ -128,13 +128,25 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
   });
 });
 
-test("2D arrows still follow graph edges from the centered record", async ({ page }) => {
-  await page.goto(`./?center=${center}&f=object`);
+test("2D arrows follow graph edges and paint the new selection on the next frame", async ({ page }) => {
+  await page.goto(`./?center=${center}`);
   const memoryMap = page.getByRole("application");
-  await expect(memoryMap.locator("canvas").first()).toBeVisible();
+  const canvas = memoryMap.locator("canvas").first();
+  await expect(canvas).toBeVisible();
   await memoryMap.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => selected(page)).toBe(center);
+  await canvas.evaluate((el) => {
+    const ctx = (el as HTMLCanvasElement).getContext("2d");
+    const card = document.querySelector(".home__card");
+    if (!ctx || !card) throw new Error("Missing map or selection");
+    const fill = ctx.fillText.bind(ctx);
+    ctx.fillText = (...args) => {
+      // The card is keyed by record. Only the first label after the selection changes counts.
+      if (!card.isConnected) el.dataset.firstLabel ??= args[0];
+      fill(...args);
+    };
+  });
   let destination = center;
   for (const key of arrows) {
     await page.keyboard.press(key);
@@ -142,6 +154,9 @@ test("2D arrows still follow graph edges from the centered record", async ({ pag
     if (destination !== center) break;
   }
   expect(neighbours.has(destination)).toBe(true);
+  const next = graph.nodes.find((n) => n.ref === destination);
+  if (!next) throw new Error("Missing neighbour");
+  await expect(canvas).toHaveAttribute("data-first-label", clip(next.label, LABEL_DEFAULT));
   await expect(memoryMap).toBeFocused();
 });
 

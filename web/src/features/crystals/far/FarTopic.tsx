@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
+import { dayText } from "../../../ui/format";
 import { RegionState } from "../../../ui/RegionState";
 import { farApi } from "./api";
 import "./i18n/load";
@@ -52,13 +53,7 @@ export function FarTopic({
   const items = [...page.items, ...more];
   const next = more.length ? cursor : page.next_cursor;
   if (!items.length) return <p className="far__strip">{t("far.nothing")}</p>;
-  const day = (v?: string | null) =>
-    v
-      ? new Date(v).toLocaleDateString(i18n.language, {
-          day: "numeric",
-          month: "short",
-        })
-      : "";
+  const day = (v?: string | null) => (v ? dayText(v, i18n.language, { month: "short" }) : "");
   const showMore = async () => {
     setBusy(true);
     try {
@@ -70,8 +65,8 @@ export function FarTopic({
     }
   };
   return (
-    <div className="far__group">
-      <ul className="far__list">
+    <div className="far__group far__topic">
+      <ul className="setlist far__list">
         {items.map((item) => (
           <li key={item.wire}>
             <Link to="/far/$crystal/$wire" params={{ crystal, wire: item.wire }}>
@@ -81,7 +76,7 @@ export function FarTopic({
         ))}
       </ul>
       {next && (
-        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void showMore()}>
+        <Button size="sm" variant="outline" isPending={busy} onPress={() => void showMore()}>
           {t("far.more")}
         </Button>
       )}
@@ -98,9 +93,9 @@ export function FarRecent({ crystal }: { crystal: string }) {
   const items = recent.data?.items ?? [];
   if (!items.length) return null;
   return (
-    <div className="far__group">
+    <div className="setblock far__group">
       <h2>{t("far.recent")}</h2>
-      <ul className="far__list">
+      <ul className="setlist far__list">
         {items.map((item) => (
           <li key={item.wire}>
             <Link to="/far/$crystal/$wire" params={{ crystal, wire: item.wire }}>

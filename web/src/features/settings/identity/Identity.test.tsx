@@ -1,15 +1,20 @@
-// «Мой id» and «Личный ключ» in Settings, Profile (net-5): every state of the two rows and every window. No «Проверить»
-// in «Ввести ключ»; the page of a server has no field for a secret.
+// «Личный ключ» in Settings, Profile (net-5): every state of the row and every window; the number stands on the Pass
+// Card above it. No «Проверить» in «Ввести ключ»; the page of a server has no field for a secret.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { ApiError } from "../../../api/errors";
 import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
 import { keyMock, SAMPLE_IDS, SAMPLE_PASSWORD, SAMPLE_WORDS, sampleKeyFile } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
+import { noKey } from "../../../mocks/people";
 import { renderWithApp } from "../../../test/render";
+import { resetQueue } from "../../write/submitQueue";
+import { UndoToasts } from "../../write/UndoToast";
 import { SettingsView } from "../SettingsView";
 import { shownId } from "./api";
+import { outcomeOf } from "./EnterKey";
 
 const asLocal = () =>
   server.use(
@@ -29,32 +34,45 @@ function picker(answer: "write" | "cancel") {
   return written;
 }
 
+// every test names the key it begins with; without a word — there is none yet
+beforeEach(noKey);
 afterEach(() => {
+  act(() => resetQueue());
   localStorage.clear();
   delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
 });
 
 async function profile() {
   asLocal();
-  await renderWithApp(<SettingsView />);
+  await renderWithApp(
+    <>
+      <SettingsView />
+      <UndoToasts />
+    </>,
+  );
   return screen.getByRole("region", { name: "Профиль" });
 }
 
-const keyRow = async (region: HTMLElement) =>
-  (await within(region).findByText("Личный ключ", { selector: ".settings__label" })).closest(
-    ".settings__row",
-  ) as HTMLElement;
+const keyRow = async (region: HTMLElement) => {
+  const name = /^(Личный ключ|Нет Pass Card)$/;
+  const label = await within(region).findByText(name, { selector: ".settings__label" });
+  return label.closest(".settings__row") as HTMLElement;
+};
 
-test("no key: «нет» · «Сделать» · «Ввести», no «Мой id»; «Сделать» shows the id and «не сохранён»", async () => {
+test("without a key there is one warning and one way to make the Pass Card", async () => {
   const user = userEvent.setup();
   const region = await profile();
   const row = await keyRow(region);
-  expect(within(row).getByText("нет")).toBeInTheDocument();
-  expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
+  expect(row).toHaveTextContent("Нет Pass Card");
+  expect(row.querySelector('[data-tone="warning"]')).toBeInTheDocument();
+  expect(within(region).queryByRole("button", { name: "Подписать" })).toBeNull();
+  expect(within(row).queryByRole("button", { name: "Ввести" })).toBeNull();
   await user.click(within(row).getByRole("button", { name: "Сделать" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
-  expect(within(region).getByText("Мой id")).toBeInTheDocument();
-  expect(within(region).getByText(shownId(SAMPLE_IDS.made))).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "Pass Card" });
+  expect(db.key.state).toBe("none");
+  await user.click(within(dialog).getByRole("button", { name: "Подписать" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Готово" }));
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(within(region).getByRole("button", { name: "Сохранить" })).toBeInTheDocument();
   expect(db.key.state).toBe("open");
 });
@@ -68,7 +86,18 @@ test("a server names an id of this person: «Ключ на другом комп
   expect(within(row).queryByRole("button", { name: "Сделать" })).toBeNull();
   expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
   await user.click(within(row).getByRole("button", { name: "Сделать новый" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
+});
+
+test("a key found elsewhere during signing can be entered without making another", async () => {
+  const user = userEvent.setup();
+  const region = await profile();
+  await user.click(await within(region).findByRole("button", { name: "Сделать" }));
+  const dialog = await screen.findByRole("dialog", { name: "Pass Card" });
+  Object.assign(db.key, { state: "absent", id: SAMPLE_IDS.made });
+  await user.click(within(dialog).getByRole("button", { name: "Подписать" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Ввести" }));
+  expect(await screen.findByRole("dialog", { name: "Ввести ключ" })).toBeInTheDocument();
 });
 
 test("«Это вы?» — the name, the id and one «Да»: the id is of this computer now, its key stays there", async () => {
@@ -78,13 +107,13 @@ test("«Это вы?» — the name, the id and one «Да»: the id is of this 
   keyMock.asks = [{ kind: "made_on", crystal, name: "Рабочий", id: SAMPLE_IDS.file, shown }];
   const region = await profile();
   const row = await keyRow(region);
-  expect(await within(row).findByText("Ваш id сделан на «Рабочий». Это вы?")).toBeInTheDocument();
+  expect(await within(row).findByText("Ваш номер сделан на «Рабочий». Это вы?")).toBeInTheDocument();
   expect(within(row).getByText(shown)).toBeInTheDocument();
   expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
   expect(db.key.state).toBe("none"); // nothing is taken before the press
   await user.click(within(row).getByRole("button", { name: "Да" }));
-  expect(await within(region).findByText("не на этом компьютере")).toBeInTheDocument();
-  expect(within(region).getByText(shown)).toBeInTheDocument();
+  expect(await within(region).findByText("На другом компьютере")).toBeInTheDocument();
+  expect(await within(region).findByText(shown)).toBeInTheDocument();
   expect(keyMock.sent).toEqual([{ path: "id", body: { crystal, id: SAMPLE_IDS.file, yes: true } }]);
 });
 
@@ -96,7 +125,7 @@ test("crystals that name different ids: each with its crystal, no «Да», «В
   ];
   keyMock.asks = asks.map((a) => ({ kind: "made_on" as const, name: "Рабочий", ...a }));
   const row = await keyRow(await profile());
-  expect(await within(row).findByText("Кристаллы называют разные id")).toBeInTheDocument();
+  expect(await within(row).findByText("Кристаллы называют разные номера")).toBeInTheDocument();
   for (const a of asks) {
     expect(within(row).getByText(a.shown)).toBeInTheDocument();
     expect(within(row).getByText(a.crystal_name)).toBeInTheDocument();
@@ -105,20 +134,21 @@ test("crystals that name different ids: each with its crystal, no «Да», «В
   expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
 });
 
-test("a new key on the first computer: the id without its key here asks again, «Да» takes the new one", async () => {
+// absent: a new key was made on the first computer; open: the key made here is known to nobody yet (loose)
+test.each(["absent", "open"] as const)("the id here is %s: «Да» takes the one asked about", async (state) => {
   const user = userEvent.setup();
-  Object.assign(db.key, { state: "absent", id: SAMPLE_IDS.made });
+  Object.assign(db.key, { state, id: SAMPLE_IDS.made });
   const shown = shownId(SAMPLE_IDS.file);
   keyMock.asks = [{ kind: "made_on", crystal: "c1", name: "Рабочий", id: SAMPLE_IDS.file, shown }];
   const region = await profile();
   const row = await keyRow(region);
-  expect(await within(row).findByText("Ваш id сделан на «Рабочий». Это вы?")).toBeInTheDocument();
+  expect(await within(row).findByText("Ваш номер сделан на «Рабочий». Это вы?")).toBeInTheDocument();
   await user.click(within(row).getByRole("button", { name: "Да" }));
   await waitFor(() => expect(within(row).queryByRole("button", { name: "Да" })).toBeNull());
-  expect(within(region).getByText(shown)).toBeInTheDocument();
+  expect(await within(region).findByText(shown)).toBeInTheDocument();
 });
 
-test("«Сохранить»: short and different passwords are refused here, the file is written, then «сохранён»", async () => {
+test("a key save checks both passwords and shows one «Сохранено» after writing the file", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   const written = picker("write");
   const user = userEvent.setup();
@@ -126,10 +156,15 @@ test("«Сохранить»: short and different passwords are refused here, th
   await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("heading", { name: "Сохранить ключ" })).toBeInTheDocument();
-  expect(within(dialog).getByText("Ключ только у вас. Потеряете — сделаете новый.")).toBeInTheDocument();
-  const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
+  expect(within(dialog).getByText(/^amemo-key-.+\.json$/)).toBeInTheDocument();
+  const password = within(dialog).getByLabelText("Пароль");
+  const again = within(dialog).getByLabelText("Ещё раз");
+  expect(password).toHaveAccessibleName("Пароль");
+  expect(dialog.querySelector("label button")).toBeNull();
   await user.type(password, "липа-Кедр");
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("Ещё 3 знака");
+  const error = within(dialog).getByRole("alert");
+  expect(error).toHaveTextContent("Ещё 3 знака");
+  expect(password.closest(".keydlg__field")).toContainElement(error);
   await user.type(password, "-47-ольха");
   await user.type(again, "другой-пароль-1");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Пароли разные");
@@ -138,13 +173,14 @@ test("«Сохранить»: short and different passwords are refused here, th
   await user.type(again, SAMPLE_PASSWORD);
   await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   const file = `amemo-key-${shownId(SAMPLE_IDS.made).slice(0, 4)}.json`;
-  expect(await within(region).findByText(`Сохранено: ${file}`)).toBeInTheDocument();
+  expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+  expect(within(region).queryByText(/^Сохранено/)).toBeNull();
   expect(written).toEqual([file]);
   expect(db.key.state).toBe("locked");
-  expect(within(region).getByText(/^сохранён 24 декабря/)).toBeInTheDocument();
+  expect(within(region).getByText(/^Сохранён 24 декабря/)).toBeInTheDocument();
 });
 
-test("a cancelled save window changes nothing: the key stays «не сохранён»", async () => {
+test("a cancelled save window changes nothing: the key stays «Не сохранён»", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   picker("cancel");
   const user = userEvent.setup();
@@ -158,6 +194,11 @@ test("a cancelled save window changes nothing: the key stays «не сохран
   await vi.waitFor(() => expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeEnabled());
   expect(db.key.state).toBe("open");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(within(dialog).getByText("Набранное пропадёт.")).toBeInTheDocument();
+  expect(password).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  expect(password).toHaveValue(SAMPLE_PASSWORD);
 });
 
 test("a saved key gives the same file again without fields", async () => {
@@ -165,7 +206,8 @@ test("a saved key gives the same file again without fields", async () => {
   const written = picker("write");
   const user = userEvent.setup();
   const region = await profile();
-  await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
+  await user.click(await within(region).findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Сохранить ещё раз" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).queryByLabelText(/Пароль/)).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
@@ -178,49 +220,57 @@ test("«12 слов»: only for a saved key; the password, the words and the id,
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "12 слов" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Записать 12 слов" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Пароль"), "не-тот-пароль-1{Enter}");
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Пароль не подходит");
   await user.clear(within(dialog).getByLabelText("Пароль"));
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
-  expect(await within(dialog).findByText("Запишите слова и id.")).toBeInTheDocument();
-  expect(within(dialog).getByText(`Id: ${shownId(SAMPLE_IDS.made)}`)).toBeInTheDocument();
+  expect(await within(dialog).findByText(shownId(SAMPLE_IDS.made))).toBeInTheDocument();
   expect(within(dialog).getAllByRole("listitem")).toHaveLength(12);
-  await user.click(within(dialog).getByRole("button", { name: "Дальше" }));
+  await user.click(within(dialog).getByRole("button", { name: "Записано" }));
+  expect(within(dialog).getByRole("button", { name: "Проверить" })).toBeDisabled();
   await user.type(await within(dialog).findByLabelText("Слово 3"), SAMPLE_WORDS[2]);
   await user.type(within(dialog).getByLabelText("Слово 7"), "zoo");
   await user.type(within(dialog).getByLabelText("Слово 12"), SAMPLE_WORDS[11]);
-  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Слово 7 не то");
   await user.clear(within(dialog).getByLabelText("Слово 7"));
   await user.type(within(dialog).getByLabelText("Слово 7"), SAMPLE_WORDS[6]);
-  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(db.key.state).toBe("locked");
 });
 
-test("the menu of an open key has no «12 слов»", async () => {
+test("the menu of an open key has no «12 слов» and copies the whole number", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  expect(await screen.findByRole("menuitem", { name: "Ввести ключ" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Ввести другой ключ" })).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "Новый ключ" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "12 слов" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Записать 12 слов" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("menuitem", { name: "Скопировать номер" }));
+  expect(await within(region).findByText("Номер скопирован")).toBeInTheDocument();
+  expect(await navigator.clipboard.readText()).toBe(shownId(SAMPLE_IDS.made));
 });
 
 test("«Ввести ключ» by words: the own-key line, no «Проверить», «Ваш?», then «Подключить» writes", async () => {
   const user = userEvent.setup();
   const region = await profile();
-  await user.click(await within(region).findByRole("button", { name: "Ввести" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await enterWindow(user, region);
   expect(within(dialog).getByText(/^Только свой ключ · личных записей здесь: \d+$/)).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Файл" })).toBeInTheDocument();
   // the file mode is open from the start: its own button opens the picker, the tab only switches
   expect(within(dialog).getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
   expect(within(dialog).queryByRole("button", { name: /Проверить|Готово/ })).not.toBeInTheDocument();
+  const mark = dialog.querySelector(".keydlg__tabs .chosen-mark");
+  expect(mark).not.toHaveAttribute("hidden");
   await user.click(within(dialog).getByRole("button", { name: "12 слов" }));
+  expect(dialog.querySelector(".chosen-mark")).toBe(mark);
+  expect(dialog.querySelector('[aria-pressed="true"]')).toHaveAttribute("data-pill-key", "words");
+  expect(within(dialog).getAllByText("12 слов")).toHaveLength(1);
+  expect(within(dialog).getByRole("button", { name: "12 слов" })).not.toHaveClass("button--primary");
   const field = within(dialog).getByRole("textbox", { name: "12 слов" });
   await user.type(field, "abandon кот");
   await user.tab();
@@ -228,10 +278,10 @@ test("«Ввести ключ» by words: the own-key line, no «Провери�
   await user.clear(field);
   await user.type(field, SAMPLE_WORDS.join(" "));
   await user.tab();
-  expect(await within(dialog).findByText(`Id ${shownId(SAMPLE_IDS.entered)}. Ваш?`)).toBeInTheDocument();
+  expect(await within(dialog).findByText(`Номер ${shownId(SAMPLE_IDS.entered)}. Ваш?`)).toBeInTheDocument();
   expect(db.key.state).toBe("none"); // nothing is written before «Подключить»
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(db.key.id).toBe(SAMPLE_IDS.entered);
 });
 
@@ -240,7 +290,7 @@ test("«Ввести ключ» by a file: the id of the file, the password, «�
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Ввести другой ключ" }));
   const dialog = await screen.findByRole("dialog");
   const file = new File([JSON.stringify(sampleKeyFile(SAMPLE_IDS.renewed))], "amemo-key.json", {
     type: "application/json",
@@ -262,7 +312,7 @@ test("another file may be chosen after the first: its own id, no old password, n
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Ввести другой ключ" }));
   const dialog = await screen.findByRole("dialog");
   await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile(SAMPLE_IDS.renewed));
   await user.type(await within(dialog).findByLabelText("Пароль"), "не-тот-пароль-1{Enter}");
@@ -279,8 +329,7 @@ test("another file may be chosen after the first: its own id, no old password, n
 test("not a key file is refused before any password", async () => {
   const user = userEvent.setup();
   const region = await profile();
-  await user.click(await within(region).findByRole("button", { name: "Ввести" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await enterWindow(user, region);
   await user.upload(
     within(dialog).getByLabelText("Файл ключа"),
     new File(["hello"], "notes.json", { type: "application/json" }),
@@ -296,17 +345,18 @@ test("«Новый ключ»: the two lines, then a new id and the former one u
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
   await user.click(await screen.findByRole("menuitem", { name: "Новый ключ" }));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Новые записи получат новый id.")).toBeInTheDocument();
-  expect(within(dialog).getByRole("checkbox", { name: "Прежний украден" })).not.toBeChecked(); // net-6
+  expect(within(dialog).getByText("Новые записи получат новый номер.")).toBeInTheDocument();
+  expect(within(dialog).getByText(/Прежний ключ не сохранён/)).toBeInTheDocument();
+  expect(within(dialog).getByRole("checkbox", { name: "Прежний ключ украден" })).not.toBeChecked(); // net-6
   await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
   expect(await within(region).findByText(shownId(SAMPLE_IDS.renewed))).toBeInTheDocument();
   expect(within(region).getByText(`раньше: ${shownId(SAMPLE_IDS.made).slice(0, 4)}`)).toBeInTheDocument();
 });
 
 test.each([
-  ["missing", "Ключа здесь нет", ["Ввести ключ", "Новый ключ"]],
-  ["absent", "не на этом компьютере", []],
-  ["no_work", "На этом компьютере не работает", []],
+  ["missing", "Ключа здесь нет", ["Ввести", "Ещё"]],
+  ["absent", "На другом компьютере", ["Ввести", "Ещё"]],
+  ["no_work", "Здесь не работает", []],
 ] as const)("state %s: «%s»", async (state, text, buttons) => {
   Object.assign(db.key, { state, id: state === "no_work" ? null : SAMPLE_IDS.made });
   const region = await profile();
@@ -321,9 +371,9 @@ test("the page of a server: one line in Profile, no key row, no field for a secr
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, role: "member" })));
   await renderWithApp(<SettingsView />);
   const region = screen.getByRole("region", { name: "Профиль" });
-  expect(await within(region).findByText("Ключ вводят в своём amemo")).toBeInTheDocument();
+  expect(await within(region).findByText("Вы вошли как")).toBeInTheDocument();
+  expect(within(region).queryByText("Личный ключ")).toBeNull();
   expect(within(region).queryByRole("button", { name: "Сделать" })).not.toBeInTheDocument();
-  expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
   expect(within(region).queryByLabelText(/Пароль|12 слов|Файл ключа/)).not.toBeInTheDocument();
   expect(keyMock.opened).toBe(0);
 });
@@ -331,7 +381,8 @@ test("the page of a server: one line in Profile, no key row, no field for a secr
 // --- review of net-5b: each repair has a test that fails without it ---
 
 async function enterWindow(user: ReturnType<typeof userEvent.setup>, region: HTMLElement) {
-  await user.click(await within(region).findByRole("button", { name: "Ввести" }));
+  await user.click(await within(region).findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
   return screen.findByRole("dialog");
 }
 
@@ -345,7 +396,7 @@ test("the main path «ключ из файла»: the file, the password, Enter,
   const dialog = await enterWindow(user, region);
   await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
-  const line = `Id ${shownId(SAMPLE_IDS.file)} · Анна · 412 записей`;
+  const line = `Номер ${shownId(SAMPLE_IDS.file)} · Анна · 412 записей`;
   expect(await within(dialog).findByRole("status")).toHaveTextContent(line);
   expect(within(dialog).queryByText("Лаборатория")).not.toBeInTheDocument(); // rows come after the key is written
   expect(db.key.state).toBe("none");
@@ -398,20 +449,27 @@ test("the crystals of the key file: «Подключить» each at the address
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
   await within(dialog).findByRole("status");
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(dialog).findByText("Сад: подключён")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Подключён: Сад")).toBeInTheDocument();
   expect(asked).toEqual([]); // nothing goes out before the press of a row
   const rows = within(dialog).getAllByRole("button", { name: "Подключить" });
   expect(rows).toHaveLength(2);
   await user.click(rows[0] as HTMLElement);
-  expect(await within(dialog).findByText("Лаборатория: подключён")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Подключён: Лаборатория")).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(dialog).findByText("Кухня: ждёт администратора")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Ждёт администратора: Кухня")).toBeInTheDocument();
   expect(asked).toEqual([
     { url: "https://lab.example", crystal: "11111111-1111-4111-8111-111111111111" },
     { url: "https://kitchen.example", crystal: "22222222-2222-4222-8222-222222222222" },
   ]);
   await user.click(within(dialog).getByRole("button", { name: "Готово" }));
   expect(await within(region).findByText(shownId(SAMPLE_IDS.file))).toBeInTheDocument();
+});
+
+test("«Подключить» of the key file: a wrong clock is not a closed access", () => {
+  const e = (extra: Record<string, unknown>) =>
+    new ApiError(400, "x", undefined, "proof_invalid", undefined, extra);
+  expect(outcomeOf(e({ reason: "clock" }))).toBe("clock");
+  expect(outcomeOf(e({}))).toBe("closed");
 });
 
 test("a key file without a name: the line leaves the name out", async () => {
@@ -422,7 +480,7 @@ test("a key file without a name: the line leaves the name out", async () => {
   await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
   expect(await within(dialog).findByRole("status")).toHaveTextContent(
-    new RegExp(`^Id ${shownId(SAMPLE_IDS.file)}$`),
+    new RegExp(`^Номер ${shownId(SAMPLE_IDS.file)}$`),
   );
 });
 
@@ -448,7 +506,7 @@ test("the password checks itself a second after the last character, with the who
     await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
     await user.type(within(dialog).getByLabelText("Пароль"), SAMPLE_PASSWORD); // no Enter, no leaving the field
     await act(() => vi.advanceTimersByTimeAsync(1100));
-    expect(await within(dialog).findByRole("status")).toHaveTextContent(`Id ${shownId(SAMPLE_IDS.file)}`);
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(`Номер ${shownId(SAMPLE_IDS.file)}`);
     expect(within(dialog).getByRole("button", { name: "Подключить" })).toBeEnabled();
   } finally {
     vi.useRealTimers();
@@ -462,7 +520,7 @@ test("a pasted password checks itself with the pasted text", async () => {
   await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
   await user.click(within(dialog).getByLabelText("Пароль"));
   await user.paste(SAMPLE_PASSWORD);
-  expect(await within(dialog).findByRole("status")).toHaveTextContent(`Id ${shownId(SAMPLE_IDS.file)}`);
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(`Номер ${shownId(SAMPLE_IDS.file)}`);
   expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -477,7 +535,7 @@ test("a quiet check refused because another one runs is tried again", async () =
     await user.type(within(dialog).getByLabelText("Пароль"), SAMPLE_PASSWORD);
     await act(() => vi.advanceTimersByTimeAsync(1100)); // busy
     await act(() => vi.advanceTimersByTimeAsync(1100)); // the timer armed again
-    expect(await within(dialog).findByRole("status")).toHaveTextContent(`Id ${shownId(SAMPLE_IDS.file)}`);
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(`Номер ${shownId(SAMPLE_IDS.file)}`);
   } finally {
     vi.useRealTimers();
   }
@@ -512,13 +570,15 @@ test("five wrong passwords: «Подождите минуту», no English on t
 });
 
 test("a key made in another tab: «Сделать» reads the Profile again and says nothing", async () => {
-  keyMock.refuse.make = { status: 409, code: "key_exists" };
   const user = userEvent.setup();
   const region = await profile();
   const row = await keyRow(region);
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made }); // the other tab
   await user.click(within(row).getByRole("button", { name: "Сделать" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "Pass Card" });
+  await user.click(within(dialog).getByRole("button", { name: "Подписать" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Готово" }));
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(within(region).queryByText(/Уже решено|already/)).not.toBeInTheDocument();
 });
 
@@ -527,14 +587,14 @@ test("the ten minutes ran out while the words were written: back to the password
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "12 слов" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Записать 12 слов" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
-  await user.click(await within(dialog).findByRole("button", { name: "Дальше" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Записано" }));
   for (const n of [3, 7, 12])
     await user.type(within(dialog).getByLabelText(`Слово ${n}`), SAMPLE_WORDS[n - 1] ?? "");
   keyMock.refuse["words/check"] = { status: 403, code: "window" };
-  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   expect(await within(dialog).findByLabelText("Пароль")).toBeInTheDocument();
   expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 });
@@ -560,8 +620,8 @@ test("GET /identity fails: the error line with «Повторить» brings the
       "*/api/v1/identity",
       () =>
         HttpResponse.json(
-          { type: "about:blank", title: "Forbidden", status: 403, code: "person_required" },
-          { status: 403, headers: { "content-type": "application/problem+json" } },
+          { type: "about:blank", title: "x", status: 503, code: "db_unavailable" },
+          { status: 503, headers: { "content-type": "application/problem+json" } },
         ),
       { once: true },
     ),
@@ -572,10 +632,10 @@ test("GET /identity fails: the error line with «Повторить» brings the
   expect(await keyRow(region)).toBeInTheDocument();
 });
 
-test("a saved date that is not a date shows nothing instead of failing the Profile", async () => {
+test("the key is still marked saved when its date cannot be read", async () => {
   // a leap second is a date-time to the contract and an Invalid Date to the browser
   Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-31T23:59:60Z" });
   const region = await profile();
   const row = await keyRow(region);
-  expect(within(row).getByText(/^сохранён\s*$/)).toBeInTheDocument();
+  expect(row.querySelector(".setvalue")).toHaveTextContent(/^Сохранён$/);
 });

@@ -117,7 +117,8 @@ def test_turning_off_the_old_copy_of_a_rebuilt_server_keeps_texts_the_new_one_la
     code = team.invite(server, member=b.uid)["code"]
     _rebuilt_server(monkeypatch, server)
     remote.add(b.conn, "https://rebuilt.example", code, agent=b.agent, rebuilt=True)
-    assert sync.plan(b.conn, "team", "disable")["only_here"] == 1
+    plan = sync.plan(b.conn, "team", "disable")
+    assert (plan["only_here"], plan["removed"]) == (1, plan["records"] - 1)
     sync.disable(b.conn, "team", confirm=True, agent=b.agent)
     assert labels(b.conn, w) == ["Написано в облаке за неделю"]           # the text is still here
 
@@ -321,8 +322,8 @@ def test_the_base_walk_stops_at_an_old_style_accepted_proposal_that_was_main(ser
     records.decide(kb, "atom", uuid.UUID(d["revision"]), True, agent=world["admin"]["agent"])
     assert kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0] == \
         uuid.UUID(d["revision"])
-    base = review._base_body(kb, "atom", rid, {"base_revision_id": d["revision"]})
-    assert base["body"]["ru"] == "A\nB\nZ"                              # D itself, not the revision before it
+    texts, proven = review._texts(kb, "atom", rid, {"base_revision_id": d["revision"]})
+    assert proven and [text["body"]["ru"] for text in texts] == ["A\nB\nZ"]     # D itself, not the revision before it
 
 
 # --- fixes-server-5 ---

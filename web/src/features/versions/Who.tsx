@@ -1,24 +1,24 @@
-// The author of a version dot or line: the person's name (or «вы»), with the «AI» bubble when an agent wrote for them.
+// The author of a version in the grey words of the whole program: «Анна», «Claude Code (Анна)», «Вы» when nobody is
+// named; of a text written together — «Борис, вместе: Анна».
 import { useTranslation } from "react-i18next";
-import type { components } from "../../api/schema";
-import { Author } from "../../ui/Author";
-import { personName } from "./words";
+import type { VersionNode } from "../../api/queries/versions";
+import { AUTHOR_SLOT, WithAuthor, Writer } from "../../ui/Author";
+import "./i18n/load";
 
-type VersionPerson = components["schemas"]["VersionPerson"];
+function One({ who }: Pick<VersionNode, "who">) {
+  const { t } = useTranslation();
+  const { agent, name, uid, num, label, others } = who;
+  if (others || (!agent && !name)) {
+    const word = t(others ? "versions.others" : "versions.you");
+    return <>{word.charAt(0).toUpperCase() + word.slice(1)}</>;
+  }
+  const person = name ? { uid: uid ?? undefined, name, num, label } : undefined;
+  return <Writer agent={agent ?? "person:"} person={person} />;
+}
 
-export function Who({ who }: { who: VersionPerson | null | undefined }) {
-  const { t, i18n } = useTranslation();
-  if (!who) return null;
-  return (
-    <Author
-      name={personName(t, who)}
-      person={
-        who.name && who.uid ? { uid: who.uid, name: who.name, num: who.num, label: who.label } : undefined
-      }
-      agent={who.others ? null : who.agent}
-      model={who.observed_model}
-      effort={who.effort}
-      lang={i18n.language}
-    />
-  );
+export function Who({ node: { who, together } }: { node: VersionNode }) {
+  const { t } = useTranslation();
+  if (!together) return <One who={who} />;
+  const names = [...together.with, ...(together.more ? [t("versions.others")] : [])].join(", ");
+  return <WithAuthor text={t("versions.with", { who: AUTHOR_SLOT, names })} author={<One who={who} />} />;
 }

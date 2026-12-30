@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { chooseValue, selectButton, selectValue } from "../select";
+import { openFile } from "./documents";
 
 async function selectFiles(
   page: Page,
@@ -37,7 +38,7 @@ test("a source and an attachment survive a reload and open their own pinned file
   const field = form(page).getByRole("textbox").first();
   const thought = "После переноса датчика стало меньше помех";
   await field.fill(thought);
-  await selectFiles(page, "Добавить файлы", [evidence, readings]);
+  await selectFiles(page, "Добавить файл", [evidence, readings]);
   const source = selectButton(form(page), "Роль файла полевой-журнал.txt");
   await chooseValue(page, source, "source");
   await form(page).getByLabel("Цитата").fill("Датчик подняли на два метра.");
@@ -54,28 +55,24 @@ test("a source and an attachment survive a reload and open their own pinned file
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(200);
   const [{ ref }] = (await response.json()).records;
-  await page.getByRole("link", { name: "Открыть запись", exact: true }).click();
+  await page.locator(".capture-receipt a").click();
   const record = await (await page.request.get(`/api/v1/records/${ref}`)).json();
   expect(record.attachments).toHaveLength(1);
   expect(record.payload.sources).toHaveLength(1);
   expect(record.payload.sources[0].object).not.toBe(record.attachments[0].object);
   expect(record.payload.sources[0].quote).toBe("Датчик подняли на два метра.");
-  const extra = page.getByRole("region", { name: "Вложения" }).getByRole("link", { name: /замеры.csv/ });
-  await expect(extra).toBeVisible();
-  expect(await (await page.request.get((await extra.getAttribute("href")) ?? "")).body()).toEqual(
-    readings.buffer,
-  );
-  await page
-    .getByRole("region", { name: "Источники", exact: true })
-    .getByRole("button", { name: /полевой-журнал.txt/ })
-    .click();
-  const sourceFile = page
-    .getByRole("complementary", { name: "Источник" })
-    .getByRole("link", { name: "Открыть файл" });
-  await expect(sourceFile).toBeVisible();
-  expect(await (await page.request.get((await sourceFile.getAttribute("href")) ?? "")).body()).toEqual(
-    evidence.buffer,
-  );
+  /** The line of a file on the page of the record → the file beside it → its own page → the bytes behind «Открыть». */
+  const opened = async (name: RegExp) => {
+    await openFile(page, name);
+    const file = page
+      .getByRole("region", { name: "Файл", exact: true })
+      .getByRole("link", { name: "Открыть" });
+    await expect(file).toBeVisible();
+    return (await page.request.get((await file.getAttribute("href")) ?? "")).body();
+  };
+  expect(await opened(/замеры\.csv/)).toEqual(readings.buffer);
+  await page.goBack();
+  expect(await opened(/полевой-журнал\.txt/)).toEqual(evidence.buffer);
 });
 
 test("file-only mobile capture safely retries a lost reply and reuses the upload", async ({ page }) => {
@@ -91,7 +88,7 @@ test("file-only mobile capture safely retries a lost reply and reuses the upload
   page.on("request", (r) => {
     if (r.method() === "POST" && r.url().endsWith("/api/v1/objects")) uploads++;
   });
-  await selectFiles(page, "Add files", [file]);
+  await selectFiles(page, "Add a file", [file]);
   const save = form(page).getByRole("button", { name: "Remember", exact: true });
   await expect(save).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -104,18 +101,15 @@ test("file-only mobile capture safely retries a lost reply and reuses the upload
     await route.abort("failed");
   });
   await save.click();
-  const retry = form(page).getByRole("button", { name: "Retry", exact: true });
-  await expect(retry).toBeVisible();
-  await page.reload();
-  await expect(selectValue(selectButton(form(page), `Role for ${file.name}`))).toHaveValue("attachment");
+  await expect(form(page).getByText("Waiting for connection: 1")).toBeVisible();
   const replay = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit"));
-  await retry.click();
+  await page.reload();
   expect(await (await replay).json()).toMatchObject({ replayed: true, records: [{ ref: savedRef }] });
   expect(uploads).toBe(1);
   const record = await (await page.request.get(`/api/v1/records/${savedRef}`)).json();
   expect(record.payload.label.en).toBe(file.name);
   expect(record.attachments[0].label).toBe(file.name);
-  await expect(page.getByRole("link", { name: "Open note", exact: true })).toBeVisible();
+  await expect(form(page).getByText("Waiting for connection: 1")).toHaveCount(0);
 });
 
 test("if the device already delivered the text, saving its attachment updates that same note", async ({
@@ -123,7 +117,7 @@ test("if the device already delivered the text, saving its attachment updates th
 }) => {
   await page.goto("./");
   await form(page).getByRole("textbox").fill("План выездного наблюдения");
-  await selectFiles(page, "Добавить файлы", [
+  await selectFiles(page, "Добавить файл", [
     { name: "trip-list.txt", mimeType: "text/plain", buffer: Buffer.from("anemometer") },
   ]);
   await expect(selectValue(selectButton(form(page), "Роль файла trip-list.txt"))).toHaveValue("attachment");
@@ -140,7 +134,7 @@ test("if the device already delivered the text, saving its attachment updates th
     await route.continue();
   });
   await form(page).getByRole("button", { name: "Запомнить" }).click();
-  const open = page.getByRole("link", { name: "Открыть запись", exact: true });
+  const open = page.locator(".capture-receipt a");
   await expect(open).toBeVisible();
   await expect(open).toHaveAttribute("href", new RegExp(encodeURIComponent(priorRef)));
   const record = await (await page.request.get(`/api/v1/records/${priorRef}`)).json();
@@ -167,10 +161,10 @@ test("Ctrl+N on the map cites a page of the selected PDF", async ({ page }) => {
       Buffer.from(`\n% ${randomUUID()}\n`),
     ]),
   };
-  await selectFiles(page, "Добавить файлы", [file]);
+  await selectFiles(page, "Добавить файл", [file]);
   // a document is a source from the start (П6.21)
   await expect(selectValue(selectButton(sheet, "Роль файла station-manual.pdf"))).toHaveValue("source");
-  const done = sheet.getByRole("button", { name: "Готово" });
+  const done = sheet.getByRole("button", { name: "Запомнить" });
   await sheet.getByLabel("Цитата").fill("Данные");
   await expect(done).toBeDisabled();
   const quote = "Данные передаются по линии RS-485 раз в минуту.";

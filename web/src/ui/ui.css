@@ -1,3 +1,25 @@
+/* The filled button. Every button has the corner of --radius (HeroUI's own: styles/heroui.css); a pill is a chip */
+.pillbtn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--s-md);
+  border-radius: var(--radius);
+  background: var(--press);
+  color: var(--press-ink);
+  font-size: var(--t-label);
+  font-weight: 600;
+  text-decoration: none;
+}
+.pillbtn:hover {
+  opacity: 0.9;
+}
+/* a button that cannot be pressed yet does not look like one that can */
+.pillbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .muted {
   color: var(--muted);
   font-size: var(--t-label);
@@ -10,7 +32,7 @@
   padding: 0 var(--s-xs);
   border-radius: 6px;
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--foreground);
   white-space: nowrap;
 }
@@ -58,20 +80,26 @@
   display: grid;
   gap: var(--s-sm);
   justify-items: start;
-  padding: var(--s-xl) var(--s-lg);
+  padding: var(--s-xl) 0;
   color: var(--muted);
   font-size: var(--t-label);
   max-width: 60ch;
+}
+.region-msg[data-inline] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  max-width: none;
+}
+.region-msg[data-inline] p {
+  margin: 0;
 }
 .skeleton-row {
   height: 56px;
   border-radius: 10px;
   background: var(--surface-secondary);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .skeleton-row {
-    animation: amemo-pulse 1.4s var(--ease) infinite;
-  }
+  animation: amemo-pulse 1.4s var(--ease) infinite;
 }
 @keyframes amemo-pulse {
   50% {
@@ -119,31 +147,75 @@
   left: -6px;
 }
 
-/* кружок «i» с пояснением (InfoTip): всплывает по наведению, фокусу и нажатию */
+/* The round sign (ui/InfoTip.tsx): «i» of a hint in a ring, «!» of a warning and of a fault on a filled one. The
+   letter is text, of a font of two letters drawn exactly in the middle of their square (tools/marks_font.py), so
+   it stands the same in every system and theme. The setup window takes fonts only as files, hence no-inline */
+@font-face {
+  font-family: "amemo Marks";
+  src: url("./marks.woff2?no-inline") format("woff2");
+}
+.roundsign {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+}
+.roundsign::before {
+  content: "i";
+  font:
+    400 1.25rem / 1 "amemo Marks",
+    sans-serif;
+}
+.roundsign[data-tone="info"] {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.roundsign[data-tone="warning"] {
+  background: var(--warn-sign);
+  /* yellow alone is pale on white: the ring is as dark as the words */
+  box-shadow: inset 0 0 0 1px var(--warn);
+  color: var(--warn-sign-ink);
+}
+.roundsign[data-tone="error"] {
+  background: var(--bad);
+  color: var(--bad-ink);
+}
+.roundsign:is([data-tone="warning"], [data-tone="error"])::before {
+  content: "!";
+}
+
+/* the sign as a button with its words (InfoTip): they come on hover, on focus and on a press */
 .infotip {
   position: relative;
   display: inline-flex;
   vertical-align: middle;
 }
 .infotip__btn {
+  position: relative;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 1.75rem;
+  height: 1.75rem;
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: transparent;
+  border-radius: 50%;
+  background: none;
   color: var(--muted);
   cursor: help;
-  transition:
-    background-color var(--dur-micro) var(--ease),
-    color var(--dur-micro) var(--ease);
+  transition: color var(--dur-micro) var(--ease);
 }
 .infotip__btn:hover,
 .infotip[data-open] .infotip__btn {
-  background: var(--surface-secondary);
   color: var(--foreground);
+}
+@media (max-width: 40rem) {
+  /* a finger gets 44 px, the sign keeps its size */
+  .infotip__btn::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
 }
 /* closed, the bubble takes no room at all (a hidden absolute box would still widen a scrolling sheet); the text
    stays in the DOM for aria-describedby */
@@ -154,20 +226,33 @@
   left: 0;
   display: none;
   width: max-content;
-  max-width: min(24rem, calc(100vw - 2 * var(--s-md)));
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--radius);
+  max-width: min(20rem, calc(100vw - 2 * var(--s-md)));
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.625rem;
   background: var(--overlay);
   color: var(--overlay-foreground);
   box-shadow: var(--overlay-shadow);
-  font-size: var(--t-meta);
+  font-size: var(--t-label);
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.25rem;
   text-align: start;
+  /* no last line of one short word */
+  text-wrap: pretty;
   white-space: normal;
-  transition: opacity var(--dur-micro) var(--ease);
+  /* it slides, and does not grow: InfoTip measures its width as it opens */
+  --from: calc(var(--mv-shift) / -2);
+  transition:
+    opacity var(--dur-micro) ease-out,
+    translate 300ms var(--sp-pop);
+}
+.infotip__line {
+  display: block;
+}
+.infotip__text b {
+  font-weight: 600;
 }
 .infotip[data-place="above"] .infotip__text {
+  --from: calc(var(--mv-shift) / 2);
   top: auto;
   bottom: calc(100% + 6px);
 }
@@ -181,22 +266,63 @@
 @starting-style {
   .infotip[data-open] .infotip__text {
     opacity: 0;
+    translate: 0 var(--from);
+  }
+}
+.infotip__text[data-exiting] {
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+}
+/* the words of a state and their small mark (Why.tsx): the sentences begin where the words do, in one line where the
+   window has room for it */
+.why {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.why__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.why > .infotip {
+  position: static;
+  flex-shrink: 0;
+}
+.why .infotip__btn {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.why .roundsign {
+  width: 1rem;
+  height: 1rem;
+}
+.why .roundsign::before {
+  font-size: 1rem;
+}
+.why .infotip__text {
+  top: calc(100% + 4px);
+  max-width: calc(100vw - 1rem);
+}
+.why .infotip__line {
+  display: inline;
+}
+@media (max-width: 44rem) {
+  /* a finger needs more than one sees; each sentence has a line of its own */
+  .why .infotip__btn::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
+  .why .infotip__line {
+    display: block;
   }
 }
 
-/* подсказка у кнопки-значка (Tooltip макета): тёмная плашка без стрелки, текст meta-medium */
-.icontip {
-  max-width: min(24rem, calc(100vw - 16px));
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: 6px;
-  background: var(--foreground);
-  color: var(--background);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
 .iconbtn[data-focus-visible] {
   outline: 2px solid var(--focus);
   outline-offset: 0;
@@ -260,6 +386,12 @@
   background: var(--surface-tertiary);
   color: var(--foreground);
 }
+.apps__letter {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1;
+}
 .provmark[data-size="20"] {
   width: 20px;
   height: 20px;
@@ -296,8 +428,8 @@
   display: grid;
 }
 
-/* a pill that opens a menu panel (PillMenu): the crystal switcher and the author filter on every screen; 32 px,
-   round. An active filter is marked like a chosen one; the icon form stands in the side panel's foot. */
+/* a button that opens a menu panel (PillMenu): the crystal switcher and the author filter on every screen; 32 px. An
+   active filter is marked like a chosen one; the icon form stands in the side panel's foot. */
 .crysel {
   display: inline-flex;
   align-self: center;
@@ -312,7 +444,7 @@
   height: 32px;
   padding: 0 var(--s-xs);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface-secondary);
   color: var(--ink-2);
   font: inherit;
@@ -352,14 +484,13 @@
 .crysel__btn[data-active] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 /* the icon form: a square icon button with the same states */
 .crysel__btn.crysel__btn--icon {
   justify-content: center;
   width: 32px;
   padding: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--muted);
 }
@@ -377,14 +508,14 @@
   width: 228px;
   max-width: calc(100vw - 16px);
   padding: var(--s-2xs);
-  border-radius: 14px;
+  border-radius: 0.625rem;
   background: var(--overlay);
   color: var(--overlay-foreground);
   box-shadow: var(--overlay-shadow);
   outline: none;
 }
 .crymenu__list {
-  max-height: 270px;
+  max-height: 17rem;
   overflow-y: auto;
   outline: none;
 }
@@ -392,18 +523,23 @@
   display: flex;
   align-items: center;
   gap: var(--s-xs);
-  min-height: 36px;
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: var(--radius);
+  min-height: 2.25rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.4375rem;
   color: var(--foreground);
   font-size: var(--t-label);
-  line-height: 20px;
+  line-height: 1.25rem;
   cursor: pointer;
   outline: none;
 }
 .crymenu__item[data-focused],
 .crymenu__item[data-hovered] {
-  background: var(--surface-secondary);
+  background: var(--select);
+}
+@media (max-width: 40rem) {
+  .crymenu__item {
+    min-height: 2.75rem;
+  }
 }
 /* the global focus outline (app.css) is drawn outside the entry and the scrolling list cuts it: opened with the pointer
    only the background shows; with the keyboard an inset ring that fits the entry, as on .crysel__btn */
@@ -420,22 +556,72 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.crymenu__name[data-tone="bad"] {
+  color: var(--bad);
+}
+.crymenu__note {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+/* the notes of a list end on one line, with the tick or without it */
+.crymenu__note:last-child {
+  margin-inline-end: calc(1rem + var(--s-xs));
+}
 
-/* Select (ui/Select.tsx): a form field like .fld or a filter pill like .crysel__btn; the menu is .crymenu */
+/* DayField (ui/DayField.tsx): the field and the mark of what is no day */
+.dayfld {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.dayfld > .fld {
+  width: 9.5rem;
+}
+
+/* Select (ui/Select.tsx): the face of a button, or a filter pill like .crysel__btn; the menu is .crymenu */
 .uisel {
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
 }
-.uisel__field {
+/* two classes: it is a .fld by its place in a form, not by its look */
+.uisel .uisel__field {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: var(--s-2xs);
   width: 100%;
-  text-align: start;
+  padding: 0 var(--s-xs);
+  border-color: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  font-weight: 600;
   cursor: pointer;
 }
-.uisel__field[data-focus-visible] {
+.uisel .uisel__field[data-hovered] {
+  background: var(--select);
+}
+/* the words stand in the true middle and give way to the arrow only when they are long */
+.uisel__field::before,
+.uisel__field::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+}
+.uisel__field::after {
+  min-width: 1.5rem;
+}
+.uisel__field > .uisel__value {
+  flex: 0 1 auto;
+}
+.uisel__field > .uisel__chev {
+  position: absolute;
+  inset: calc(50% - 0.5rem) 0.5625rem auto auto;
+}
+.uisel .uisel__field[data-focus-visible] {
   outline: 2px solid var(--focus);
   outline-offset: 0;
   border-color: transparent;
@@ -446,6 +632,7 @@
   cursor: default;
 }
 .uisel__pill[data-focus-visible] {
+  outline: none;
   box-shadow: inset 0 0 0 2px var(--focus);
 }
 .uisel__value {
@@ -456,22 +643,37 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the name itself is what is cut, so the hint of the program finds it (app/shell/Hint.tsx) */
+.uisel__value > .crymenu__name {
+  display: block;
+}
+.uisel__value > .crymenu__note {
+  display: none;
+}
 .uisel__chev {
   color: var(--muted);
+  transition: rotate 320ms var(--sp-pop);
 }
 .uisel[data-open] .uisel__chev {
   rotate: 180deg;
 }
 .uisel__menu {
   width: auto;
-  min-width: max(var(--trigger-width), 160px);
-  max-width: min(360px, calc(100vw - 16px));
+  --menu-room: calc(100dvw - var(--s-md));
+  min-width: min(max(var(--trigger-width), 160px), var(--menu-room));
+  max-width: min(360px, var(--menu-room));
+  overflow-y: auto;
+}
+.uisel__find > .fld {
+  width: 100%;
+  margin-bottom: var(--s-2xs);
 }
 .uisel__header {
-  padding: var(--s-2xs) var(--s-xs) 0;
+  padding: var(--s-xs) 0.625rem var(--s-3xs);
   color: var(--muted);
   font-size: var(--t-meta);
-  font-weight: 500;
+  line-height: 1.125rem;
+  font-weight: 600;
 }
 
 /* Check (ui/Check.tsx): a drawn box; the ring only for the keyboard */
@@ -493,9 +695,6 @@
   border-radius: 4px;
   background: var(--field-background);
   color: var(--background);
-  transition:
-    background-color var(--dur-micro) var(--ease),
-    border-color var(--dur-micro) var(--ease);
 }
 .uicheck[data-hovered] .uicheck__box {
   border-color: var(--foreground);
@@ -524,15 +723,44 @@ input[type="number"]::-webkit-outer-spin-button {
   margin: 0;
 }
 
-/* Radios (ui/Radios.tsx): the checkbox look with a round box and a dot */
+/* Radios (ui/Radios.tsx): one of several, rows of 56 px in one frame, each with a circle, a name and a second line; the
+   short choices of a form stand in one line without a frame */
 .uiradios {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-xs);
+  overflow: clip;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
 }
 .uiradios--row {
-  flex-flow: row wrap;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--s-xs) var(--s-md);
+}
+.uiradio {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: var(--s-sm);
+  min-height: 56px;
+  padding: var(--s-xs) var(--s-sm);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.uiradio + .uiradio {
+  border-top: 1px solid var(--separator);
+}
+.uiradio[data-hovered] {
+  background: var(--surface-secondary);
+}
+.uiradio__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.uiradio__detail {
+  grid-column: 2;
+  min-width: 0;
+  color: var(--ink-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .uicheck__box--round {
   border-radius: 50%;
@@ -557,7 +785,7 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   font: inherit;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-align: start;
   cursor: pointer;
   outline: none;
@@ -570,14 +798,26 @@ input[type="number"]::-webkit-outer-spin-button {
   box-shadow: 0 0 0 2px var(--focus);
 }
 .uifold__chev {
-  transition: rotate var(--dur-micro) var(--ease);
+  transition: rotate 300ms var(--sp-pop);
 }
 /* only its own chevron: a closed fold inside an open one keeps pointing to the side */
 .uifold[data-expanded] > .uifold__head .uifold__chev {
   rotate: 90deg;
 }
-.uifold__panel {
+.uifold__in {
+  display: flow-root;
   padding-top: var(--s-xs);
+}
+/* Unfold (ui/Fold.tsx): the same block under a button that stands elsewhere */
+.unfold {
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr);
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.unfold__in {
+  min-width: 0;
+  min-height: 0;
 }
 .uicheck--chip {
   gap: var(--s-2xs);
@@ -595,7 +835,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .uicheck--chip[data-selected] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 .uicheck--chip[data-focus-visible] {
   box-shadow: inset 0 0 0 2px var(--focus);
@@ -633,6 +873,7 @@ input[type="number"]::-webkit-outer-spin-button {
   flex-shrink: 0;
 }
 .uifilter__count {
+  font-variant-numeric: tabular-nums;
   min-width: 18px;
   padding: 0 var(--s-3xs);
   border-radius: 999px;
@@ -667,18 +908,26 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .uifilter__chip {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: var(--s-3xs);
   height: 28px;
   padding: 0 var(--s-3xs) 0 var(--s-xs);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--select);
   color: var(--foreground);
   font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.uifilter__chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .uifilter__chip button {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 20px;
   height: 20px;
@@ -689,31 +938,31 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   cursor: pointer;
 }
-.uifilter__chip button:hover {
-  background: var(--surface-tertiary);
-  color: var(--foreground);
+.uifilter__chip > button:last-child {
+  position: relative;
+}
+.uifilter__chip > button:last-child::after {
+  content: "";
+  position: absolute;
+  inset: var(--filter-hit, 0);
+}
+@media (pointer: coarse) {
+  .uifilter__chip {
+    --filter-hit: -12px -8px;
+  }
+}
+[data-w="slim"] .uifilter__chip {
+  --filter-hit: -12px -8px;
+}
+@media (hover: hover) {
+  .uifilter__chip button:hover {
+    background: var(--surface-tertiary);
+    color: var(--foreground);
+  }
 }
 .uifilter__chip button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
-}
-.uifilter__group {
-  display: grid;
-  gap: var(--s-2xs);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: var(--t-label);
-}
-.uifilter__group legend {
-  padding: 0;
-  margin-bottom: var(--s-2xs);
-  color: var(--muted);
-}
-.uifilter__group .filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs);
 }
 .uifilter__row > *,
 .uifilter__row .suggest__wrap,
@@ -722,67 +971,138 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .uifilter__row .fld {
   width: 100%;
+  border-color: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.uifilter__row .suggest__wrap {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+/* the list of tags is wider than its field: it grows to the left, over the names of the rows, not out of the page */
+.uifilter__row .suggest {
+  right: 0;
+  left: auto;
+}
+@media (max-width: 40rem) {
+  .modal__in .uifilter__row :is(.fld, .chipbtn) {
+    height: 2.75rem;
+  }
 }
 
-/* Choice: one value of a few, rows with a tick (ui/Choice.tsx) */
-.choice {
+/* A field of a form (ui/Field.tsx): its name over it, what is wrong with it in one red line under it */
+.uifield {
   display: grid;
-  gap: var(--s-3xs);
+  gap: var(--s-2xs);
+  min-width: 0;
 }
-.choice__head {
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.choice__opt {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: start;
-  column-gap: var(--s-xs);
-  min-height: 40px;
-  padding: var(--s-xs) var(--s-sm);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.choice__opt[data-hovered] {
-  background: var(--surface-secondary);
-}
-.choice__opt[data-selected] {
-  border-color: var(--foreground);
-}
-.choice__opt[data-focus-visible] {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.choice__opt[data-disabled] {
-  opacity: 0.5;
-  cursor: default;
-}
-.choice__mark {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--muted);
-  border-radius: 50%;
-}
-.choice__opt[data-selected] .choice__mark {
-  border-color: var(--foreground);
-}
-.choice__name {
-  font-weight: 500;
-}
-.choice__detail {
-  grid-column: 2;
+.uifield > :first-child {
   color: var(--ink-2);
   font-size: var(--t-label);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
-@media (pointer: coarse) {
-  .choice__opt {
-    min-height: 44px;
+.uifield__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+/* the mark does not push the field away from its name */
+.uifield__name > .infotip {
+  margin-block: -0.25rem;
+}
+.uifield [aria-invalid] {
+  border-color: var(--danger);
+}
+/* the red words of a fault never stand without the round sign (ui/InfoTip.tsx), which is drawn before them */
+.fielderr,
+.modal__in .fielderr {
+  position: relative;
+  margin: 0;
+  padding-inline-start: 1.625rem;
+  color: var(--bad);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+:is(span, small).fielderr {
+  display: inline-block;
+  max-width: 100%;
+}
+.fielderr:not(:empty)::before {
+  content: "!" / "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--bad);
+  color: var(--bad-ink);
+  font:
+    400 1.25rem / 1 "amemo Marks",
+    sans-serif;
+  text-align: start;
+}
+
+/* The first line of a record under its name (ui/FirstLine.tsx) */
+.firstline {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The bar of a choice (ui/ChoiceBar.tsx): it stays in view while the list scrolls. A deed that does not fit stands on
+   a second line that is not drawn */
+.choicebar {
+  position: sticky;
+  z-index: 2;
+  /* in a narrow window the page goes under the head of the program (app/shell/shell.css) */
+  top: var(--page-top, 0px);
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-sm);
+  padding: var(--s-xs) 0;
+  background: var(--surface);
+  box-shadow: 0 1px var(--separator);
+}
+.choicebar__n {
+  flex: none;
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.choicebar__deeds {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  min-width: 0;
+  max-height: 2.25rem;
+  overflow: clip;
+  overflow-clip-margin: var(--s-2xs);
+}
+.choicebar__cut {
+  visibility: hidden;
+}
+@media (max-width: 40rem) {
+  /* above the status bar of the phone, not under it */
+  .choicebar {
+    position: fixed;
+    z-index: 3;
+    inset: auto 0 var(--status-height, 0px);
+    height: 56px;
+    margin: 0;
+    padding: 0 var(--s-md);
+    border-top: 1px solid var(--separator);
+    box-shadow: none;
+  }
+  .main__in:has(.choicebar:not([data-inline])) {
+    padding-bottom: calc(56px + var(--s-md));
+  }
+  /* «Перенесено · Отменить» of the deed before stands above the bar, not over its buttons */
+  body:has(.choicebar:not([data-inline])) .undo-stack {
+    bottom: calc(var(--status-height, 32px) + 56px + var(--s-sm));
   }
 }
 
@@ -817,9 +1137,97 @@ input[type="number"]::-webkit-outer-spin-button {
   text-decoration: underline;
 }
 
-/* net-11: the one mark at the name of the author («Автор не подтверждён», «Новый id · дата») */
+/* net-11: the one mark at the name of the author («Автор не подтверждён», «Новый номер · дата») */
 .author__check {
   color: var(--warning, var(--danger));
   font-size: 0.85em;
   white-space: nowrap;
+}
+
+/* Меню папки, записи и «Ещё». */
+.palette.stepmenu,
+.crymenu.fmenu {
+  width: 17rem;
+  max-width: calc(100vw - 1rem);
+  max-height: min(60vh, calc(100dvh - 1rem));
+  padding: var(--s-2xs);
+  border-radius: 0.625rem;
+}
+.fmenu__row,
+.palette__opt:is(.stepmenu__row, .stepmenu__back) {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-align: start;
+  cursor: pointer;
+  outline: none;
+}
+.stepmenu__row .palette__label {
+  flex: 1;
+}
+.fmenu__row:focus,
+.stepmenu .palette__opt:is([data-hovered], [data-focused]) {
+  background: var(--hover);
+}
+.fmenu__list[data-keys] .fmenu__row:focus,
+.stepmenu .palette__opt[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+@media (pointer: coarse) {
+  .fmenu__row,
+  .stepmenu .palette__opt {
+    min-height: 2.75rem;
+  }
+}
+[data-w="slim"] :is(.fmenu__row, .stepmenu .palette__opt) {
+  min-height: 2.75rem;
+}
+.stepmenu__row[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.stepmenu__row > svg {
+  color: var(--muted);
+}
+.fmenu__line,
+.stepmenu__line {
+  height: 1px;
+  margin: var(--s-3xs) var(--s-xs);
+  border: 0;
+  background: var(--separator);
+}
+.stepmenu__step {
+  outline: none;
+}
+.palette__opt.stepmenu__back {
+  color: var(--muted);
+}
+.palette.stepmenu--wide,
+.palette.stepmenu:has(.stepmenu__in) {
+  width: 20rem;
+}
+.stepmenu__why {
+  margin: 0;
+}
+.stepmenu__in {
+  padding: var(--s-2xs) var(--s-xs) var(--s-xs);
+  font-size: var(--t-label);
+}
+
+/* a source under an answer or a change: the whole row is its link */
+.chat-source {
+  display: block;
+  padding-block: var(--s-xs);
+  color: var(--link);
+  overflow-wrap: anywhere;
 }

@@ -27,9 +27,12 @@ describe("DocumentLines", () => {
       }),
     );
     await renderWithApp(<DocumentLines crystal="c1" documents={{ changed: 300, newer: 12, look: 3 }} />);
-    expect(screen.getByText("Документы: 300 изменено")).toBeInTheDocument();
-    expect(screen.getByText("Документы: 12 новее")).toBeInTheDocument();
-    expect(screen.getByText("Нужно посмотреть: 3")).toBeInTheDocument();
+    expect(screen.getByText("Документы изменены у вас: 300")).toBeInTheDocument();
+    expect(screen.getByText("Документы новее в кристалле: 12")).toBeInTheDocument();
+    expect(screen.getByText("Документы, нужно посмотреть: 3")).toBeInTheDocument();
+    // the button of a line stands where every row of the settings has it
+    const send = screen.getByRole("button", { name: "Отправить" });
+    expect(send.closest(".settings__row > .settings__ctl")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Отправить" }));
     expect(sent).toEqual([{ action: "send_cards" }]);
     expect(await screen.findByText("Отправлено: 300.")).toBeInTheDocument();
@@ -70,6 +73,6 @@ describe("DocumentLines", () => {
 
   it("shows nothing without differing cards", async () => {
     await renderWithApp(<DocumentLines crystal="c1" documents={{ changed: 0, newer: 0, look: 0 }} />);
-    expect(screen.queryByTestId("document-lines")).toBeNull();
+    expect(document.querySelector(".settings__row")).toBeNull();
   });
 });

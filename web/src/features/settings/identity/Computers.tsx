@@ -1,48 +1,126 @@
 // «Компьютеры» in Settings, Profile (net-6; spec 2026-12-24-amemo-person-keys-design, «Строка «Компьютеры»»): one row
-// per computer key of this person — this one, the others with «Отозвать», «Ноутбук ваш?» with «Да» and «Нет», revoked
-// ones. It replaces «Мои устройства» of «Команда»: there a link says where the computers are now.
+// per computer key — this one, the others with «Отозвать», a new one with its code and revoked ones.
+// «Мои устройства» of a cloud crystal name only what opens that crystal.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
-import { type Computer, type Identity, keyError, withWindow } from "./api";
+import { dayText } from "../../../ui/format";
+import { Icon } from "../../../ui/icons";
+import { Leaving } from "../../../ui/Leaving";
+import { MovingRows, shortOrder } from "../../../ui/motion/RowsMove";
+import { Fault, Group, Item } from "../Row";
+import { AddComputer } from "./AddComputer";
+import { type Computer, IDENTITY, type Identity, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
-import { RevokeComputer, type RevokeResult } from "./RevokeComputer";
+import type { RevokeResult } from "./RevokeComputer";
+
+export const computerName = (c: Computer) => c.label || c.key.slice(0, 4);
+
+type Instruction = Pick<Identity, "uid" | "id"> & {
+  key: string;
+  crystal: string;
+  name: string;
+  after: number;
+  seen: boolean;
+};
+
+const sameProfile = (note: Instruction, me: Identity) => note.uid === me.uid && note.id === me.id;
+
+function useInstructions(me: Identity) {
+  const query = useQueryClient();
+  const read = useRef(0);
+  const [notes, setNotes] = useState<Instruction[]>([]);
+  // A detached server also answers "unknown" and never appears in waiting. Only a GET after the
+  // instruction can establish that it was pending, even when the response is identical to the last one.
+  useEffect(() => {
+    return query.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated") return;
+      const { action, query: profile } = event;
+      if (profile.queryKey.length !== 1 || profile.queryKey[0] !== IDENTITY[0]) return;
+      if (action.type === "fetch") read.current += 1;
+      if (action.type !== "success" || action.manual) return;
+      const current = query.getQueryData<Identity>(IDENTITY);
+      if (!current) return;
+      const reading = read.current;
+      setNotes((old) => {
+        if (!old.length) return old;
+        return old.flatMap((note) => {
+          if (reading <= note.after || !sameProfile(note, current)) return [note];
+          const row = current.computers?.find((c) => c.key === note.key);
+          if (!row?.waiting || (row.state !== "closed" && row.state !== "revoked")) return [note];
+          if (row.waiting.includes(note.name) || row.waiting.includes(note.crystal)) {
+            return [{ ...note, seen: true }];
+          }
+          return note.seen ? [] : [note];
+        });
+      });
+    });
+  }, [query]);
+
+  const remember = (key: string, results: RevokeResult["crystals"]) => {
+    const after = read.current;
+    const next = results
+      .filter((x) => x.state === "unknown")
+      .map(({ crystal, name }) => ({ uid: me.uid, id: me.id, key, crystal, name, after, seen: false }));
+    setNotes((old) => [
+      ...old.filter(
+        (note) =>
+          !sameProfile(note, me) ||
+          note.key !== key ||
+          !results.some((x) => x.crystal === note.crystal && x.state !== "waiting"),
+      ),
+      ...next,
+    ]);
+  };
+  return { notes: notes.filter((note) => sameProfile(note, me)), remember };
+}
 
 export function Computers({
   me,
   onChange,
-  onNewKey,
+  onRevoke,
 }: {
   me: Identity;
   /** the Profile changed: read GET /identity again */
   onChange: () => void;
-  /** «Новый ключ» from the result of «Отозвать»; stolen — the key lay open on that computer */
-  onNewKey: (stolen: boolean) => void;
+  onRevoke: (computer: Computer) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [revoking, setRevoking] = useState<Computer | null>(null);
+  const { notes, remember } = useInstructions(me);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
-  // «Да» with a saved key (locked): the password signs the statement, as in «Отозвать»
+  // «Впустить» with a saved key (locked): the password signs the statement, as in «Отозвать»
   const [asking, setAsking] = useState<Computer | null>(null);
   const [password, setPassword] = useState("");
+  const close = () => {
+    setPassword("");
+    setAsking(null);
+  };
   const rows = me.computers ?? [];
-  if (rows.length === 0) return null;
+  if (!rows.length) return <AddComputer keyState={me.key?.state ?? "none"} />;
   const date = (at?: string | null) => {
     const d = at ? new Date(at) : null;
-    return d && !Number.isNaN(d.getTime())
-      ? new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "long" }).format(d)
-      : "";
+    return d && !Number.isNaN(d.getTime()) ? dayText(d, i18n.language) : "";
   };
-  const name = (c: Computer) => c.label || c.key.slice(0, 4);
   // the name is whatever that computer called itself: only the same code on both screens shows it is one's own
-  const code = (c: Computer) => (
-    <span className="keycomp__code">
-      <code>{c.shown}</code>
-      <span className="muted">{t("identity.compare")}</span>
-    </span>
-  );
+  const question = (c: Computer) => {
+    const clean = computerName(c)
+      .replace(/[\p{Quotation_Mark}\p{Cf}]/gu, "")
+      .replace(/[\s\p{Cc}]+/gu, " ")
+      .trim();
+    const chars = Array.from(clean || c.key.slice(0, 4));
+    const name = chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : chars.join("");
+    return (
+      <>
+        {t("identity.is_yours", { name })}{" "}
+        <span className="keycomp__shown">
+          <code dir="ltr">{c.shown}</code>?
+        </span>
+      </>
+    );
+  };
   const yes = async (c: Computer, pass?: string) => {
     if (pass === undefined && me.key?.state === "locked") {
       setPassword("");
@@ -60,7 +138,7 @@ export function Computers({
           }),
         ),
       );
-      setAsking(null);
+      close();
       onChange();
     } catch (e) {
       setFailure(keyError(e, t));
@@ -68,8 +146,8 @@ export function Computers({
       setBusy("");
     }
   };
-  // «Повторить»: the closing that met no connection goes again (a crystal in brief has no exchange that would repeat
-  // it). No password: a cancel signed before goes with it
+  // «Повторить» also covers a refusal by a reachable server. A crystal in brief has no background exchange.
+  // No password: a cancel signed before goes with it.
   const retry = async (c: Computer) => {
     setBusy(c.key);
     setFailure("");
@@ -82,8 +160,7 @@ export function Computers({
           }),
         ),
       );
-      const there = (out as unknown as RevokeResult).crystals.filter((x) => x.state === "unknown");
-      setFailure(there.map((x) => t("identity.close_there", { crystal: x.name })).join(" · "));
+      remember(c.key, (out as unknown as RevokeResult).crystals);
       onChange();
     } catch (e) {
       setFailure(keyError(e, t));
@@ -91,125 +168,105 @@ export function Computers({
       setBusy("");
     }
   };
-  const line = (c: Computer) => {
-    switch (c.state) {
-      case "this":
-        // «Да» was said here: the computer with the key answers «ваш?»
-        if (c.waits_for) return t("identity.waits_for", { name: name(c), other: c.waits_for });
-        return t("identity.this_one", { name: name(c), date: date(c.since) });
-      case "ask":
-        return t("identity.is_yours", { name: name(c) });
-      case "revoked":
-        return `${name(c)} · ${t("identity.revoked_at", { date: date(c.revoked) })}`;
-      case "closed":
-        return `${name(c)} · ${t("identity.closed")}`;
-      default:
-        return t("identity.other", { name: name(c), date: date(c.since) });
+  const since = (c: Computer) => {
+    if (c.state === "revoked" || c.state === "closed") {
+      const revoked = c.state === "revoked" && t("identity.revoked_at", { date: date(c.revoked) });
+      if (!c.waiting?.length) return revoked || t("identity.closed");
+      const pending = t("identity.offline", { crystals: c.waiting.join(", ") });
+      return revoked ? `${revoked} · ${pending}` : pending;
     }
+    if (c.waits_for) return t("identity.waits_for", { name: computerName(c), other: c.waits_for });
+    return c.since ? t("identity.since", { date: date(c.since) }) : undefined;
   };
   return (
-    <div className="settings__row settings__row--flush settings__row--computers">
-      <span>
-        <span className="settings__label">{t("identity.computers")}</span>
-      </span>
-      <ul className="settings__ctl keycomp" aria-label={t("identity.computers")}>
+    <Group short title={t("identity.computers")} action={<AddComputer keyState={me.key?.state ?? "none"} />}>
+      <MovingRows
+        className="setlist keycomp"
+        aria-label={t("identity.computers")}
+        order={shortOrder(rows, (c) => c.key)}
+      >
         {rows.map((c) => (
-          <li key={c.key} className="keycomp__row" data-state={c.state}>
-            <span className="keycomp__name">{line(c)}</span>
-            {(c.state === "ask" || c.waits_for) && code(c)}
-            {(c.waiting ?? []).map((crystal) => (
-              <span key={crystal} className="muted keycomp__wait">
-                {t("identity.offline", { crystal })}
-              </span>
-            ))}
-            {(c.waiting ?? []).length > 0 && (
-              <Button size="sm" variant="ghost" isPending={busy === c.key} onPress={() => void retry(c)}>
-                {t("identity.retry")}
-              </Button>
-            )}
-            {c.state === "other" && (
-              <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
-                {t("identity.revoke")}
-              </Button>
-            )}
-            {c.state === "closed" && (c.waiting ?? []).length === 0 && (
-              <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
-                {t("identity.revoke")}
-              </Button>
-            )}
-            {c.state === "ask" && (
-              <>
-                <Button size="sm" isPending={busy === c.key} onPress={() => void yes(c)}>
-                  {t("identity.yes")}
+          <Item
+            key={c.key}
+            mark={<Icon name="device" />}
+            name={c.state === "ask" ? question(c) : c.this ? t("identity.this_device") : computerName(c)}
+            state={c.state === "ask" ? undefined : since(c)}
+            done={c.this && !c.waits_for ? t("identity.here") : undefined}
+            action={
+              c.waiting?.length ? (
+                <Button size="sm" variant="outline" isPending={busy === c.key} onPress={() => void retry(c)}>
+                  {t("identity.retry")}
                 </Button>
-                <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
+              ) : c.state === "other" || c.state === "closed" ? (
+                <Button size="sm" variant="outline" onPress={() => onRevoke(c)}>
+                  {t("identity.revoke")}
+                </Button>
+              ) : null
+            }
+          >
+            {c.state === "ask" ? (
+              <div className="settings__ctl keycomp__ask">
+                <Button size="sm" variant="ghost" onPress={() => onRevoke(c)}>
                   {t("identity.no")}
+                </Button>
+                <Button size="sm" isPending={busy === c.key} onPress={() => void yes(c)}>
+                  {t("identity.allow")}
+                </Button>
+              </div>
+            ) : c.waits_for ? (
+              <code className="keycomp__shown">{c.shown}</code>
+            ) : null}
+          </Item>
+        ))}
+      </MovingRows>
+      {!asking && notes.length > 0 && (
+        <Fault role="alert">
+          {notes.map((note) => t("identity.close_there", { crystal: note.name })).join(" · ")}
+        </Fault>
+      )}
+      {failure && !asking && <Fault role="alert">{failure}</Fault>}
+      <Leaving>
+        {asking && (
+          <KeyDialog
+            title={question(asking)}
+            guard={password ? t("identity.lose_text") : undefined}
+            busy={busy !== ""}
+            onClose={close}
+            actions={(cancel) => (
+              <>
+                <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy !== ""}>
+                  {t("identity.cancel")}
+                </Button>
+                <Button
+                  size="sm"
+                  isPending={busy !== ""}
+                  isDisabled={!password}
+                  onPress={() => void yes(asking, password)}
+                >
+                  {t("identity.allow")}
                 </Button>
               </>
             )}
-          </li>
-        ))}
-      </ul>
-      {failure && !asking && (
-        <span className="fielderr" role="alert">
-          {failure}
-        </span>
-      )}
-      {asking && (
-        <KeyDialog
-          title={t("identity.is_yours", { name: name(asking) })}
-          busy={busy !== ""}
-          onClose={() => setAsking(null)}
-          actions={
-            <>
-              <Button size="sm" variant="ghost" onPress={() => setAsking(null)} isDisabled={busy !== ""}>
-                {t("identity.cancel")}
-              </Button>
-              <Button
-                size="sm"
-                isPending={busy !== ""}
-                isDisabled={!password}
-                onPress={() => void yes(asking, password)}
-              >
-                {t("identity.yes")}
-              </Button>
-            </>
-          }
-        >
-          {code(asking)}
-          <label>
-            <span className="settings__label">{t("identity.password")}</span>
-            <input
-              className="fld"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              disabled={busy !== ""}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {failure && (
-            <p className="fielderr" role="alert">
-              {failure}
-            </p>
-          )}
-        </KeyDialog>
-      )}
-      {revoking && (
-        <RevokeComputer
-          computer={revoking}
-          name={name(revoking)}
-          keyState={me.key?.state ?? "none"}
-          onClose={() => {
-            setRevoking(null);
-            onChange();
-          }}
-          onNewKey={(stolen) => {
-            setRevoking(null);
-            onNewKey(stolen);
-          }}
-        />
-      )}
-    </div>
+          >
+            <label>
+              <span className="settings__label">{t("identity.password")}</span>
+              <input
+                className="fld"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                disabled={busy !== ""}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            {failure && (
+              <p className="fielderr" role="alert">
+                {failure}
+              </p>
+            )}
+          </KeyDialog>
+        )}
+      </Leaving>
+    </Group>
   );
 }

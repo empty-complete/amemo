@@ -1,0 +1,202 @@
+// A link, code or key is sent once: the whole of it stands in a field, and «Скопировать» is the button of the window.
+// Copying the address does not count as copying the key.
+import { Button } from "@heroui/react";
+import { type ReactNode, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import type { TeamInvitationMade } from "../../api/queries/team";
+import type { TeamAgentToken, TeamInvitesApi } from "../../api/queries/teamInvites";
+import { IconButton } from "../../ui/IconButton";
+import { Window, WindowFoot } from "../../ui/Window";
+import { Guard, useLoss } from "../connections/Guard";
+import { Fault, Group, Row } from "../settings/Row";
+import { limitError } from "./Invites";
+import { endWords, roleName, teamError } from "./words";
+import "../settings/i18n/load";
+import "./i18n/load";
+
+function Issued({
+  title,
+  secret,
+  info,
+  lost,
+  address,
+  children,
+  onClose,
+}: {
+  title: string;
+  secret: string;
+  /** that it is shown once */
+  info: string;
+  lost: string;
+  address?: string;
+  children?: ReactNode;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const ids = useId();
+  const [copied, setCopied] = useState(false);
+  const guard = useLoss(!copied, onClose);
+  const [message, say] = useState("");
+  const [failure, fail] = useState("");
+  const copy = async (key: boolean) => {
+    try {
+      await navigator.clipboard.writeText(key ? secret : (address ?? ""));
+      if (key) setCopied(true);
+      fail("");
+      say(t(key ? "team.section.copied" : "team.section.address_copied"));
+    } catch {
+      say("");
+      fail(t("record.copy_failed"));
+    }
+  };
+  return (
+    <Window title={title} describedBy={`${ids}-once`} onOpenChange={(open) => !open && guard.close()}>
+      <p id={`${ids}-once`}>{info}</p>
+      <div className="fld teammade">
+        <code className="teammade__value">{secret}</code>
+      </div>
+      <Group>
+        {address && (
+          <Row label={t("team.section.mcp")} value={address}>
+            <IconButton icon="copy" label={t("team.section.copy_address")} onPress={() => void copy(false)} />
+          </Row>
+        )}
+        {children}
+      </Group>
+      {failure && <Fault role="alert">{failure}</Fault>}
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={lost} back={guard.back} onClose={onClose} />
+        ) : (
+          <>
+            {message && <p role="status">{message}</p>}
+            <Button size="sm" variant="outline" onPress={guard.close}>
+              {t("team.section.finish")}
+            </Button>
+            <Button size="sm" onPress={() => void copy(true)}>
+              {t("team.section.copy")}
+            </Button>
+          </>
+        )}
+      </WindowFoot>
+    </Window>
+  );
+}
+
+export function LinkWindow({
+  title,
+  made,
+  note,
+  onClose,
+}: {
+  title: string;
+  made: TeamInvitationMade;
+  note?: string;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const role = made.readmit ?? made.role;
+  return (
+    <Issued
+      title={title}
+      secret={made.link ?? made.code}
+      info={t(made.link ? "team.section.once" : "team.section.made_code_note")}
+      lost={t(made.link ? "team.section.lost_link" : "team.section.lost_code")}
+      onClose={onClose}
+    >
+      {role && <Row label={t("team.section.admits")} value={roleName(t, role)} />}
+      <Row
+        label={t("team.section.valid")}
+        info={note}
+        value={t("team.section.until", { date: endWords(made.expires_at, i18n.language) })}
+      />
+    </Issued>
+  );
+}
+
+export function AgentWindow({
+  api,
+  address,
+  crystal,
+  onMade,
+  onClose,
+}: {
+  api: TeamInvitesApi;
+  address: string;
+  crystal?: string;
+  onMade: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState("");
+  const [made, setMade] = useState<TeamAgentToken | null>(null);
+  const [failure, setFailure] = useState("");
+  const guard = useLoss(!!name && !made, onClose);
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const title = t("team.section.agent_access");
+  const make = async () => {
+    if (!name.trim() || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setFailure("");
+    try {
+      setMade(await api.agentToken(name.trim()));
+      onMade();
+    } catch (e) {
+      setFailure(
+        limitError(e, t, "team.section.ai_too_many") || teamError(e, t) || errorText(e, t("region.offline")),
+      );
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  if (made)
+    return (
+      <Issued
+        title={title}
+        secret={made.token}
+        info={t("team.section.token_once")}
+        lost={t("team.section.lost_key")}
+        address={address}
+        onClose={onClose}
+      />
+    );
+  return (
+    <Window title={title} busy={busy} onOpenChange={(open) => !open && guard.close()}>
+      <Group>
+        <Row label={t("team.section.agent_name")}>
+          <input
+            className="fld"
+            aria-label={t("team.section.agent_name")}
+            value={name}
+            maxLength={60}
+            disabled={busy}
+            onChange={(e) => {
+              setName(e.target.value);
+              guard.back();
+            }}
+          />
+        </Row>
+        {crystal && <Row label={t("storage.crystal")} value={crystal} />}
+      </Group>
+      {failure && <Fault role="alert">{failure}</Fault>}
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={t("storage.lose_text")} back={guard.back} onClose={onClose} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" isDisabled={busy} onPress={guard.close}>
+              {t("team.cancel")}
+            </Button>
+            <Button size="sm" isDisabled={!name.trim()} isPending={busy} onPress={() => void make()}>
+              {t("team.section.create_key")}
+            </Button>
+          </>
+        )}
+      </WindowFoot>
+    </Window>
+  );
+}

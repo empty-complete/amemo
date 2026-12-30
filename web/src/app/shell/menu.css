@@ -1,0 +1,117 @@
+/* The menus of the frame (FrameMenu.tsx): one list of rows, the plate is .crymenu of the kit. */
+.crymenu.fmenu {
+  display: flex;
+  flex-direction: column;
+}
+/* «…»: all of it at once */
+.crymenu.fmenu.fmenu--whole {
+  max-height: calc(100dvh - 1rem);
+}
+/* whose records */
+.crymenu.fmenu.fmenu--who {
+  width: 12.5rem;
+}
+/* the list of tabs */
+.crymenu.fmenu.fmenu--tabs {
+  width: 20rem;
+}
+.fmenu__list {
+  min-height: 0;
+  overflow-y: auto;
+}
+/* the list itself has the focus only until a row is lit */
+.fmenu__list:focus-visible {
+  outline: none;
+}
+.fmenu__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fmenu__row[data-row="beside"] .fmenu__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fmenu__row > small {
+  flex: none;
+  margin-left: -0.375rem;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  white-space: pre;
+}
+.fmenu__row:focus > small {
+  color: var(--ink-2);
+}
+.fmenu__row[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+.fmenu__row > svg {
+  flex: none;
+  color: var(--muted);
+}
+.fmenu__row > .fmenu__tick {
+  color: var(--ink-2);
+}
+/* × lies over the end of the row and takes the place of the tick */
+.fmenu__with {
+  position: relative;
+}
+.fmenu__with:has(.fmenu__x) > .fmenu__row {
+  padding-right: 2.375rem;
+}
+@media (pointer: fine) {
+  :root:not([data-w="slim"]) .fmenu__with:has(.fmenu__x) .fmenu__tick {
+    margin-right: -1.75rem;
+  }
+  :root:not([data-w="slim"]) .fmenu__with:has(.fmenu__x):is(:hover, :focus-within) .fmenu__tick {
+    visibility: hidden;
+  }
+}
+.fmenu__x {
+  position: absolute;
+  top: 0;
+  right: 0.25rem;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+}
+.fmenu__with:is(:hover, :focus-within) .fmenu__x {
+  opacity: 1;
+}
+.fmenu__x > button {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .fmenu__x > button:hover {
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
+    color: var(--foreground);
+  }
+}
+@media (pointer: coarse) {
+  .fmenu__with .fmenu__x {
+    opacity: 1;
+  }
+}
+[data-w="slim"] .fmenu__with:has(.fmenu__x) > .fmenu__row {
+  padding-right: calc(var(--s-xl) + var(--s-xs));
+}
+[data-w="slim"] .fmenu__x {
+  opacity: 1;
+}
+[data-w="slim"] .fmenu__x > button {
+  width: 2.5rem;
+  height: 2.5rem;
+}

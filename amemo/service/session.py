@@ -10,11 +10,13 @@
 - запись (POST, PUT, PATCH, DELETE) с телом — только application/json, иначе 415. Запись без тела (DELETE папки)
   проверять нечего: межсайтовый запрос без тела всё равно несёт Origin и упирается в проверку выше. /mcp защищён так
   же (и Sec-Fetch-Site — у любого метода, как /api/v1).
-  Исключение — загрузки (UPLOADS: POST /bundles/inspect и /objects): multipart/form-data, и Origin обязателен.
+  Исключение — загрузки (UPLOADS: POST /bundles/inspect, /objects, /chat/files): multipart/form-data, Origin обязателен.
 
 Кто пишет — request.state.agent и request.state.can_write:
 - локальная служба: запрос с cookie amemo_session этого запуска — человек (AMEMO_AGENT), без неё — модель
-  (AMEMO_MODEL_AGENT); писать вправе оба, записи модели идут через проверку;
+  (AMEMO_MODEL_AGENT); писать вправе оба, записи модели идут через проверку. Запрос не человека (без cookie и не со
+  своей страницы или с X-Amemo-Agent) — программа: в каждом кристалле ей можно то, что позволил человек
+  (amemo/rights.py, amemo/service/programs.py; request.state.program);
 - общая служба (AMEMO_TOKENS): Authorization: Bearer <токен>; без верного токена — 401, токен без права записи — 403
   на запись. Cookie в этом режиме не выдаётся и не читается. Без входа — /health и статика интерфейса (/, /ui,
   /ui/…; запросы интерфейса к API — по токену, как у всех). Токен только для чтения может экспортировать подборку,
@@ -37,6 +39,15 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 страницы (Sec-Fetch-Site: same-origin) или с источника из AMEMO_UI_ORIGINS. Сама выдача — здесь, в заголовке ответа:
 секрет не выходит из промежуточного слоя. Записи GET-ом служба не делает, поэтому проверки записи — по методу.
 
+Страница со скриптами из записи (GET /run/<билет>, amemo/service/http_run.py) входа не ждёт: вход — одноразовый билет.
+Рамка с ней — чужая страница: без cookie, с Origin: null; ни прочесть, ни записать ей по правилам выше нечего.
+
+Cookie прошлого запуска. Секрет живёт столько, сколько процесс, а cookie не различает порт: после перезапуска (или
+после другого amemo на этом компьютере) открытое окно человека присылает старую. Запись своей страницы с такой cookie
+не проходит за модель: 403 session_old до любого обработчика, ничего не записано. Чтение отвечается как без cookie, с
+заголовком X-Amemo-Session: old. По отказу и по заголовку страница берёт новую cookie у GET /api/v1/session и
+повторяет запрос один раз. Своя страница совсем без cookie, программа и запрос с X-Amemo-Agent — как прежде.
+
 Доступ из облачных чатов (план 2026-12-15-amemo-cloud-access, amemo/oauth.py): облачный запрос — пришедший на
 облачный порт (Settings.cloud_port, слушается только на 127.0.0.1; туннель смотрит туда), что служба узнаёт по
 локальному сокету соединения (scope["server"], его ставит uvicorn по getsockname), а не по заголовку. При включённом
@@ -47,6 +58,14 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 /mcp с токеном доступа; остальное — 404, как и всё, пока доступ выключен. Частота — по маршруту (за туннелем все
 приходят с 127.0.0.1).
 
+Ключ доступа (amk_, oauth.create_key) — вход приложения без OAuth, на обоих портах и только к /mcp. На основном порту
+личной службы запрос к /mcp без Authorization — свой, с полным правом; но кто показал заголовок, тот просит войти с
+ключом: неверный, удалённый или истёкший ключ, чужой токен, пустой заголовок, ключ не в том заголовке или в адресе —
+401, и никогда молча «свой». С верным ключом право и кристаллы — те, что дал человек (state.cloud, как у входа OAuth).
+С публичного адреса годится только ключ, сделанный для интернета. База не ответила — 503, а не 401: ключ или токен,
+может быть, верный, и просить у человека новый нельзя. Ключ ограничивает приложение, которое им пользуется, но не
+запирает amemo от других программ этого компьютера: им ключ не нужен.
+
 Известный предел: Sec-Fetch-Site и Origin задаёт любой клиент, поэтому процесс от имени пользователя получает
 cookie человека одним запросом; подтверждение проекта (amemo.binding) от такой программы не защищено.
 """
@@ -54,7 +73,8 @@ from __future__ import annotations
 
 import hmac
 import re
-from urllib.parse import urlsplit
+import secrets
+from urllib.parse import unquote_to_bytes, urlsplit
 
 import anyio
 
@@ -62,9 +82,11 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .. import authorship, oauth
 from .. import settings as settings_
 from .. import team as team_
-from . import access, problems
+from ..agents import seen
+from . import access, problems, programs
 
 COOKIE = "amemo_session"
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -76,14 +98,15 @@ INSPECT = "/api/v1/bundles/inspect"
 # routes that take a file as application/octet-stream: a dropped file, a reference list for the import
 BYTES_ROUTES = (("POST", "/api/v1/documents/add"), ("POST", "/api/v1/references/import/inspect"),
                 ("POST", "/api/v1/references/import"))
-UPLOADS = {INSPECT: "bundle upload", "/api/v1/objects": "file upload"}    # POST multipart с Origin
+UPLOADS = {INSPECT: "bundle upload", "/api/v1/objects": "file upload",
+           "/api/v1/chat/files": "chat upload"}    # POST multipart с Origin
 PUBLIC = frozenset({"/health"})          # без входа и в общей службе: проверка живости для compose и мониторинга
 UI_PUBLIC = ("/", "/ui")                 # статика интерфейса без входа и в общей службе; API за ней — по токену
-# подборки по токену только для чтения: экспорт и проверка загрузки ничего не пишут в базу, импорт — пробный
+# подборки по токену только для чтения: экспорт, его счёт и проверка загрузки ничего не пишут в базу, импорт — пробный
 # (dry_run: true; настоящий импорт такой токен не сделает — обработчик ответит 403 read_only); проверка обновлений
 # ничего не меняет, кроме времени последней проверки
-READ_ONLY_POSTS = frozenset({"/api/v1/bundles/export", "/api/v1/bundles/inspect", "/api/v1/bundles/import",
-                             "/api/v1/updates/check", "/api/v1/thought-suggestions"})
+READ_ONLY_POSTS = frozenset({"/api/v1/bundles/export", "/api/v1/bundles/count", "/api/v1/bundles/inspect",
+                             "/api/v1/bundles/import", "/api/v1/updates/check", "/api/v1/thought-suggestions"})
 # /mcp: протокол MCP — запросы POST (и DELETE сессии) даже для чтения; токен только для чтения туда пускается,
 # а инструменты записи сами отвечают ему read_only (amemo/service/mcp.py)
 MCP = "/mcp"
@@ -101,7 +124,12 @@ def run_route(method: str, path: str) -> bool:
 
 RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call__; never in request.state
 TEAM_SECRET = "amemo.team_secret"        # то же для токена участника: между _refusal и _team_principal
+KEY_SECRET = "amemo.key_secret"          # то же для ключа доступа: между _refusal и _key_principal
+# ключ доступа в чужом заголовке или в адресе (длина отсекает случайное совпадение в чужих секретах)
+_KEY = re.compile(re.escape(oauth.KEY_PREFIX).encode() + rb"[A-Za-z0-9_-]{16,}")
 AGENT_HEADER = "x-amemo-agent"
+SESSION_HEADER = "x-amemo-session"       # ответ своей странице, чья cookie не этого запуска: old
+OWN_PROBE = secrets.token_urlsafe(24)    # X-Amemo-Probe самой службы: живёт столько, сколько процесс
 TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
 # заголовки посредника: при включённом доступе из облака запрос с ними на основной порт — облачный (только строже)
 FORWARD_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
@@ -152,6 +180,14 @@ def person_only(request: Request, what: str) -> None:
                                "a request without the app's session, with an agent header or with a token cannot")
 
 
+def from_copy(request: Request) -> bool:
+    """Сервер команды: запрос прислала служба участника (sync.forward), а не страница в браузере. Вход у обеих один —
+    токен участника; различие в том, что браузер ставит Origin у каждой записи (и Sec-Fetch-Site), а служба не шлёт
+    ни того, ни другого. Программа без браузера считается копией: поле, о котором она промолчала, остаётся."""
+    return getattr(request.state, "team", None) is not None and "origin" not in request.headers \
+        and "sec-fetch-site" not in request.headers
+
+
 def owner(request: Request) -> str:
     """Чьи подборки и загрузки (AMEMO_STATE): в общей службе и на сервере команды — токена (у двух токенов одного
     агента — свои), в локальной — агента запроса (человек с cookie и модель без неё не видят чужого)."""
@@ -196,20 +232,32 @@ class Guard:
             refusal = self._refusal(scope, team=team, tokens=getattr(app_state, "tokens", None))
         if refusal is None and RUN_SECRET in scope:
             refusal = await self._run_principal(scope)
+        if refusal is None and KEY_SECRET in scope:
+            refusal = await self._key_principal(scope)
         if refusal is None and team:
             refusal = await self._team_principal(scope)
         if refusal is not None:
             await refusal(scope, receive, send)
             return
         state = scope["state"]
+        # своя программа (amemo/service/programs.py): её права в кристаллах, а не полный доступ
+        state["program"] = None if team else programs.who(scope)
+        refusal = await programs.refusal(scope) if state["program"] is not None else None
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
 
         async def send_with_cookie(message: Message) -> None:
-            if message["type"] == "http.response.start" and state.get("grant"):
+            if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.append("set-cookie", f"{COOKIE}={self.secret}; HttpOnly; Path=/; SameSite=Strict")
+                if state.get("grant"):
+                    headers.append("set-cookie", f"{COOKIE}={self.secret}; HttpOnly; Path=/; SameSite=Strict")
+                elif state["session_old"]:
+                    headers[SESSION_HEADER] = "old"
             await send(message)
 
-        await self.app(scope, receive, send_with_cookie)
+        await self.app(scope, receive, send_with_cookie if state["program"] is None
+                       else programs.Answer(scope, receive, send_with_cookie))
 
     def _refusal(self, scope: Scope, *, team: bool = False, tokens: tuple[settings_.Token, ...] | None = None):
         """Ответ-отказ или None; при None агент запроса уже записан в scope["state"] (в режиме команды — после
@@ -259,7 +307,8 @@ class Guard:
                                              "writing accepts only application/json, not "
                                              f"{media or 'a body without a type'}")
         state = scope.setdefault("state", {})
-        state.update(run_principal=None, team=None, role=None, cookie_person=False, cloud_request=False, cloud=None)
+        state.update(run_principal=None, team=None, role=None, cookie_person=False, session_old=False,
+                     cloud_request=False, cloud=None)
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip()
         if team:
@@ -288,15 +337,33 @@ class Guard:
                 return problems.response(403, "read_only", f"the token of {entry.agent} is read-only")
             state.update(agent=entry.agent, can_write=entry.write, grant_agent=None, token=entry.hash, owner=None)
             return None
+        shown = headers.getlist("authorization")
+        if path != MCP:
+            if _key_shown(scope):
+                return problems.response(403, "forbidden", "an access key reaches only /mcp")
+        elif shown or _key_shown(scope):
+            key = access_key(shown)
+            if key is None:
+                return problems.response(401, "auth_required", "this is not an access key of this amemo. The key goes "
+                                         "in the header Authorization: Bearer <key>: check the settings of the app",
+                                         headers={"WWW-Authenticate": "Bearer"})
+            state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None, owner=None)
+            scope[KEY_SECRET] = key
+            return None
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
+        # окно человека, открытое до этого запуска: запись не становится записью модели (см. начало файла)
+        old = own_page and cookie is not None and not person and AGENT_HEADER not in headers
+        if old and method in WRITE_METHODS:
+            return problems.response(403, "session_old", "the page was opened before this start of the service: "
+                                     "nothing was written; GET /api/v1/session gives the page a new cookie")
         # cookie_person — запрос пришёл с cookie человека этого запуска (session.person_only): так и только так своя
         # служба узнаёт человека для действий, которые модель не делает ни с каким заголовком (привязка проекта,
         # подключение командного кристалла, управление командой)
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
                      grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent,
-                     cookie_person=person)
+                     cookie_person=person, session_old=old)
         return None
 
     def _is_cloud(self, scope: Scope, app_state) -> bool:
@@ -309,9 +376,8 @@ class Guard:
 
     async def _cloud(self, scope: Scope, app_state):
         """Облачный запрос: доступ включён, Host — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
-        частота по маршруту; у /mcp — токен доступа OAuth (oauth.authenticate при каждом запросе). Ответ-отказ или
-        None (агент запроса — модель выданного доступа)."""
-        from .. import oauth
+        частота по маршруту; у /mcp — токен доступа OAuth или ключ доступа (проверка при каждом запросе). Ответ-отказ
+        или None (агент запроса — модель выданного доступа)."""
         from . import http_cloud
 
         headers = Headers(scope=scope)
@@ -326,9 +392,9 @@ class Guard:
         if not on_cloud_port and (cloud is None or not cloud.serving):
             via = forwarded(scope, cloud)
             return problems.response(403, "forwarded_request", f"this request came through a proxy or tunnel ({via}): "
-                                     "amemo answers it only as a cloud chat, and cloud access is off. If a browser "
-                                     "extension or a proxy adds this header to requests to this computer, turn it "
-                                     "off for 127.0.0.1")
+                                     "amemo answers it only as an app on the internet, and that access is off. If a "
+                                     "browser extension or a proxy adds this header to requests to this computer, "
+                                     "turn it off for 127.0.0.1")
         if cloud is None or not cloud.serving:
             return problems.response(404, "not_found", "no such address")
         host = headers.get("host")
@@ -357,8 +423,15 @@ class Guard:
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip() if scheme.lower() == "bearer" else ""
         principal = None
-        if bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
-            principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        key = access_key(headers.getlist("authorization"))
+        try:
+            if key is not None:              # и без слова Bearer: так ключ вставляют в настройки приложения
+                bearer = key
+                principal = await anyio.to_thread.run_sync(_key_principal, scope, key, True)
+            elif bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
+                principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
+            return await problems.handle(Request(scope), e)
         if principal is None and bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128 \
                 and await anyio.to_thread.run_sync(_cloud_known, scope["app"], bearer):
             # токен этой службы, но истёк: 401 без счёта отказов — клиент обновит его, порог ему не мешает
@@ -370,10 +443,30 @@ class Guard:
                 if wait is not None:
                     return _too_many(wait, "too many wrong tokens")
                 limits["bearer_fail"].hit("all")
-            return problems.response(401, "auth_required", "sign-in is required: connect amemo in the chat again",
+            return problems.response(401, "auth_required", "sign-in is required: connect amemo in the app again"
+                                     if key is None else "the access key is not valid at this address",
                                      headers={"WWW-Authenticate": http_cloud.challenge(cloud, invalid=bool(bearer))})
-        state.update(agent=principal.agent, can_write=principal.write, token=f"oauth:{principal.grant_id}",
+        self._enter(state, principal, "oauth" if key is None else "key")
+        return None
+
+    def _enter(self, state: dict, principal: oauth.Principal, how: str) -> None:
+        """Вход приложения: агент, право и кристаллы — выданного доступа, владелец — человек этой службы."""
+        state.update(agent=principal.agent, can_write=principal.write, token=f"{how}:{principal.grant_id}",
                      owner=self.settings.agent, cloud=principal)
+
+    async def _key_principal(self, scope: Scope):
+        """Ключ доступа на основном порту: сверяется с базой при каждом запросе — удалённый ключ и смена его права
+        действуют со следующего вызова."""
+        secret = scope.pop(KEY_SECRET)
+        try:
+            principal = await anyio.to_thread.run_sync(_key_principal, scope, secret, False)
+        except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
+            return await problems.handle(Request(scope), e)
+        if principal is None:
+            return problems.response(401, "auth_required", "the access key is not valid: it was deleted or copied "
+                                     "wrong. The person makes a new one in amemo",
+                                     headers={"WWW-Authenticate": "Bearer"})
+        self._enter(scope["state"], principal, "key")
         return None
 
     async def _team_principal(self, scope: Scope):
@@ -422,15 +515,18 @@ class Guard:
         model = None
         header = Headers(scope=scope).get(AGENT_HEADER)
         if key[1] != MCP:                                 # /mcp: агента модели задаёт HttpMcp тем же правилом
-            # токен агента («Токен для AI»): любой запрос — модель, и без заголовка (model:member.<имя>)
+            # токен агента («Токен для агента»): любой запрос — модель, и без заголовка (model:member.<имя>)
             model = access.team_model(header, principal, default=principal.agent_token)
             if isinstance(model, access.Refusal):
                 return problems.response(model.status, model.code, model.detail)
             if model is not None:
-                taken = await anyio.to_thread.run_sync(_model_owner, app, principal, model)
-                if taken is not None:
-                    return problems.response(taken.status, taken.code, taken.detail)
-        refusal = access.decide(rule, principal, model=model is not None, what=what)
+                model = await anyio.to_thread.run_sync(_model_name, app, principal, model)
+                if isinstance(model, access.Refusal):
+                    return problems.response(model.status, model.code, model.detail)
+        # Catalyst of a member takes back the links he made here: which batch it is, api.revert_changeset looks
+        own = model is not None and rule is not None and rule.scope == "own_changeset" and \
+            model.startswith(authorship.KEEPER_THERE)
+        refusal = access.decide(rule, principal, model=model is not None and not own, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
         if refusal is None and rule.scope == "own_proposal":
@@ -440,7 +536,7 @@ class Guard:
         if refusal is None and rule.scope == "own_merge_record":
             refusal = await anyio.to_thread.run_sync(_own_merge_record, app, principal, params.get("ref"))
         if refusal is not None:
-            return problems.response(refusal.status, refusal.code, refusal.detail)
+            return problems.response(refusal.status, refusal.code, refusal.detail, extra=refusal.extra)
         state.update(agent=model or principal.agent, can_write=access.ROLE[principal.role] >= access.MEMBER,
                      grant_agent=None, token=f"team:{principal.token_id}", owner=principal.agent, team=principal,
                      role=principal.role)
@@ -512,19 +608,42 @@ def forwarded(scope: Scope, cloud) -> str | None:
     return None
 
 
-def _cloud_principal(app, secret: str, cloud):
-    from .. import oauth
-
-    try:
-        with app.state.pool.connection() as conn:
-            return oauth.authenticate(conn, secret, cloud)
-    except Exception:                       # база недоступна: нет доказательства — нет входа
+def access_key(shown: list[str]) -> str | None:
+    """Ключ доступа из заголовков Authorization запроса: ровно один, «Bearer amk_…» или сам ключ; иначе None."""
+    if len(shown) != 1:
         return None
+    scheme, _, rest = shown[0].strip().partition(" ")
+    secret = rest.strip() if scheme.lower() == "bearer" else shown[0].strip()
+    return secret if secret.startswith(oauth.KEY_PREFIX) and len(secret) <= 128 else None
+
+
+def _key_shown(scope: Scope) -> bool:
+    """Показан ли в запросе ключ доступа, пусть неверный или не на своём месте: в Authorization, в другом заголовке
+    (X-API-Key) или в адресе. Referer не в счёт: это адрес страницы, а не вход."""
+    for name, value in scope["headers"]:
+        name = name.lower()
+        if name == b"authorization" and oauth.KEY_PREFIX.encode() in value or name != b"referer" and _KEY.search(value):
+            return True
+    return scope["path"] == MCP and _KEY.search(unquote_to_bytes(scope.get("query_string", b""))) is not None
+
+
+def _own_probe(scope: Scope) -> bool:
+    """Запрос сделала сама служба, проверяя новый ключ (http_cloud.check_key). Любой другой X-Amemo-Probe времени
+    обращения не прячет: иначе чужой с украденным ключом читал бы базу невидимо."""
+    return hmac.compare_digest(Headers(scope=scope).get(seen.PROBE_HEADER, "").encode("utf-8"), OWN_PROBE.encode())
+
+
+def _key_principal(scope: Scope, secret: str, outside: bool):
+    with scope["app"].state.pool.connection() as conn:
+        return oauth.authenticate_key(conn, secret, outside=outside, touch=not _own_probe(scope))
+
+
+def _cloud_principal(app, secret: str, cloud):
+    with app.state.pool.connection() as conn:
+        return oauth.authenticate(conn, secret, cloud)
 
 
 def _cloud_known(app, secret: str) -> bool:
-    from .. import oauth
-
     try:
         with app.state.pool.connection() as conn:
             return oauth.known_token(conn, secret)
@@ -532,9 +651,9 @@ def _cloud_known(app, secret: str) -> bool:
         return False
 
 
-def _model_owner(app, principal, model: str):
+def _model_name(app, principal, model: str):
     with app.state.pool.connection() as conn:
-        return access.model_owner(conn, principal, model)
+        return access.model_name(conn, principal, model)
 
 
 def _own_merge_record(app, principal, ref):

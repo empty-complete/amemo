@@ -10,9 +10,9 @@ const problem = (status: number, code: string, detail: string, extra: Record<str
   );
 
 /** Tag → how many records carry it (a record counts once). */
-export function tagCounts() {
+export function tagCounts(rows = db.records) {
   const counts = new Map<string, number>();
-  for (const r of db.records) for (const t of new Set(r.tags ?? [])) counts.set(t, (counts.get(t) ?? 0) + 1);
+  for (const r of rows) for (const t of new Set(r.tags ?? [])) counts.set(t, (counts.get(t) ?? 0) + 1);
   return counts;
 }
 

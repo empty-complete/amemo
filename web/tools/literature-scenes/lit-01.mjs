@@ -1,6 +1,6 @@
-// lit-1. The file is not copied: the state of each version of a file, and the notice after the update.
+// lit-1. The file is not copied: its state, and the notice after the update.
 export default ({ base, t, open, shot }) => ({
-  // the page of a file says where each version lies; «Не найден» in the waiting tone, not red (П3.2)
+  // A file at its place has just its line. For a missing file there is «Указать файл».
   async "lit01-file-state"(page) {
     const { items } = await (await page.request.get(`${base}/api/v1/objects?limit=50`)).json();
     // a real document of the sample, not a stand-in that another scene uploaded (a 44-byte PNG draws a broken picture)
@@ -8,9 +8,9 @@ export default ({ base, t, open, shot }) => ({
     const file = files.find((o) => /\.(pdf|xlsx|docx|md)$/i.test(o.original_name ?? "")) ?? files[0];
     if (!file) throw new Error("the sample has no file");
     await open(page, `/ui/object/${file.id}`);
-    await page.locator(".file-state").first().waitFor();
+    await page.locator(".file-block .rec__from").waitFor();
     await shot(page, "lit01-file-state", {
-      state: await page.locator(".file-state").first().getAttribute("data-state"),
+      state: await page.locator(".file-block .rec__from").getAttribute("data-state"),
     });
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/objects/${file.id}`),
@@ -22,7 +22,7 @@ export default ({ base, t, open, shot }) => ({
       },
     );
     await open(page, `/ui/object/${file.id}`);
-    const missing = page.locator(".file-state-not_found").first();
+    const missing = page.locator(".file-missing");
     await missing.waitFor();
     await shot(page, "lit01-file-state-not-found", {
       color: await missing.evaluate((el) => getComputedStyle(el).color),

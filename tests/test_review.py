@@ -2,15 +2,16 @@
 (разд. 7.3–7.5, 8.2–8.6 спецификации подпроекта 3). Пункты ставит check.submit — как в работе."""
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from amemo import check, db, objects, records, review
+from amemo import api, check, db, objects, records, review, review_batch, tags
 from amemo.check import Proposal
-from check_support import CHECK_PACK, PDF, atom, entity, source_pdf
+from check_support import CHECK_PACK, MD, PDF, atom, entity, source_md, source_pdf
 
 AUTHOR = "model:writer"
 MODEL = "model:verifier"
@@ -211,23 +212,124 @@ def test_model_confirms_semantic_with_high_confidence(kb, store, docs):
     assert log == ("auto_verified", MODEL, "review:semantic")
 
 
-@pytest.mark.parametrize("outcome,confidence", [("confirmed", 0.5), ("partial", 0.9), ("refuted", 0.9),
-                                                ("uncertain", 0.9)])
-def test_model_doubt_goes_to_person(kb, store, docs, outcome, confidence):
+@pytest.mark.parametrize("outcome,confidence,stored", [
+    ("confirmed", 0.5, "uncertain"), ("refuted", 0.5, "uncertain"), ("partial", 0.9, "partial"),
+    ("uncertain", 0.9, "uncertain")])
+def test_a_models_doubt_asks_nobody(kb, store, docs, outcome, confidence, stored):
+    """«Не решено» — не вопрос человеку: запись остаётся черновиком, вердикт виден в её истории."""
     s = send(kb, store, docs, wind())
     rec = s.records[0]
     out = review.resolve(kb, queued(s, "semantic"), outcome, confidence=confidence, agent=MODEL)
-    assert out["status"] == "needs_review" and status(kb, rec["record_id"]) == "needs_review"
+    assert out["status"] == "draft" and out["queued"] == []
+    assert open_items(kb, rec["record_id"]) == []
+    assert verification(kb, queued(s, "semantic"))[1:3] == (stored, confidence)
+
+
+def refute(kb, s, *, quote=PAGE2, source=0) -> dict:
+    """Программа не согласна с записью: документ говорит другое (quote)."""
+    return review.resolve(kb, queued(s, "semantic"), "refuted", confidence=0.9, agent=MODEL,
+                          place={"source": source, "quote": quote})
+
+
+def ask_again(kb, record_id) -> uuid.UUID:
+    revision = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    with kb.transaction():
+        records._ensure_agent(kb, PERSON)
+        return review.insert_item(kb, "atom", record_id, revision, "semantic", changeset_id=None, details={},
+                                  agent=PERSON, at=datetime.now(timezone.utc))["id"]
+
+
+def mark(kb, record_id):
+    """Пометка нынешнего текста записи: (источник, слова документа) или None."""
+    revision = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    return review.refutations(kb, [revision]).get(revision)
+
+
+def test_a_refuted_record_of_a_program_is_marked_and_asks_nobody(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    rec = s.records[0]["record_id"]
+    assert mark(kb, rec) is None
+    out = refute(kb, s)
+    assert out["status"] == "needs_review" and out["queued"] == [] and open_items(kb, rec) == []
+    assert mark(kb, rec) == (0, PAGE2)
+    assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (rec,)).fetchone() == (1,)
+
+
+@pytest.mark.parametrize("whose", ["written", "edited", "checked", "status by hand"])
+def test_a_refuted_text_of_a_person_is_a_question(kb, store, docs, whose):
+    s = send(kb, store, docs, wind(), agent=PERSON if whose == "written" else AUTHOR)
+    rec = s.records[0]["record_id"]
+    if whose == "edited":
+        send(kb, store, docs, wind(summary_plain=lab("Давление ветра.")), rec, agent=PERSON)
+    elif whose != "written":
+        records.set_status(kb, "atom", rec, "verified" if whose == "checked" else "needs_review", agent=PERSON)
+    asked = [i for i, in kb.execute("SELECT id FROM review_item WHERE record_id = %s AND state = 'queued'", (rec,))]
+    out = review.resolve(kb, asked[0] if asked else ask_again(kb, rec), "refuted", confidence=0.9, agent=MODEL,
+                         place={"source": 0, "quote": PAGE2})
+    assert out["status"] == ("verified" if whose in ("written", "checked") else "needs_review")
     [doubt] = out["queued"]
-    assert doubt["reason"] == "semantic_doubt" and doubt["record_id"] == rec["record_id"]
-    assert open_items(kb, rec["record_id"]) == [("semantic_doubt", rec["revision_id"])]
+    assert doubt["reason"] == "semantic_doubt" and doubt["record_id"] == rec
+    assert review.lane(kb, doubt["id"]) == "person"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (doubt["id"],)).fetchone()[0]
-    assert details["outcome"] == outcome and details["confidence"] == confidence
+    assert details["outcome"] == "refuted" and details["confidence"] == 0.9
 
 
-@pytest.mark.parametrize("confidence,expected", [(0.8, "auto_verified"), (0.79, "needs_review")])
+def test_a_doubt_does_not_lift_the_mark(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    rec = s.records[0]["record_id"]
+    refute(kb, s)
+    for outcome, confidence in (("uncertain", 0.9), ("confirmed", 0.5)):
+        out = review.resolve(kb, ask_again(kb, rec), outcome, confidence=confidence, agent=MODEL)
+        assert out["status"] == "needs_review" and mark(kb, rec) == (0, PAGE2)
+
+
+@pytest.mark.parametrize("by", ["a new text", "a confirmation", "an undo"])
+def test_the_mark_goes_with_a_new_text_a_confirmation_and_an_undo(kb, store, docs, by):
+    s = send(kb, store, docs, wind(tags=["t"]))
+    rec = s.records[0]["record_id"]
+    refuted = refute(kb, s)["verification_id"]
+    assert tags.rename(kb, "t", "u", agent=PERSON)["changed"] == 1
+    assert mark(kb, rec) == (0, PAGE2)                           # другое имя тега — не новый текст
+    if by == "a new text":
+        again = send(kb, store, docs, wind(tags=["u"], summary_plain=lab("Давление ветра.")), rec)
+        assert queued(again, "semantic")                         # и его сравнят заново
+    elif by == "a confirmation":
+        out = review.resolve(kb, ask_again(kb, rec), "confirmed", confidence=0.9, agent=MODEL)
+        assert out["status"] == "auto_verified"
+    else:
+        at = kb.execute("SELECT created_at FROM verification WHERE id = %s", (refuted,)).fetchone()[0]
+        those = [review_batch.Decided(refuted, at, queued(s, "semantic"), s.records[0]["revision_id"], "draft",
+                                      "needs_review", [])]
+        with kb.transaction():
+            assert review_batch.take_back(kb, rec, those, agent=PERSON)
+        assert status(kb, rec) == "draft"
+    assert mark(kb, rec) is None
+
+
+def test_a_text_put_back_word_for_word_has_its_mark_again(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    rec = s.records[0]["record_id"]
+    refute(kb, s)
+    was = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rec,)).fetchone()[0]
+    send(kb, store, docs, wind(summary_plain=lab("Давление ветра.")), rec)
+    assert mark(kb, rec) is None
+    records.commit(kb, [records.Item("atom", was, rec)], agent=PERSON)
+    assert mark(kb, rec) == (0, PAGE2)
+
+
+def test_a_source_says_what_the_document_says_otherwise(kb, store, docs):
+    s = send(kb, store, docs, wind(sources=[source_pdf(PDF, 2, PAGE2), source_md(MD)]))
+    ref = f"atm:{s.records[0]['record_id']}"
+    assert not any("refuted" in source for source in api.record(kb, ref)["sources"])
+    refute(kb, s, source=1, quote="Кронштейн держит <private>тайна</private> 40 кг")
+    first, second = api.record(kb, ref)["sources"]
+    assert "refuted" not in first
+    assert second["refuted"].startswith("Кронштейн держит") and "тайна" not in second["refuted"]
+
+
+@pytest.mark.parametrize("confidence,expected", [(0.8, "auto_verified"), (0.79, "draft")])
 def test_semantic_threshold_is_inclusive(kb, store, docs, confidence, expected):
-    """Порог SEMANTIC_MIN_CONFIDENCE = 0,8 включается: ровно 0,8 — подтверждение, чуть меньше — сомнение."""
+    """Порог SEMANTIC_MIN_CONFIDENCE = 0,8 включается: ровно 0,8 — подтверждение, чуть меньше — не решено."""
     s = send(kb, store, docs, wind())
     out = review.resolve(kb, queued(s, "semantic"), "confirmed", confidence=confidence, agent=MODEL)
     assert out["status"] == expected
@@ -414,7 +516,7 @@ def old_version_atom(kb, store, docs) -> check.Submitted:
     objects.text(kb, store, v1.object_id, 1)          # lit-1: the text read once serves after the file is edited
     note.write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-16 крепится двумя анкерами.\n", encoding="utf-8")
     objects.ingest(kb, store, docs, "Заметки/версии.md", agent=AUTHOR)
-    src = {"object": v1.ref, "object_version": 1, "digest": v1.digest,
+    src = {"object": v1.ref, "object_version": 1, "digest": v1.digest, "quote": "Кронштейн КБ-14",
            "selectors": [{"type": "heading", "value": "Кронштейн"}]}
     return send(kb, store, docs, atom("@a", sources=[src]))
 
@@ -438,13 +540,13 @@ def test_person_decision_keeps_source_changed_open(kb, store, docs):
     assert open_items(kb, rec["record_id"]) == [("source_changed", rec["revision_id"])]
 
 
-def test_model_verdict_without_status_change_when_status_moved(kb, store, docs):
+def test_a_models_verdict_never_changes_the_status_a_person_gave(kb, store, docs):
     s = send(kb, store, docs, wind())
     rec = s.records[0]
     records.set_status(kb, "atom", rec["record_id"], "verified", agent=PERSON)
     out = review.resolve(kb, queued(s, "semantic"), "refuted", confidence=0.9, agent=MODEL)
-    assert out["status"] == "verified" and out["queued"] == []
-    assert status(kb, rec["record_id"]) == "verified"
+    assert out["status"] == "verified" and [q["reason"] for q in out["queued"]] == ["semantic_doubt"]
+    assert status(kb, rec["record_id"]) == "verified"                   # вопрос человеку, а не решение за него
     assert verification(kb, queued(s, "semantic"))[:2] == ("llm_judge", "refuted")
     assert state(kb, queued(s, "semantic")) == "done"
 
@@ -535,6 +637,7 @@ def test_retired_record_item_is_closed_on_claim(kb, store, docs):
 
 def test_auto_verified_atom_may_go_to_audit(kb, store, docs, monkeypatch):
     s = send(kb, store, docs, wind())
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")     # выборка — дело второй модели
     monkeypatch.setattr(review, "AUDIT_RATE", 1.0)
     out = review.resolve(kb, queued(s, "semantic"), "confirmed", confidence=0.95, agent=MODEL)
     assert out["status"] == "auto_verified"

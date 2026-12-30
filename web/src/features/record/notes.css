@@ -1,0 +1,102 @@
+/* What Catalyst did at the words of a note, and what he asks: quiet lines under the title (CatalystNotes.tsx). */
+.catnotes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-2xs);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.catnotes:empty {
+  display: none;
+}
+.catline,
+.catask__done {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.catline--acts,
+.catask__done,
+.catline__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+}
+.rec[data-room="phone"] .catline__acts {
+  flex-basis: 100%;
+}
+.rec[data-room="phone"] .catline__acts .smallbtn {
+  height: 2.75rem;
+}
+.catline :is(.linkbtn, .morebtn) {
+  color: var(--ink-2);
+  text-align: start;
+}
+.catline .morebtn,
+.rec[data-room="phone"] .catnotes .catline .morebtn {
+  min-height: 1.25rem;
+  white-space: nowrap;
+}
+.rec[data-room="phone"] .catline .morebtn {
+  position: relative;
+}
+.rec[data-room="phone"] .catline .morebtn::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem 0;
+}
+/* The larger target stops at the links and buttons on neighbouring lines. */
+.rec[data-room="phone"] .catline :is(a, .linkbtn, .smallbtn) {
+  position: relative;
+  z-index: 1;
+}
+/* a name has the thin line of every link on the page (page.css) */
+.catline :is(a, .linkbtn[aria-haspopup]) {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.catline :is(a, .linkbtn[aria-haspopup]):hover {
+  text-decoration-color: currentColor;
+}
+.catline .iconbtn {
+  width: 28px;
+  height: 28px;
+  vertical-align: middle;
+  color: var(--muted);
+}
+.catask > p {
+  margin: 0 0 var(--s-2xs);
+  overflow-wrap: anywhere;
+}
+.catask__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.catask__acts .button {
+  max-width: 100%;
+}
+@media (min-width: 40.01rem) {
+  .catask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2xs) var(--s-sm);
+  }
+  .catask > p {
+    margin: 0;
+  }
+}
+@media (pointer: coarse) {
+  .catask__acts .button {
+    min-height: 44px;
+  }
+  .catline .iconbtn {
+    width: 44px;
+    height: 44px;
+  }
+}

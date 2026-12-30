@@ -1,16 +1,18 @@
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type FieldChange, type Piece, paragraphs } from "./diff";
+import { drawn, type Piece } from "../versions/changes";
+import { type FieldChange, paragraphs } from "./diff";
 import "./review.css";
 
 /** A run of unchanged paragraphs this long or longer folds into one line that opens it. */
 const FOLD_FROM = 2;
 
-function Words({ pieces }: { pieces: Piece[] }) {
+/** Pieces of a comparison in a line: what went is struck, what came is underlined, and a reader hears which it is. */
+export function Words({ pieces }: { pieces: Piece[] }) {
   const { t } = useTranslation();
   return (
     <>
-      {pieces.map((p, i) =>
+      {drawn(pieces).map((p, i) =>
         p.op === "same" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: куски сравнения неизменны и упорядочены
           <span key={i}>{p.text}</span>
@@ -66,13 +68,14 @@ function Text({ pieces }: { pieces: Piece[] }) {
 
 /** Изменённые поля: в тексте удалённое зачёркнуто, добавленное подчёркнуто, неизменные абзацы свёрнуты; множества
  * (теги, источники, ссылки) — метками «добавлено» и «убрано». Одна раскладка для проверки, истории и версий. */
-export function DiffFields({ changes }: { changes: FieldChange[] }) {
+export function DiffFields({ changes, plainBody }: { changes: FieldChange[]; plainBody?: boolean }) {
+  const hideBody = plainBody && changes.filter((c) => c.field === "body").length === 1;
   const { t } = useTranslation();
   return (
     <dl className="diff">
       {changes.map((c) => (
         <div key={`${c.field}-${c.slot ?? ""}`}>
-          <dt>
+          <dt className={hideBody && c.field === "body" ? "sr-only" : undefined}>
             {t(`review.field.${c.field}`, { defaultValue: c.field })}
             {c.slot && <span className="diff__slot"> · {c.slot}</span>}
           </dt>

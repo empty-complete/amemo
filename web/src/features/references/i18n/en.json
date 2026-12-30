@@ -1,7 +1,7 @@
 {
   "refs": {
-    "title": "References",
-    "style": "Style",
+    "title": "Reference list",
+    "style": "Reference style",
     "language": "Language",
     "languages": {
       "en": "English",
@@ -19,21 +19,23 @@
       "gost-2008": "GOST R 7.0.5-2008 · article"
     },
     "do": {
-      "list": "List",
+      "list": "References",
       "alphabet": "By alphabet",
       "cited": "As cited",
       "copy": "Copy",
-      "save": "Save",
-      "from_text": "From text",
+      "save": "Save file",
       "latex": "For LaTeX",
+      "add": "Add",
       "stop": "Stop",
       "styles": "Styles…",
       "continue": "Continue"
     },
+    "from_text": "Paste the article text",
     "paste": "Paste text with citations: [@smith2020], \\cite{smith2020}",
-    "incomplete_year": "Incomplete: no year",
+    "incomplete_year": "No year",
     "incomplete": "Incomplete",
     "draft": "Draft",
+    "empty": "The list is empty.",
     "left": "Not in the list: {{names}}",
     "failed": "The style did not work.",
     "latin": "Latin script",

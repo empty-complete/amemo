@@ -10,7 +10,8 @@
   background: radial-gradient(120% 90% at 30% 20%, var(--map-bg-2), var(--map-bg));
   color: var(--map-ink);
   outline: 2px solid transparent;
-  outline-offset: 2px;
+  /* inside: on a phone the map reaches both edges of the window, and a ring around it would lose its sides */
+  outline-offset: -2px;
 }
 .memory-map:focus-visible {
   outline-color: var(--focus);
@@ -27,7 +28,8 @@
   position: fixed;
   z-index: 301;
 }
-.shell:has(.memory-map-window[data-full]) :is(.bar, .sidebar, .keeper-status, .agent-chat-panel) {
+.shell:has(.memory-map-window[data-full])
+  :is(.bar, .sidebar, .keeper-status, .agent-chat-panel, .leaf__panel) {
   visibility: hidden;
 }
 .shell:has(.memory-map-window[data-full]) .main {
@@ -52,15 +54,26 @@
   font-size: var(--t-label);
   text-align: center;
 }
-.memory-map__bar {
+.memory-map__tools {
   position: absolute;
-  top: var(--s-xs);
-  right: var(--s-xs);
+  inset: var(--s-xs) var(--s-xs) auto var(--s-md);
   display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--s-sm);
+  pointer-events: none;
+}
+.memory-map__bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  pointer-events: auto;
   align-items: center;
   gap: var(--s-3xs);
   padding: var(--s-3xs);
-  border-radius: 999px;
+  border-radius: calc(var(--radius) + var(--s-3xs));
   background: color-mix(in oklab, var(--map-bg) 70%, transparent);
 }
 .memory-map__bar button,
@@ -69,9 +82,25 @@
   background: transparent;
 }
 .memory-map__bar [aria-pressed="true"],
-.memory-map__bar [data-selected] {
-  border-radius: 999px;
+.memory-map__mark {
+  border-radius: var(--radius);
   background: color-mix(in oklab, var(--map-ink) 22%, transparent);
+}
+/* the ground of the chosen depth slides to the new one */
+.memory-map__bar [data-selected] {
+  border-radius: var(--radius);
+  background: none;
+}
+.memory-map__mark {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100%;
+  transition:
+    translate 420ms var(--sp-move),
+    width 420ms var(--sp-move),
+    height 420ms var(--sp-move);
 }
 /* the depth choice reads as round buttons, as the other chosen controls: no separator lines between them */
 .memory-map__bar .toggle-button-group__separator {
@@ -81,7 +110,7 @@
   position: absolute;
   left: var(--s-sm);
   right: var(--s-sm);
-  bottom: var(--s-xs);
+  bottom: calc(var(--map-covered, 0px) + var(--s-xs));
   margin: 0;
   color: var(--map-muted);
   font-size: var(--t-meta);
@@ -101,6 +130,18 @@
   justify-content: space-between;
   gap: var(--s-sm);
 }
+.home__card .mapcard__top {
+  margin: calc(-1 * var(--s-2xs)) calc(-1 * var(--s-xs)) 0 0;
+}
+.home__card .mapcard__top .iconbtn {
+  margin-left: auto;
+}
+@media (pointer: coarse) {
+  .home__card .mapcard__top .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
 .mapcard h3 {
   margin: 0;
   font-size: var(--t-section);
@@ -111,15 +152,6 @@
 .mapcard p {
   margin: 0;
 }
-.mapcard__preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
 .mapcard__meta {
   font-size: var(--t-meta);
 }
@@ -127,35 +159,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2xs);
+  gap: var(--s-2xs) var(--s-md);
   margin-top: var(--s-2xs);
 }
-.pillbtn {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 var(--s-md);
-  border-radius: 999px;
-  background: var(--press);
-  color: var(--press-ink);
-  font-size: var(--t-label);
-  font-weight: 500;
-  text-decoration: none;
-}
-.pillbtn:hover {
-  opacity: 0.9;
-}
-/* a button that cannot be pressed yet does not look like one that can */
-.pillbtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+/* the words begin where the button above them begins, also when the row breaks */
 .mapcard .navlink {
+  padding-inline: 0;
   border: 0;
   background: none;
   cursor: pointer;
   font: inherit;
   font-size: var(--t-label);
+}
+.mapcard .navlink:hover {
+  text-decoration: underline;
 }
 .mapcard__toggle,
 .mapcard__links button {
@@ -192,52 +209,26 @@
   padding: var(--s-2xs);
   font-size: var(--t-label);
 }
-.mapcard__links button:hover,
 .mapcard__links button:focus-visible {
   background: var(--surface-secondary);
+}
+@media (hover: hover) {
+  .mapcard__links button:hover {
+    background: var(--surface-secondary);
+  }
 }
 .mapcard__links p {
   padding: 0 var(--s-2xs) var(--s-2xs);
 }
 
-/* role of the selected thought (graph-roles/1) */
-.mapcard__role {
-  display: grid;
-  gap: 2px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-}
-.mapcard__role p {
-  margin: 0;
-}
-.mapcard__stage strong {
-  font-weight: 650;
-}
-.mapcard__paths {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.mapcard__path {
-  display: grid;
-  gap: 2px;
-  overflow-wrap: anywhere;
-}
-
 /* legend of crystal shapes (K-09): top left of the map stage; on a phone, bottom left */
 .crylegend {
-  position: absolute;
-  z-index: 2;
-  top: 17px;
-  left: var(--s-md);
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
+  min-width: 0;
   gap: var(--s-2xs) var(--s-md);
-  max-width: calc(100% - 2 * var(--s-md));
-  margin: 0;
+  margin: var(--s-sm) 0 0;
   padding: 0;
   list-style: none;
   color: var(--muted);
@@ -250,9 +241,11 @@
   align-items: center;
   gap: var(--s-2xs);
   min-width: 0;
-  max-width: 200px;
+  max-width: min(100%, 12.5rem);
 }
 .crylegend li span {
+  min-width: 0;
+  pointer-events: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -262,8 +255,22 @@
   fill: var(--muted);
 }
 @media (max-width: 40rem) {
-  .crylegend {
-    top: auto;
-    bottom: var(--s-sm);
+  .memory-map__tools {
+    display: contents;
+  }
+  .memory-map__bar {
+    position: absolute;
+    top: var(--s-xs);
+    right: var(--s-xs);
+  }
+  /* The legend and the count share the space above the card, also when the links unfold. */
+  .memory-map:has(.crylegend) {
+    display: grid;
+    align-content: end;
+    gap: var(--s-2xs);
+    padding: 0 var(--s-md) calc(var(--map-covered, 0px) + var(--s-sm));
+  }
+  .memory-map:has(.crylegend) .memory-map__note {
+    position: static;
   }
 }

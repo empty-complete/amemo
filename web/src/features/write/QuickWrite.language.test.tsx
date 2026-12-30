@@ -1,6 +1,5 @@
 // Requirement L1: quick capture keeps the thought's exact text and its own language, whatever the interface says.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { TopBar } from "../../app/shell/TopBar";
@@ -39,9 +38,15 @@ function capture(requests: Sent[], answer: () => Response = () => HttpResponse.j
 }
 
 async function openCapture() {
-  await userEvent.click(screen.getByRole("button", { name: i18n.t("nav.write") }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   return within(await screen.findByRole("dialog")).getByRole("textbox");
 }
+
+test("the field has the focus with the first render of its window, before any frame", async () => {
+  await renderWithApp(<TopBar />);
+  vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+  expect(await openCapture()).toHaveFocus();
+});
 
 const NFD = "Кафе\u0301 у моста\n\n  второй абзац, e\u0301 и пробелы  \n";
 const EN = "Check the mast  \n\n  after the wind, cafe\u0301 ";

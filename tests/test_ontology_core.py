@@ -6,7 +6,10 @@ ui у decision и parameter (1.4.0); 1.4.1 — только заголовок �
 1.4.6 — поиск внутри объекта (about) и марка с опечаткой; base_revision, revision_stale и «ответ потерялся — сначала
 проверь» в amemo-remember; 2.0.0 — классы сущностей стали видами атомов семьи object, абстрактный шаблон object;
 2.1.0 — naming у видов (как вид называет вещь) и вид связи merged_into (спецификация дубликатов);
-2.2.0 — селектор part: диапазон страниц файла в собственном источнике карточки (литература 4.1)."""
+2.2.0 — селектор part: диапазон страниц файла в собственном источнике карточки (литература 4.1);
+2.2.1 — только слова: part_of — часть того же сорта, название — о чём запись (has_label 1.0.1).
+2.2.2 — те же коды: решение не идёт к человеку само (decision 1.2.0 без high_risk).
+2.2.3 — только слова: описания видов и шаблонов object, topic и artifact."""
 from amemo import packs
 from amemo.check import templates
 
@@ -18,7 +21,7 @@ def _codes(scheme):
 
 
 def test_core_version():
-    assert CORE.version == "2.2.0"
+    assert CORE.version == "2.2.3"
     assert "part" in _codes("selector_type")
 
 
@@ -44,5 +47,5 @@ def test_note_template():
     assert t.links is None
     active = {x.code: x.model_dump(mode="json", exclude_none=True) for x in CORE.templates}
     rules = templates.rules_for(active, "atom", "note")
-    assert rules.templates[-1] == "note@1.0.0" and "has_label@1.0.0" in rules.templates
+    assert rules.templates[-1] == "note@1.0.0" and "has_label@1.0.1" in rules.templates
     assert {"label", "summary_plain", "body"} <= set(rules.fields)

@@ -38,12 +38,12 @@ IDLE секунд и ни одного занятого соединения п�
 сменилась — ready и перезапуск в простое. Код всего пакета служба импортирует при старте (preload): до перезапуска
 она работает на коде из памяти, а /ui отдаёт из копии прежней сборки.
 
-Откат (rolled_back в статусе): версия, которая не встала, и причина — ошибка, с которой упала установка. Ставит службу
-приложение для Windows — откат записывает оно: skipped_runtime и skipped_reason в state.json приложения
-(desktop/src-tauri/src/upgrade.rs; папка приложения — AMEMO_APP_HOME или запускатель AMEMO_LAUNCHER). Ставит сама
-служба — rolled_back в updates.json. «Повторить» (retry) снимает метку: версия пробуется снова; у приложения служба
-затем завершается, и приложение поднимает её заново — с переходом на свой комплект. Следующая версия пробуется и без
-этого: метка держит только ту версию, что откатилась.
+Не встало (rolled_back в статусе): версия и причина — ошибка, с которой упал шаг обновления. Ставит службу
+приложение для Windows — метки пишет оно: skipped_runtime, skipped_reason и skipped_retry (попробует само при
+следующем запуске) в своём state.json (desktop/src-tauri/src/upgrade.rs; папка — AMEMO_APP_HOME или AMEMO_LAUNCHER).
+Ставит сама служба — rolled_back в updates.json. «Повторить» (retry) снимает метки: версия пробуется снова; у
+приложения служба затем завершается, и приложение поднимает её заново — с переходом на свой комплект. Следующая версия
+пробуется и без этого: метка держит только ту версию, что не встала.
 
 Состояние — AMEMO_STATE/updates.json (замок updates.json.lock, запись — временный файл и переименование): переключатель
 auto из веба, ETag и список релизов, итог проверки, последняя доступная версия, не вставшие версии, журнал (что,
@@ -53,6 +53,7 @@ auto из веба, ETag и список релизов, итог проверк
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib
 import importlib.metadata
 import importlib.util
@@ -60,6 +61,7 @@ import json
 import logging
 import os
 import pkgutil
+import re
 import shutil
 import subprocess
 import sys
@@ -114,9 +116,17 @@ class UpdateError(ValueError):
     """Отказ обновления, который служба отдаёт как 409 с кодом: update_unsupported, backup_required, no_update,
     update_busy, auto_update_off."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, **extra):
         super().__init__(message)
         self.code = code
+        self.extra = extra
+
+
+@dataclass(frozen=True)
+class BackupProblem:
+    """Причина для окна и подробность для журнала и командной строки."""
+    code: str
+    detail: str
 
 
 class NetworkError(Exception):
@@ -537,6 +547,7 @@ class Updater:
         self.idle: Callable[[], bool] | None = None
         self.free: Callable[[], bool] | None = None
         self._ready_since: float | None = None
+        self._restart_asked = False
         self._lock = threading.Lock()          # проверки и смены состояния одного процесса — по очереди
         self._checking = False
         self._installing: str | None = None   # версия, которую ставит этот процесс
@@ -630,16 +641,22 @@ class Updater:
                 "Another amemo process is installing the update."
         elif self._checking:
             state = "checking"
+        own = message is not None         # причина последней попытки важнее прежней нехватки бэкапа
         if message is None:
             message = self._describe(state, latest, data)
         rolled = self.rolled_back(data)
         if rolled is not None and rolled["by"] == "app":     # у службы причина уже в её сообщении «Update to X failed»
-            line = f"The update to {rolled['version']} was rolled back: {' '.join(rolled['reason'].split())}"
+            line = f"The update to {rolled['version']} failed: {' '.join(rolled['reason'].split())}"
             message = f"{line}\n{message}"
+        need = data.get("backup_needed") or {}
+        issue = need.get("issue") if latest and not own and need.get("version") == latest["version"] else None
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,
                 "auto": self.auto(data), "auto_locked": not self.settings.auto_update, "state": state,
-                "checked_at": data.get("checked_at"), "message": message, "rolled_back": rolled}
+                "checked_at": data.get("checked_at"), "message": message, "rolled_back": rolled,
+                **({"backup_issue": issue} if state == "available" and issue else {}),
+                "can_restart": state == "ready" and self.kind.can_install and not self.windows
+                and self.free is not None and not self._restart_asked}
 
     def _app_state(self) -> dict:
         if self.app_state is None:
@@ -651,8 +668,9 @@ class Updater:
         return data if isinstance(data, dict) else {}
 
     def rolled_back(self, data: dict | None = None) -> dict | None:
-        """Версия новее текущей, установка которой откатилась, и причина: {version, reason, by} (by — app или service);
-        нет — None. Метку приложения для Windows (skipped_runtime) читает из его state.json."""
+        """Версия новее текущей, которая не встала, и причина: {version, reason, by} (by — app или service); нет — None.
+        Метку приложения для Windows (skipped_runtime: переход откатился или не дошёл до миграций) читает из его
+        state.json."""
         app = self._app_state()
         version = app.get("skipped_runtime")
         if _newer(version, self.current):
@@ -668,15 +686,16 @@ class Updater:
         return None
 
     def retry(self) -> dict:
-        """Снять метку отката: версия пробуется снова. Метка приложения — в его state.json, и служба завершается
-        (приложение поднимет её заново и перейдёт на свой комплект); метка службы — из списка failed, затем проверка."""
+        """Снять метку версии, которая не встала: она пробуется снова. Метка приложения — в его state.json, и служба
+        завершается (приложение поднимет её заново и перейдёт на свой комплект); метка службы — из списка failed,
+        затем проверка."""
         rolled = self.rolled_back()
         if rolled is None:
             raise UpdateError("no_update", "No rolled back update to try again.")
         if rolled["by"] == "app":
             app = self._app_state()
-            app.pop("skipped_runtime", None)
-            app.pop("skipped_reason", None)
+            for mark in ("skipped_runtime", "skipped_reason", "skipped_retry"):
+                app.pop(mark, None)
             tmp = self.app_state.with_name(f".{self.app_state.name}.{os.getpid()}.tmp")
             tmp.write_text(json.dumps(app, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(tmp, self.app_state)
@@ -704,7 +723,7 @@ class Updater:
         version = latest["version"]
         need = data.get("backup_needed") or {}
         if need.get("version") == version:
-            reason = f": {need['reason']}" if need.get("reason") else "."
+            reason = f": {' '.join(need['reason'].split())}" if need.get("reason") else "."
             message = f"Version {version} is available, but a backup is required{reason}"
         elif not self.kind.can_install:
             reason = f"{self.kind.reason}. " if self.kind.kind in INSTALLERS else ""
@@ -712,7 +731,7 @@ class Updater:
         elif self.auto(data):
             message = f"Version {version} is available and the service will install it automatically."
         else:
-            message = f"Version {version} is available. Select Update now or run amemo update install."
+            message = f"Version {version} is available. Select Update or run amemo update install."
         return f"{message}\n{check}" if check else message
 
     # --- проверка ---
@@ -790,17 +809,21 @@ class Updater:
 
     # --- установка ---
 
-    def backup_problem(self) -> str | None:
+    def backup_problem(self) -> BackupProblem | None:
         """Почему бэкап сейчас невозможен (нет клиента PostgreSQL 18, папка бэкапов не создаётся) или None."""
         from . import backup
 
         try:
             backup._tool("pg_dump")
             Path(self.settings.backups).mkdir(parents=True, exist_ok=True)
-        except (backup.BackupError, OSError) as e:
-            return str(e)
+        except backup.BackupError as e:
+            return BackupProblem("pg_dump", str(e))
+        except OSError as e:
+            code = {errno.ENOSPC: "no_space", errno.EACCES: "no_rights", errno.EPERM: "no_rights",
+                    errno.EROFS: "no_rights"}.get(e.errno or 0, "no_folder")
+            return BackupProblem(code, str(e))
         if not self.settings.dsn:
-            return "no database configured (AMEMO_DSN)"
+            return BackupProblem("no_database", "no database configured (AMEMO_DSN)")
         return None
 
     def _make_backup(self) -> dict:
@@ -817,7 +840,12 @@ class Updater:
         if not self.kind.can_install:
             version = latest["version"] if latest else None
             reason = self.kind.reason or "This installation does not update automatically"
-            raise UpdateError("update_unsupported", f"{reason}: {self.kind.advice(version)}")
+            method = "manual"
+            if self.kind.kind == "docker":
+                method = "team" if _truthy(os.environ.get("AMEMO_TEAM_SERVER")) else "docker"
+            elif self.kind.kind == "source" and not self.kind.direct_install:
+                method = "source"
+            raise UpdateError("update_unsupported", f"{reason}: {self.kind.advice(version)}", update_method=method)
         if latest is None:
             raise UpdateError("no_update", "No updates available. Run amemo update check to check again.")
         if data.get("state") in ("ready", "restarting"):
@@ -834,7 +862,8 @@ class Updater:
             problem = self.backup_problem()
             if problem is not None:
                 raise UpdateError("backup_required", f"Version {latest['version']} has new migrations, "
-                                                     f"but the database cannot be backed up: {problem}")
+                                                     f"but the database cannot be backed up: {problem.detail}",
+                                  backup_issue=problem.code)
         return latest["version"]
 
     def start_install(self) -> dict:
@@ -986,8 +1015,8 @@ class Updater:
         if migrations:
             problem = self.backup_problem()        # сам бэкап — прямо перед перезапуском (watch)
             if problem is not None:
-                return self._set("available", None, "backup required", version, detail=problem,
-                                 backup_needed={"version": version, "reason": problem})
+                return self._set("available", None, "backup required", version, detail=problem.detail,
+                                 backup_needed={"version": version, "reason": problem.detail, "issue": problem.code})
         with contextlib.suppress(Exception):
             self.before_install()
         step = self._run_all(kind.steps(version, str(wanted), self.python))
@@ -1090,6 +1119,16 @@ class Updater:
         self._journal(data, "restart failed", version, detail)
         self.baseline = self.disk()               # та же версия на диске — больше не «новая»
         self._ready_since = None
+        self._restart_asked = False
+
+    def request_restart(self) -> dict:
+        """«Перезапустить» снимает только ожидание тишины. Сам перезапуск, как всегда, делает watch."""
+        with self._lock:
+            data = self.read()
+            if not self.status(data)["can_restart"]:
+                raise UpdateError("no_update", "No installed update is waiting for a restart.")
+            self._restart_asked = True
+            return self.status(data)
 
     def watch(self, idle: Callable[[], bool], free: Callable[[], bool] | None = None) -> bool:
         """Взгляд службы раз в TICK: стоит новая версия (наша установка или версия на диске сменилась) и служба
@@ -1114,14 +1153,15 @@ class Updater:
             self._ready_since = self.clock()
         if self.windows:
             return False                      # перезапуск на Windows — вручную: os.execv там не заменяет процесс
-        patient = self.clock() - self._ready_since >= READY_CEILING
+        patient = self._restart_asked or self.clock() - self._ready_since >= READY_CEILING
         if not (idle() or (patient and free is not None and free())):
             return False
         installed = dict(data.get("installed") or {})
         version = installed.get("version")
         manifest = installed.get("backup")
         if installed.get("migrations") is not False:
-            problem = self.backup_problem()
+            blocked = self.backup_problem()
+            problem = blocked.detail if blocked else None
             if problem is None:
                 try:
                     manifest = self._make_backup().get("manifest")
@@ -1152,24 +1192,34 @@ class Updater:
 
 
 class Activity:
-    """Сколько запросов HTTP идёт и когда закончился последний — для простоя (watch). Считает слой Track."""
+    """Сколько запросов HTTP идёт и когда закончился последний — для простоя (watch). Считает слой Track.
+
+    working и worked — то же, но только о запросах, в которых кто-то работает (не GET и не Track.OWN): открытая
+    страница сама всё время читает, и по чтению не видно, занят ли человек. По ним выбирает минуту работа в фоне
+    (capture_work)."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock = clock
-        self.inflight = 0
-        self.last = clock()
+        self.inflight = self.working = 0
+        self.last = self.worked = clock()
 
     def quiet_for(self, seconds: float) -> bool:
         return self.inflight == 0 and self.clock() - self.last >= seconds
 
+    def calm_for(self, seconds: float) -> bool:
+        return self.working == 0 and self.clock() - self.worked >= seconds
+
 
 class Track:
     """Промежуточный слой ASGI над Activity. Не считаются: поток событий MCP (GET /mcp висит всегда), /health (его
-    опрашивает compose), GET /api/v1/updates (его опрашивает веб, пока ждёт перезапуска) и поток «кто правит»
-    (GET /api/v1/live). Посылки канала (POST /api/v1/live) считаются: обновление их ждёт."""
+    опрашивает compose), GET /api/v1/updates (его опрашивает веб, пока ждёт перезапуска), GET /api/v1/autobackup (его
+    опрашивают открытые настройки) и поток «кто правит» (GET /api/v1/live). Посылки канала (POST /api/v1/live)
+    считаются: обновление их ждёт."""
 
-    QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates"),
+    QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates"), ("GET", "/api/v1/autobackup"),
                        ("GET", "/api/v1/live")})   # an open stream of who edits does not hold an update back
+    # страница шлёт их сама, пока открыта: канал бьётся, а открытый разговор читается с отметкой «прочитано»
+    OWN = re.compile(r"/api/v1/(live|catalyst/dialogue/threads/[^/]+)")
 
     def __init__(self, app, *, activity: Activity) -> None:
         self.app = app
@@ -1179,12 +1229,17 @@ class Track:
         if scope["type"] != "http" or (scope["method"], scope["path"]) in self.QUIET:
             await self.app(scope, receive, send)
             return
+        work = scope["method"] not in ("GET", "HEAD") and not self.OWN.fullmatch(scope["path"])
         self.activity.inflight += 1
+        self.activity.working += work
         try:
             await self.app(scope, receive, send)
         finally:
             self.activity.inflight -= 1
+            self.activity.working -= work
             self.activity.last = self.activity.clock()
+            if work:
+                self.activity.worked = self.activity.last
 
 
 def pool_idle(pool) -> bool:

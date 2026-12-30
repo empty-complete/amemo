@@ -42,14 +42,13 @@ def _card(conn, atom_id) -> dict | None:
 
 
 def _files(conn, payload: dict) -> dict[str, str | None]:
-    """Собственные файлы карточки: отпечаток → нормализованный текст (text_hash) или None."""
+    """Собственные файлы карточки, какими они лежат сейчас (cards.present): отпечаток → нормализованный текст
+    (text_hash) или None."""
     out: dict[str, str | None] = {}
     for src in payload.get("sources") or []:
         if src.get("quote") or not isinstance(src.get("object"), str) or not src["object"].startswith("obj:"):
             continue
-        digest = src.get("digest") or (conn.execute(
-            "SELECT digest FROM object_version WHERE object_id = %s ORDER BY (n = %s) DESC, n DESC LIMIT 1",
-            (src["object"][4:], src.get("object_version") or 0)).fetchone() or [None])[0]
+        digest = cards.present(conn, src["object"][4:], src.get("object_version"))[1] or src.get("digest")
         if digest:
             row = conn.execute("SELECT coalesce(e.same_as, %s), f.text_hash FROM (SELECT 1) one "
                                "LEFT JOIN object_text_equal e ON e.digest = %s LEFT JOIN object_facts f "
@@ -139,6 +138,15 @@ def propose(conn, older: dict, newer: dict, *, agent: str) -> str | None:
         records._lock_many(conn, [("atom", older["id"]), ("atom", newer["id"])])
         item = duplicates.queue_pair(conn, older["id"], newer["id"], "same_name", agent=agent)
     return str(item["id"]) if item else None
+
+
+def reoffer(conn, a, b, *, agent: str) -> str | None:
+    """Вернуть вопрос о двух живых карточках, не объединяя их автоматически."""
+    first, second = _card(conn, a), _card(conn, b)
+    if first is None or second is None or first["crystal"] != second["crystal"]:
+        return None
+    older, newer = sorted((first, second), key=lambda c: (c["created"], str(c["id"])))
+    return propose(conn, older, newer, agent=agent)
 
 
 def zotero_unread(conn, a, b) -> bool:

@@ -1,11 +1,13 @@
 """Клиент местного API Zotero (спецификация 2026-12-24-amemo-literature-design, разделы 9.1–9.4; план, lit-33).
 
-Только GET: state — есть ли Zotero и какой; pages — элементы страницами; versions — ключи и версии; children —
-вложения и заметки элемента; file_url — адрес файла вложения; fulltext — текст файла по страницам. Записи в Zotero
-здесь нет: «Отправить» — свой модуль (lit-37), запросов PUT, PATCH и DELETE в amemo нет вовсе (раздел 9.7).
+Только GET: state — есть ли Zotero и какой; pages — элементы страницами; groups — группы человека; versions — ключи и
+версии; children — вложения и заметки элемента; file_url — адрес файла вложения; fulltext — текст файла по страницам.
+Записи в Zotero здесь нет: «Отправить» — свой модуль (lit-37), запросов PUT, PATCH и DELETE в amemo нет вовсе
+(раздел 9.7).
 
 Как зовёт (раздел 9.1):
-- адрес — постоянная ZOTERO_URL; настройки адреса в продукте нет, другой адрес передаёт только тест (параметр base);
+- адрес — постоянная ZOTERO_URL, 127.0.0.1: Zotero слушает только его, а localhost в Windows сначала пробует ::1 и
+  ждёт отказа на каждом запросе; настройки адреса в продукте нет, другой адрес передаёт только тест (параметр base);
 - заголовок Host — всегда localhost:23119, на чужой Host Zotero 10 отвечает 400 (живая проверка);
 - User-Agent: amemo/<версия>; ни Origin, ни Zotero-Allowed-Request: Zotero обрывает запрос с Origin или с
   User-Agent «Mozilla/…» без ответа, а обходной заголовок amemo не ставит;
@@ -29,13 +31,14 @@ from dataclasses import dataclass, field
 from .. import __version__
 from ..remote import Unbounded, read_bounded
 
-ZOTERO_URL = "http://localhost:23119/api/"
+ZOTERO_URL = "http://127.0.0.1:23119/api/"
 HOST = "localhost:23119"
 USER_AGENT = f"amemo/{__version__}"
 API_VERSION = "3"
 PAGE = 100                      # amemo читает страницами по 100 (раздел 9.2)
 TIMEOUT = 10.0                  # на одно действие сокета
 DEADLINE = 120.0                # на весь ответ
+LOOK = 3.0                      # строка раздела настроек (state): человек ждёт у переключателя, дольше — «не ответил»
 ANSWER_MAX = 64 << 20           # текст большой книги — единицы МБ
 
 _KEY = re.compile(r"[A-Z0-9]{8}")
@@ -136,7 +139,8 @@ def _url(base: str, path: str, params: dict | None) -> str:
 
 
 def _get(path: str, params: dict | None = None, *, base: str = ZOTERO_URL, server_id: str | None = None,
-         allow: tuple[int, ...] = ()) -> _Answer:
+         allow: tuple[int, ...] = (), wait: float | None = None) -> _Answer:
+    """wait — короткий срок вместо обычных TIMEOUT и DEADLINE."""
     request = urllib.request.Request(_url(base, path, params), method="GET", headers={
         "Host": HOST,                       # urllib не ставит свой Host, когда он задан
         "User-Agent": USER_AGENT,
@@ -144,14 +148,14 @@ def _get(path: str, params: dict | None = None, *, base: str = ZOTERO_URL, serve
         "Zotero-API-Version": API_VERSION,  # документация: версия API в заголовке запроса
     })
     try:
-        response = _OPENER.open(request, timeout=TIMEOUT)
+        response = _OPENER.open(request, timeout=wait or TIMEOUT)
     except urllib.error.URLError as e:      # соединение не открылось
         raise ZoteroError("closed", f"Zotero is closed ({type(e.reason).__name__})") from None
     except (http.client.HTTPException, OSError) as e:   # открылось, а ответа нет: Zotero молча закрыл соединение
         raise ZoteroError("silent", f"Zotero did not answer ({type(e).__name__})") from None
     with response:
         try:
-            body = read_bounded(response, ANSWER_MAX, deadline=time.monotonic() + DEADLINE)
+            body = read_bounded(response, ANSWER_MAX, deadline=time.monotonic() + (wait or DEADLINE))
         except Unbounded as e:
             raise ZoteroError("bad_answer" if e.what == "too_large" else "silent", str(e)) from None
         except OSError as e:
@@ -196,11 +200,11 @@ def _key(key: str) -> str:
     return key
 
 
-def state(*, base: str = ZOTERO_URL) -> State:
+def state(*, base: str = ZOTERO_URL, wait: float | None = None) -> State:
     """Есть ли Zotero (раздел 9.1). Ничего не бросает: вид ошибки — в State.kind. Тело ответа не важно, важны
     заголовки: Zotero-API-Version, Zotero-Server-ID, X-Zotero-Version, Zotero-Schema-Version (живая проверка)."""
     try:
-        answer = _get("", base=base)
+        answer = _get("", base=base, wait=wait)
     except ZoteroError as e:
         return State(e.kind)
     return State("ready", answer.header("Zotero-Server-ID"), answer.header("X-Zotero-Version"),
@@ -227,6 +231,24 @@ def pages(path: str = "items", params: dict | None = None, *, library: str = "us
         if len(items) < limit:
             return
         start += len(items)
+
+
+def groups(*, base: str = ZOTERO_URL, server_id: str | None = None) -> list[dict]:
+    """Группы человека: [{id, name}] (документация: /users/<id>/groups). Как местный API пишет одну группу, на
+    настоящем Zotero не смотрели: номер и имя берутся из самой строки или из её data, строка без номера пропускается."""
+    found: dict[int, str] = {}
+    for page in pages("groups", base=base, server_id=server_id):
+        before = len(found)
+        for row in page.items:
+            if not isinstance(row, dict):
+                continue
+            data = row["data"] if isinstance(row.get("data"), dict) else {}
+            number = str(row.get("id") or data.get("id"))
+            if re.fullmatch("[0-9]+", number):
+                found.setdefault(int(number), str(data.get("name") or row.get("name") or number))
+        if len(found) == before:            # start не принят: те же строки пришли бы без конца
+            break
+    return [{"id": number, "name": name} for number, name in found.items()]
 
 
 def versions(path: str = "items", *, library: str = "users/0", since: int | None = None, base: str = ZOTERO_URL,
@@ -384,11 +406,12 @@ def create(objects: list[dict], *, grant: Grant, server_id: str, version: int | 
 
 
 def _local_upload(url: str, base: str) -> str:
-    """Адрес выгрузки байт, который назвал Zotero: только тот же узел, что у местного API, без прокси и переходов."""
+    """Адрес выгрузки байт, который назвал Zotero: только порт местного API на этом компьютере, без прокси и
+    переходов. Zotero пишет в нём localhost; байты уходят туда же, куда и запросы, — на узел base."""
     want, got = urllib.parse.urlsplit(base), urllib.parse.urlsplit(url)
-    if got.scheme != "http" or got.netloc != want.netloc:
+    if got.scheme != "http" or got.netloc not in (want.netloc, f"localhost:{want.port}", f"127.0.0.1:{want.port}"):
         raise ZoteroError("bad_answer", "Zotero named an upload address outside this computer")
-    return url
+    return got._replace(netloc=want.netloc).geturl()
 
 
 def upload(item: str, data: bytes, *, md5: str, filename: str, mtime: int, grant: Grant, server_id: str,

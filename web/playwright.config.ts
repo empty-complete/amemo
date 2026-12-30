@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { russianProfile } from "./e2e/russian-profile";
+import { MOCK_APP, russianProfile, stillProfile } from "./e2e/russian-profile";
 
 const mockAppExclusions = [
   "**/service/**",
@@ -9,9 +9,9 @@ const mockAppExclusions = [
   "**/effects.spec.ts",
 ];
 
-// the mock application, built (npm run build:mock) and served by vite preview with the service's CSP: a page loads
-// a few files instead of every module of the development server, so a test spends its time on the test
-const MOCK_APP = "http://127.0.0.1:5174";
+// the mock application (MOCK_APP), built (npm run build:mock) and served by vite preview with the service's CSP: a
+// page loads a few files instead of every module of the development server, so a test spends its time on the test
+const SETUP_APP = "http://127.0.0.1:5175";
 
 export default defineConfig({
   testDir: "e2e",
@@ -35,7 +35,7 @@ export default defineConfig({
     {
       // мастер первого запуска приложения для Windows (setup.html) с заглушкой моста — проект «setup»
       command: "npm run dev:setup",
-      url: "http://127.0.0.1:5175/setup.html",
+      url: `${SETUP_APP}/setup.html`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
@@ -52,7 +52,8 @@ export default defineConfig({
       testMatch: /setup\.spec/,
       use: {
         ...devices["Desktop Chrome"],
-        baseURL: "http://127.0.0.1:5175/",
+        baseURL: `${SETUP_APP}/`,
+        storageState: stillProfile(SETUP_APP),
         viewport: { width: 1200, height: 800 },
       },
     },

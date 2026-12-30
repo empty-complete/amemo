@@ -69,6 +69,8 @@ def payload(note: Note, kind: str, attachments: list[dict] | None = None, vault:
            "basis": "author"}
     if note.body:
         out["body"] = {lang: note.body}
+    if note.description:
+        out["description"] = {lang: note.description}
     if note.tags:
         out["tags"] = list(note.tags)
     if note.aliases:
@@ -213,7 +215,7 @@ def _text_reason_sql(record: str, n: str) -> str:
             "LEFT JOIN LATERAL (SELECT y.id, y.payload FROM atom_revision y WHERE y.atom_id = x.atom_id "
             "AND y.n < x.n AND y.review_state IN ('none', 'accepted') ORDER BY y.n DESC LIMIT 1) y ON true "
             f"WHERE x.atom_id = {record} AND x.n <= {n} AND (x.n = {n} OR x.review_state IN ('none', 'accepted')) "
-            f"AND coalesce(x_cs.check_report->>'format', '') <> '{authorship.TAG_REPORT}' "
+            f"AND NOT {authorship.renamed_sql('x_cs')} "
             f"AND NOT (x_cs.reason IS NOT DISTINCT FROM '{REASON}' AND y.id IS NOT NULL "
             "AND x.payload - 'provenance' - 'attachments' = y.payload - 'provenance' - 'attachments') "
             "ORDER BY x.n DESC LIMIT 1)")
@@ -354,7 +356,7 @@ def renames(conn, record_id: uuid.UUID) -> list[tuple[str, str]]:
     """Переименования тегов, записанные в ревизиях записи (authorship.TAG_REPORT), по порядку."""
     rows = conn.execute(
         "SELECT cs.check_report->>'from', cs.check_report->>'to' FROM atom_revision r "
-        "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = %s AND cs.check_report->>'format' = %s "
+        "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = %s AND cs.report_format = %s "
         "ORDER BY r.n", (record_id, authorship.TAG_REPORT)).fetchall()
     return [(a, b) for a, b in rows if a and b]
 
@@ -406,23 +408,30 @@ def _by_id(conn, note: Note, kind: str, vault: str | None, crystal) -> Planned |
     lang = _lang(note)
     text_slot = _slot(current.get("body") or current.get("description"), lang)
     label_slot = _slot(current.get("label"), lang)
-    shown = _text(current.get("body"), text_slot) or _text(current.get("description"), text_slot)
+    shown, into = notes_md.shown_text(current, text_slot, note.body)
     tail = ""
     if note.cut == "heading":
         shown, tail = notes_md.split_generated(shown)
+    second_slot = _slot(current.get("description"), lang)
     incoming = renamed({"label": {label_slot: note.title}, "body": {text_slot: note.body},
+                        "description": {second_slot: note.description or ""},
                         "tags": _incoming_tags(note, shown)}, renames(conn, record_id))
     title, text = incoming["label"][label_slot], incoming["body"][text_slot]
+    second = incoming["description"][second_slot]           # «Решили» отклонения; в других заметках его нет
+    if second == _text(current.get("description"), second_slot).strip():
+        second = ""
     tags = incoming.get("tags") or []
     own = {tags_.fold(t) for t in current.get("tags") or []}
     if (_text(current.get("label"), label_slot).strip() == title.strip() and shown.strip() == text.strip()
-            and own == {tags_.fold(t) for t in tags}):
+            and own == {tags_.fold(t) for t in tags} and not second):
         return Planned("same", record_id, row["n"], home)
-    body = dict(current)
+    body = dict(into)
     body["label"] = {**(current.get("label") or {}), label_slot: title}
     text = text.strip() + (f"\n\n{tail.strip()}" if tail.strip() else "")
     if text:
-        body["body"] = {**(current.get("body") or {}), text_slot: text}
+        body["body"] = {**(body.get("body") or {}), text_slot: text}
+    if second:
+        body["description"] = {**(body.get("description") or {}), second_slot: second}
     if tags:
         spelled = {tags_.fold(t): t for t in current.get("tags") or []}
         body["tags"] = list(dict.fromkeys(spelled.get(tags_.fold(t), t) for t in tags))
@@ -870,7 +879,7 @@ def _attach(body: dict, files: list[dict]) -> dict:
 
 def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, agent: str,
           progress: Callable[[dict], None] | None = None, cancel: threading.Event | None = None,
-          overwrite: bool = False, replace_other: bool = False) -> dict:
+          overwrite: bool = False, replace_other: bool = False, previous: int | None = None) -> dict:
     """Перенести source в действующий кристалл crystal (правила — у plan); ответ — итоговый отчёт. overwrite — взять
     текст из источника и для записей, правленных в amemo (edited); replace_other — заменить записи другого
     хранилища с теми же путями (other) вместо новых записей рядом. Каждая правка начинается с ревизии, которую
@@ -879,6 +888,8 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
     crystal = crystals.as_id(crystal)
     name = crystals.require_active(conn, crystal)
     state = {"phase": "files", "done": 0, "total": len(source.attachments) + len(source.notes)}
+    if previous is not None:
+        state["brought"] = previous
 
     def tick(phase: str, n: int = 1) -> None:
         """Ход после шага; остановка — между шагами: записанное до неё остаётся, повторный запуск его пропустит."""
@@ -904,6 +915,10 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         tick("files")
 
     planned = plan(conn, source, crystal)
+    # Для нового кристалла и запусков без счётчика сверяемся с уже записанными заметками.
+    if previous is None:
+        previous = sum(1 for _, p in planned.items() if p.what == "same" and p.home in (None, crystal))
+    state["brought"] = previous
     ids: dict[str, uuid.UUID] = {}
     counts = {"atoms": 0, "revised": 0, "same": 0, "kept": 0, "retired": 0, "elsewhere": 0, "same_elsewhere": 0}
     kept: list[dict] = []
@@ -973,6 +988,8 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
                 rejected.append({"path": note.path, "reason": result})
         for folder, refs in placed.items():
             folders.move_many(conn, refs, folder, agent=agent)
+        # Шаги включают вложения, связи и пропуски. При остановке нужны только записанные заметки.
+        state["brought"] = previous + counts["atoms"] + counts["revised"]
         tick("notes", len(part))
 
     wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids), _tail_links(source, planned))]

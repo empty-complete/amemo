@@ -4,23 +4,27 @@
 Командой или API этого не сделать, а плагин, поставленный из Claude Code (`claude plugin install`), остаётся на
 этой машине и в аккаунт не попадает. Поэтому установщик собирает zip и говорит, куда его загрузить.
 
+Собирается он только по просьбе — для тех, кому amemo нужен в самом аккаунте Claude. Мастер установки, `amemo setup` и
+страница «Приложения» подключают приложение Claude его файлом настроек: плагин рядом с ним — amemo в чате дважды.
+
 Что в плагине (https://claude.com/docs/plugins/build, …/platform-support, https://code.claude.com/docs/en/plugins-
 reference, …/hooks, …/mcp; сверено 13.12.2026, FORMAT) — почти тот же набор, что ставит `amemo install claude-code`:
 - .claude-plugin/plugin.json — name, displayName, version, description, author, license, homepage;
 - .mcp.json — сервер MCP `amemo` по адресу: `${AMEMO_URL:-http://127.0.0.1:8767}/mcp` с заголовком
-  X-Amemo-Agent: model:cowork. Плагин не запускает программу и не хранит путей машины: он синхронизируется через
-  аккаунт на все машины человека (Windows и WSL), и путь одной из них на другой не существует. Служба amemo
-  должна работать на этой машине (приложение или `amemo serve`); в облачной сессии и в чате на claude.ai её нет;
+  X-Amemo-Agent: model:cowork и местом X-Amemo-Place (дистрибутив WSL, если Claude Code работает в нём). Плагин не
+  запускает программу и не хранит путей машины: он синхронизируется через аккаунт на все машины человека (Windows и
+  WSL), и путь одной из них на другой не существует. Служба amemo должна работать на этой машине (приложение или
+  `amemo serve`); в облачной сессии и в чате на claude.ai её нет;
 - hooks/hooks.json — хуки SessionStart, UserPromptSubmit и Stop вида mcp_tool: вызов инструмента amemo_hook
   сервера `plugin:amemo:amemo` (amemo/agents/hook_tool.py). SessionStart при запуске сессии Claude Code у таких
   хуков пропускает — текст начала сессии приходит с первым запросом. PreCompact плагин не передаёт: указания к
   сводке сжатия берутся только из stdout хука-команды;
-- agents/ИМЯ.md — помощники (verifier, ingester, linker, link-reviewer); тексты — amemo/agents/plugin/agents.
+- agents/ИМЯ.md — помощники (ingester, linker, link-reviewer); тексты — amemo/agents/plugin/agents.
 
 Плагин тонкий (спецификация 2026-12-15, изменение вечера, п. 3): навыки ядра и команды отдаёт сам сервер MCP
 (amemo/service/mcp_skills.py — расширение MCP Skills и подсказки MCP), хуки зовут инструмент amemo_hook. В плагине
 остаётся то, что сервер MCP отдать не может: адрес службы, обвязка хуков и помощники. Заголовок X-Amemo-Plugin
-несёт PLUGIN_API — версию этой обвязки: служба и экран «Подключения» по ней говорят «обновите плагин».
+несёт PLUGIN_API — версию этой обвязки: служба и экран «Приложения» по ней говорят «Нужно обновить».
 
 Каталог плагинов (п. 2): тот же плагин лежит в репозитории amemo — plugins/amemo, каталог
 .claude-plugin/marketplace.json (MARKETPLACE). Копия в репозитории без поля version: Claude Code следит за
@@ -34,10 +38,11 @@ Zip собирается одинаково при одинаковом соде
 сборка без изменений ничего не пишет. Чужой файл по тому же пути не перезаписывается. `amemo uninstall cowork`
 удаляет только свой zip; из аккаунта плагин убирает человек (Customize → Plugins).
 
-Плагин сохраняется в аккаунте и после загрузки синхронизируется в Claude Code на любой машине; путей машины в нём
+Плагин из аккаунта может остаться в приложении Claude или синхронизироваться в Claude Code. Путей машины в нём
 нет, поэтому он годится везде, где работает служба amemo. Где amemo уже поставлен в Claude Code
 прямо (`amemo install claude-code`), сервер и хуки получались бы дважды: `amemo install claude-code --unless-synced`
-(его запускает приложение для Windows) снимает прямую установку, когда плагин загружен (install.prefer_plugin).
+(его запускает приложение для Windows) снимает прямую установку, когда плагин доступен и вне приложения Claude
+(install.prefer_plugin).
 """
 from __future__ import annotations
 
@@ -72,6 +77,9 @@ PLUGIN_SERVER = f"plugin:{NAME}:{SERVER}"       # имя сервера плаг
 PLUGIN_API = 2                                   # версия обвязки плагина; 1 — плагины до тонкого (без заголовка)
 MIN_PLUGIN_API = 2                               # старее — «обновите плагин»
 PLUGIN_HEADER = "X-Amemo-Plugin"
+# где работает Claude Code: один плагин стоит и в Windows, и в WSL. WSL_DISTRO_NAME есть только внутри WSL; «*» —
+# её нет, то есть этот компьютер (amemo/agents/seen.py, place)
+PLACE_HEADER, PLACE = "X-Amemo-Place", "wsl:${WSL_DISTRO_NAME:-*}"
 MARKETPLACE = "amemo"                            # имя каталога: плагин amemo@amemo
 MARKETPLACE_REPO = "empty-complete/amemo"
 MARKETPLACE_REF = "plugin-stable"                # ветка, которую двигает только выпуск (release.yml): не кончик main
@@ -124,7 +132,7 @@ def manifest(versioned: bool = True) -> dict:
 
 def server_entry() -> dict:
     return {"type": "http", "url": SERVER_URL,
-            "headers": {"X-Amemo-Agent": f"model:{MODEL}", PLUGIN_HEADER: str(PLUGIN_API)}}
+            "headers": {"X-Amemo-Agent": f"model:{MODEL}", PLUGIN_HEADER: str(PLUGIN_API), PLACE_HEADER: PLACE}}
 
 
 def hook_entry(event: str) -> dict:
@@ -238,8 +246,8 @@ def build(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = Fa
                      f"The plugin reaches the amemo service on this computer at http://127.0.0.1:{DEFAULT_PORT}. "
                      f"Keep the amemo app running. Set {URL_VAR} if the service listens elsewhere. "
                      "Cloud sessions and claude.ai chat cannot reach it.",
-                     "The account plugin also syncs to Claude Code. Run amemo install claude-code --unless-synced "
-                     "to remove the direct installation once the plugin syncs."]
+                     "Check claude plugin list for the account plugin. Run amemo install claude-code --unless-synced "
+                     "to keep a direct installation only when Claude Code needs one."]
     return report
 
 

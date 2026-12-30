@@ -283,6 +283,32 @@ enums:
         annotations: {label_ru: "числа не сверены", label_en: "numbers unchecked", definition_ru: "Числа не с чем сверить: нет фрагментов."}
       label_long:
         annotations: {label_ru: "длинное название", label_en: "long label", definition_ru: "Название длиннее 80 знаков: утверждение — в текст, в названии — предмет."}
+      text_place:
+        annotations: {label_ru: "текст не на месте", label_en: "text out of place", definition_ru: "Текст в description, а не в body: пустой body служба заполняет сама, два текста — отказ."}
+      text_wall:
+        annotations: {label_ru: "стена текста", label_en: "wall of text", definition_ru: "Абзац текста вне цитаты, списка, таблицы, кода и формулы длиннее 700 знаков или длиннее 400 с шестью предложениями либо шестью величинами."}
+      text_form:
+        annotations: {label_ru: "оформление поправлено", label_en: "layout tidied", definition_ru: "Служба поправила списки, пробелы и знаки текста, который написала программа; слова и числа те же."}
+      facts_packed:
+        annotations: {label_ru: "факты в записи вещи", label_en: "facts packed in a thing", definition_ru: "Запись вещи (вид семьи object) несёт три величины или больше: это факты о ней — отдельные записи с about."}
+      quote_beside:
+        annotations: {label_ru: "цитата о другом", label_en: "quote beside the point", definition_ru: "У цитаты и записи нет ни общего числа, ни общего слова."}
+      numbers_unquoted:
+        annotations: {label_ru: "числа без цитаты", label_en: "numbers unquoted", definition_ru: "Ни одно из трёх и более чисел текста не стоит ни в одной цитате записи."}
+      link_sort:
+        annotations: {label_ru: "часть другого сорта", label_en: "part of another sort", definition_ru: "Связь part_of между разными сортами: вещью, документом, утверждением."}
+      code_value:
+        annotations: {label_ru: "величина вместо кода", label_en: "value as a code", definition_ru: "В codes стоит величина: число со знаком, с десятичной запятой, с единицей или равенство."}
+      label_facts:
+        annotations: {label_ru: "величина в названии", label_en: "value in the label", definition_ru: "В названии величина или полная дата."}
+      facts_many:
+        annotations: {label_ru: "много величин в тексте", label_en: "many values in the text", definition_ru: "В тексте утверждения восемь величин или больше, а в content.values и таблице их нет."}
+      numbers_partly:
+        annotations: {label_ru: "часть чисел без цитаты", label_en: "numbers partly unquoted", definition_ru: "Часть чисел текста не стоит ни в одной цитате записи."}
+      place_is_text:
+        annotations: {label_ru: "место источника — текст", label_en: "place is a text", definition_ru: "Место источника — пункт, таблица, рисунок, формула — длиннее 80 знаков."}
+      about_missing:
+        annotations: {label_ru: "не сказано, о чём", label_en: "about missing", definition_ru: "У факта, параметра, требования нет about, или у вещи нет ни фразы, ни текста."}
       edition_filled:
         annotations: {label_ru: "редакция подставлена", label_en: "edition filled", definition_ru: "Редакция подставлена по файлу."}
       unknown_property:
@@ -318,7 +344,7 @@ enums:
       card_field_owned:
         annotations: {label_ru: "поле человека", label_en: "card field owned", definition_ru: "Программа предложила другое значение поля карточки, которое ввёл человек, или поля проверенной карточки: значение сохранено предложением, поле не изменено (литература 5.4, 11.1)."}
       add_in_amemo:
-        annotations: {label_ru: "добавьте файл в amemo", label_en: "add in amemo", definition_ru: "Программа назвала файл абсолютным путём вне папки документов и вне места с галочкой «Для AI»: человеку оставлен запрос, файл до ответа не читается (литература 6.12)."}
+        annotations: {label_ru: "добавьте файл в amemo", label_en: "add in amemo", definition_ru: "Программа назвала файл абсолютным путём вне папки документов и вне места с галочкой «Для агентов»: человеку оставлен запрос, файл до ответа не читается (литература 6.12)."}
 
   ReviewReason:
     description: Почему запись попала в очередь проверки.
@@ -435,6 +461,21 @@ enums:
       values_table: {annotations: {label_ru: "таблица значений", label_en: "values table"}}
       similar: {annotations: {label_ru: "похожие", label_en: "similar"}}
       children: {annotations: {label_ru: "состав", label_en: "children"}}
+
+  TemplateFont:
+    permissible_values:
+      text: {}
+      mono: {}
+
+  TemplateSize:
+    permissible_values:
+      text: {}
+      small: {}
+
+  TemplateWidth:
+    permissible_values:
+      text: {}
+      wide: {}
 
   FieldType:
     description: Тип поля формы вида (amemo/forms.py); без явного типа выводится из пути поля.
@@ -732,17 +773,20 @@ classes:
         required: true
         inlined: true
       summary_plain:
+        description: "Суть записи одной простой фразой."
         range: LangString
         inlined: true
       body:
+        description: "Единственное место текста: сначала утверждение, затем причины, условия, исключения — короткими абзацами."
         range: LangString
         inlined: true
       aliases:
         multivalued: true
       codes:
-        description: Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.
+        description: "Марки, обозначения, символы самой записи целиком — m10, dn50, w0, 10.1. Величина — не код."
         multivalued: true
       description:
+        description: "Старое место текста. Текст — в body; поле остаётся видам, чей шаблон его называет."
         range: LangString
         inlined: true
       external_ids:
@@ -1239,6 +1283,16 @@ classes:
       required:
         range: boolean
 
+  TemplateStyle:
+    description: Оформление текста записи при чтении и правке.
+    attributes:
+      font:
+        range: TemplateFont
+      size:
+        range: TemplateSize
+      width:
+        range: TemplateWidth
+
   TemplateUi:
     description: >-
       Как показывать вид в интерфейсе (спецификация подпроекта 4, разд. 6a.2): текст записи, блоки страницы, подписи
@@ -1253,6 +1307,9 @@ classes:
         range: TemplateUiField
         multivalued: true
         inlined_as_list: true
+      style:
+        range: TemplateStyle
+        inlined: true
 
   Agent:
     attributes:

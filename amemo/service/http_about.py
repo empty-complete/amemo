@@ -100,10 +100,11 @@ async def remove_neighbour(request: Request) -> Response:
 
 
 async def put_owner(request: Request) -> JSONResponse:
+    """PUT /about/owner {uid, handover?}: the signature of the former owner goes with the change (a20)."""
     principal = _principal(request)
     body = await _body(request)
     return JSONResponse(await _about_call(request, lambda conn: about.set_owner(
-        conn, body.get("uid"), actor=principal.person, address=_address(request))))
+        conn, body.get("uid"), actor=principal.person, address=_address(request), handover=body.get("handover"))))
 
 
 async def put_moved(request: Request) -> JSONResponse:
@@ -118,7 +119,7 @@ async def put_moved(request: Request) -> JSONResponse:
 
 async def get_moved(request: Request) -> JSONResponse:
     """GET /about/moved (PUBLIC): the statement, or 404 until the owner made one."""
-    out = await _about_call(request, about.moved_get)
+    out = await _about_call(request, about.moved_open)
     if out is None:
         raise problems.Problem(404, "not_found", "no statement of a new address")
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
@@ -178,18 +179,15 @@ async def crystal_moved(request: Request) -> JSONResponse:
     return JSONResponse(await _about_call(request, run), headers={"Cache-Control": "no-store"})
 
 
-async def crystal_moved_sign(request: Request) -> JSONResponse:
-    """POST /crystals/{id}/about/moved {url, window, opener?}: «Подписать». The secret is opened as for /identity/…
-    (a window of one action); the statement goes to the server when it answers and is shown for «Скопировать»."""
-    import json
-
-    from .. import api, keyfile
+async def _signed(request: Request, purpose: str, operation) -> JSONResponse:
+    """operation(conn, body, secret, agent) with the private key of this amemo, opened as for /identity/… (a window
+    of one action, which is spent when the operation is done)."""
+    from .. import keyfile
     from . import http_identity
     http_identity._person(request, PERSON)
     body = await _body(request)
     windows = http_identity._windows(request)
-    http_identity._window(request, body, "moved")
-    cid = request.path_params["id"]
+    http_identity._window(request, body, purpose)
     agent = request.state.agent
     state = request.app.state.settings.state
 
@@ -198,16 +196,53 @@ async def crystal_moved_sign(request: Request) -> JSONResponse:
             secret = http_identity._secret(state, body.get("opener"), required=True)
         except keyfile.KeyfileError as e:
             raise http_identity._problem(e) from None
+        return operation(conn, body, secret, agent)
+    out = await _about_call(request, run)
+    windows.spend(body["window"])
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+async def crystal_moved_sign(request: Request) -> JSONResponse:
+    """POST /crystals/{id}/about/moved {url, window, opener?}: «Подписать». The statement goes to the server when it
+    answers and is shown for «Скопировать»."""
+    from .. import api
+    cid = request.path_params["id"]
+
+    def sign(conn, body, secret, agent):
         env = about.moved_sign(conn, cid, body.get("url"), secret)
         put = True
         try:
             api.crystal_about_forward(conn, cid, agent=agent, method="PUT", path="about/moved", body=env)
         except Exception:                          # noqa: BLE001 — the server does not answer: the statement is copied
             put = False
-        return {"statement": json.dumps(env, ensure_ascii=False, separators=(",", ":")), "put": put}
-    out = await _about_call(request, run)
-    windows.spend(body["window"])
-    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+        return {"statement": about.statement_text(conn, cid, env), "put": put}
+    return await _signed(request, "moved", sign)
+
+
+async def crystal_owner_to(request: Request) -> JSONResponse:
+    """GET /crystals/{id}/about/owner?uid=…: the id «Назначить владельцем» signs for, or null — the change goes
+    without a signature: the key of this computer is not the owner's or does not open, or this page may not use it (a
+    plain browser without the code: http_identity.signs), where the POST would only be refused."""
+    from .. import api, keyfile
+    from . import http_identity
+    session.person_only(request, PERSON)
+    cid, uid = request.path_params["id"], request.query_params.get("uid")
+    agent, state = request.state.agent, request.app.state.settings.state
+
+    def run(conn):
+        if keyfile.peek(state)["state"] not in ("open", "locked") or not http_identity.signs(request, PERSON):
+            return {"to": None}
+        return api.crystal_owner_to(conn, cid, uid, agent=agent)
+    return JSONResponse(await _about_call(request, run), headers={"Cache-Control": "no-store"})
+
+
+async def crystal_owner_sign(request: Request) -> JSONResponse:
+    """POST /crystals/{id}/about/owner {uid, to, window, opener?}: the change of the owner with its signature. to —
+    the id the window showed."""
+    from .. import api
+    cid = request.path_params["id"]
+    return await _signed(request, "owner", lambda conn, body, secret, agent: api.crystal_owner_sign(
+        conn, cid, body.get("uid"), agent=agent, to=body.get("to"), secret=secret))
 
 
 async def look_outside(request: Request) -> JSONResponse:
@@ -248,6 +283,8 @@ ROUTES = [
     Route(f"{C}/about/links", _forward("POST", "about/links"), methods=["POST"]),
     Route(f"{C}/about/links/{{lid}}", _forward("DELETE", "about/links/{lid}"), methods=["DELETE"]),
     Route(f"{C}/about/owner", _forward("PUT", "about/owner"), methods=["PUT"]),
+    Route(f"{C}/about/owner", crystal_owner_to, methods=["GET"]),
+    Route(f"{C}/about/owner", crystal_owner_sign, methods=["POST"]),
     Route(f"{C}/about/moved", crystal_moved_sign, methods=["POST"]),
     Route(f"{C}/moved", crystal_moved, methods=["POST"]),
     Route(f"{C}/neighbours", _forward("POST", "neighbours"), methods=["POST"]),

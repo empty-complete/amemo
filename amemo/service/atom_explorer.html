@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>amemo · Atom explorer</title>
+<title>amemo · Records</title>
 <style>
   :root { color-scheme: light dark; --ink: light-dark(#242523,#eeeeea); --line: light-dark(#d7d9d4,#484a46); --accent: light-dark(#335b3e,#b4d7b6); }
   * { box-sizing: border-box; }
@@ -30,7 +30,7 @@
   [hidden] { display: none !important; }
 </style>
 <main>
-  <h1 id="title">amemo · Atom explorer</h1>
+  <h1 id="title">amemo · Records</h1>
   <div id="search" role="search"><input id="query" type="search" maxlength="400" disabled aria-label="Search notes"><button id="submit" type="button" disabled>Search</button></div>
   <p id="status" role="status">Connecting…</p>
   <p id="activity-status" role="status" hidden></p>
@@ -44,8 +44,8 @@
 <script>
 'use strict';
 const words = {
-  en: {title:'amemo · Atom explorer', query:'Search notes', search:'Search', matches:'Search results', assistant:'Opened by the assistant', neighbors:'Linked notes', reader:'Opened by you', ready:'Search for a note to open.', waiting:'Connecting…', loading:'Loading…', empty:'No matching notes.', none:'No linked notes.', error:'Could not load notes.', unsupported:'Use amemo_browse in the conversation to open more notes.', timeout:'The host did not respond.', unavailable:'The host cancelled this request.', rev:'rev.'},
-  ru: {title:'amemo · Проводник по атомам', query:'Найти запись', search:'Найти', matches:'Результаты поиска', assistant:'Что открыл помощник', neighbors:'Связанные записи', reader:'Что открыли вы', ready:'Введите слова для поиска записи.', waiting:'Подключение…', loading:'Загрузка…', empty:'Записей не найдено.', none:'Связанных записей нет.', error:'Не удалось загрузить записи.', unsupported:'Чтобы открыть другую запись, вызовите amemo_browse в разговоре.', timeout:'Нет ответа от приложения.', unavailable:'Приложение отменило запрос.', rev:'ред.'}
+  en: {title:'amemo · Records', query:'Search notes', search:'Search', matches:'Search results', assistant:'Opened by the assistant', neighbors:'Linked notes', reader:'Opened by you', ready:'Search for a note to open.', waiting:'Connecting…', loading:'Loading…', empty:'No matching notes.', none:'No linked notes.', error:'Could not load notes.', unsupported:'Use amemo_browse in the conversation to open more notes.', timeout:'The host did not respond.', unavailable:'The host cancelled this request.', rev:'version'},
+  ru: {title:'amemo · Записи', query:'Найти запись', search:'Найти', matches:'Результаты поиска', assistant:'Что открыл помощник', neighbors:'Связанные записи', reader:'Что открыли вы', ready:'Введите слова для поиска записи.', waiting:'Подключение…', loading:'Загрузка…', empty:'Записей не найдено.', none:'Связанных записей нет.', error:'Не удалось загрузить записи.', unsupported:'Чтобы открыть другую запись, вызовите amemo_browse в разговоре.', timeout:'Нет ответа от приложения.', unavailable:'Приложение отменило запрос.', rev:'версия'}
 };
 words.en.noSession = 'This host did not identify a conversation. Only the selected reads are shown.';
 words.ru.noSession = 'Клиент не передал идентификатор разговора. Показаны только выбранные чтения.';

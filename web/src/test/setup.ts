@@ -32,17 +32,35 @@ if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
 
-import { setupI18n } from "../app/i18n";
+if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
+  // jsdom draws nothing: CodeMirror measures its lines once it has a place to scroll to
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+}
 
-if (typeof document !== "undefined") await setupI18n("ru");
+import { loadLocale, setupI18n } from "../app/i18n";
 
+if (typeof document !== "undefined") {
+  await setupI18n("ru");
+  await loadLocale("en"); // a test may switch the language with changeLanguage alone
+}
+
+import { cloudMock } from "../mocks/access";
+import { autobackupMock } from "../mocks/autobackup";
+import { careMock } from "../mocks/care";
 import { checkResponse } from "../mocks/contract";
 import { resetRuns } from "../mocks/crystals";
 import { db } from "../mocks/db";
 import { resetDocuments } from "../mocks/documents";
-import { writeLog } from "../mocks/handlers-d";
+import { deviceDrafts, writeLog } from "../mocks/handlers-d";
+import { resetMaintenance } from "../mocks/handlers-linking";
 import { keyMock } from "../mocks/keys";
+import { needsMock } from "../mocks/needs";
 import { server } from "../mocks/node";
+import { notesMock } from "../mocks/notes";
+import { peopleMock } from "../mocks/people";
+import { picturesMock } from "../mocks/pictures";
+import { rightsMock } from "../mocks/rights";
+import { resetSpeech } from "../mocks/speech";
 import { resetTeam } from "../mocks/team";
 import { teamWorkMock } from "../mocks/teamWork";
 import { resetVersions } from "../mocks/versions";
@@ -59,12 +77,23 @@ afterEach(async () => {
   server.resetHandlers();
   db.reset();
   keyMock.reset();
+  peopleMock.reset(); // after db: the card stands on its key
+  cloudMock.reset();
   resetRuns();
+  resetMaintenance();
   teamWorkMock.reset();
+  rightsMock.reset();
   resetTeam();
   resetVersions();
   resetDocuments();
+  resetSpeech();
+  careMock.reset();
+  autobackupMock.reset();
+  needsMock.reset();
+  notesMock.reset();
+  picturesMock.reset();
   writeLog.length = 0;
+  deviceDrafts.clear();
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });
 afterAll(async () => {

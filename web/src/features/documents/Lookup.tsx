@@ -8,13 +8,15 @@ import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
+import { useStays } from "../../ui/Leaving";
+import { Radios } from "../../ui/Radios";
+import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
 
@@ -55,6 +57,7 @@ export function Lookup({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const here = useStays();
   const one = new Set(cards).size === 1;
   const [job, setJob] = useState<string | null>(started ?? null);
   const [picks, setPicks] = useState<Pick[] | null>(null);
@@ -63,7 +66,7 @@ export function Lookup({
   const plan = useQuery({
     queryKey: ["lookup-plan", cards],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { cards } })) as Plan,
-    enabled: job === null,
+    enabled: here && job === null,
     // the line names what leaves: always asked anew, never an old answer of a card edited since
     staleTime: 0,
     gcTime: 0,
@@ -80,7 +83,7 @@ export function Lookup({
   const results = useQuery({
     queryKey: ["lookup", job],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { job: job ?? "" } })) as Results,
-    enabled: job !== null,
+    enabled: here && job !== null,
     staleTime: Number.POSITIVE_INFINITY,
     refetchInterval: (q) => (q.state.data?.job.state === "running" ? 1000 : false),
   });
@@ -127,7 +130,7 @@ export function Lookup({
   const got = results.data;
   const running = got?.job.state === "running";
   const list = got?.results ?? [];
-  const chosen = picks ?? (running ? [] : sure(list));
+  const chosen = picks ?? (running || one ? [] : sure(list));
   const toggle = (card: string, candidate: number, on: boolean) =>
     setPicks([...chosen.filter((p) => p.card !== card), ...(on ? [{ card, candidate }] : [])]);
   const lines = plan.data?.recipients ?? [];
@@ -135,6 +138,7 @@ export function Lookup({
   const single = one && list.length === 1 ? (list[0] ?? null) : null;
   const first = single?.candidates[0];
   const sureOne = single?.state === "found" && single.candidates.length === 1 && first?.sure === true;
+  const heading = t(single?.state === "found" && !sureOne ? "docs.lookup.which" : "docs.lookup.heading");
 
   let body: ReactNode;
   if (!job) {
@@ -159,19 +163,17 @@ export function Lookup({
       ) : hit ? (
         <Row line={hit.line} retracted={hit.retracted !== undefined} container={hit.as === "container"} />
       ) : (
-        <ul className="lookup__list">
-          {r.candidates.map((c, i) => (
-            <li key={c.csl.DOI ? String(c.csl.DOI) : c.line}>
-              <Check
-                checked={chosen.some((p) => p.card === r.card && p.candidate === i)}
-                onChange={(on) => toggle(r.card, i, on)}
-                label={c.line}
-              >
-                <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
-              </Check>
-            </li>
-          ))}
-        </ul>
+        <Radios
+          label={heading}
+          value={chosen[0]?.candidate.toString() ?? null}
+          onChange={(value) => toggle(r.card, Number(value), true)}
+          options={r.candidates.map((c, i) => ({
+            value: String(i),
+            label: (
+              <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
+            ),
+          }))}
+        />
       );
   } else {
     body = (
@@ -216,88 +218,69 @@ export function Lookup({
   }
 
   return (
-    <ModalOverlay
-      isOpen
-      isDismissable={!job || !!single}
-      onOpenChange={(open) => !open && onClose()}
-      className="modal-overlay"
-    >
-      <Modal className="modal lookup">
-        <Dialog className="modal__in" aria-label={t("docs.lookup.do.look")}>
-          <Heading slot="title">{t("docs.lookup.do.look")}</Heading>
-          {body}
-          {refused.length > 0 && (
-            <p className="lookup__error" role="status">
-              {t("docs.lookup.refused", { count: refused.length })}
-            </p>
-          )}
-          {failure && (
-            <p className="lookup__error" role="alert">
-              {stateText(t, failure)}
-            </p>
-          )}
-          <div className="lookup__actions">
-            {!job ? (
-              <Button
-                size="sm"
-                isDisabled={!lines.length || plan.isFetching}
-                isPending={search.isPending}
-                onPress={() => search.mutate()}
-              >
-                <Icon name="search" />
-                {t("docs.lookup.do.search")}
+    <Window title={heading} isDismissable={!job || !!single} onOpenChange={(open) => !open && onClose()}>
+      {body}
+      {refused.length > 0 && (
+        <p className="lookup__error" role="status">
+          {t("docs.lookup.refused", { count: refused.length })}
+        </p>
+      )}
+      {failure && (
+        <p className="lookup__error" role="alert">
+          {stateText(t, failure)}
+        </p>
+      )}
+      <WindowFoot>
+        {!job ? (
+          <Button
+            size="sm"
+            isDisabled={!lines.length || plan.isFetching}
+            isPending={search.isPending}
+            onPress={() => search.mutate()}
+          >
+            <Icon name="search" />
+            {t("docs.lookup.do.search")}
+          </Button>
+        ) : sureOne ? (
+          <>
+            <Button size="sm" variant="ghost" onPress={onClose}>
+              {t("docs.lookup.do.wrong")}
+            </Button>
+            <Button
+              size="sm"
+              isPending={accept.isPending}
+              onPress={() => accept.mutate([{ card: single.card, candidate: 0 }])}
+            >
+              <Icon name="check" />
+              {t("docs.lookup.do.right")}
+            </Button>
+          </>
+        ) : (
+          <>
+            {running && (
+              <Button size="sm" variant="ghost" isPending={stop.isPending} onPress={() => stop.mutate()}>
+                <Icon name="pause" />
+                {t("docs.jobs.do.stop")}
               </Button>
-            ) : sureOne ? (
-              <>
-                <Button size="sm" variant="ghost" onPress={onClose}>
-                  {t("docs.lookup.do.wrong")}
-                </Button>
-                <Button
-                  size="sm"
-                  isPending={accept.isPending}
-                  onPress={() => accept.mutate([{ card: single.card, candidate: 0 }])}
-                >
-                  <Icon name="check" />
-                  {t("docs.lookup.do.right")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant="ghost" onPress={onClose}>
-                  {t("window.close")}
-                </Button>
-                {running && (
-                  <Button size="sm" variant="ghost" isPending={stop.isPending} onPress={() => stop.mutate()}>
-                    <Icon name="pause" />
-                    {t("docs.jobs.do.stop")}
-                  </Button>
-                )}
-                {got?.job.state === "stopped" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isPending={resume.isPending}
-                    onPress={() => resume.mutate()}
-                  >
-                    <Icon name="refresh" />
-                    {t("docs.jobs.do.continue")}
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  isDisabled={running || !chosen.length}
-                  isPending={accept.isPending}
-                  onPress={() => accept.mutate(chosen)}
-                >
-                  <Icon name="check" />
-                  {t("docs.lookup.do.accept")}
-                </Button>
-              </>
             )}
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            {got?.job.state === "stopped" && (
+              <Button size="sm" variant="ghost" isPending={resume.isPending} onPress={() => resume.mutate()}>
+                <Icon name="refresh" />
+                {t("docs.jobs.do.continue")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              isDisabled={running || !chosen.length}
+              isPending={accept.isPending}
+              onPress={() => accept.mutate(chosen)}
+            >
+              {t("docs.lookup.do.accept")}
+            </Button>
+          </>
+        )}
+      </WindowFoot>
+    </Window>
   );
 }
 

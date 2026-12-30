@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 AGENT_HEADER = "x-amemo-agent"           # как service.mcp.AGENT_HEADER (тест сверяет)
 SESSION_HEADER = "mcp-session-id"        # как service.mcp.SESSION_HEADER
 PROTOCOL_HEADER = "mcp-protocol-version"
+PLACE_HEADER = "x-amemo-place"           # как agents.seen.PLACE_HEADER и PROBE_HEADER
+PROBE_HEADER = "x-amemo-probe"
 WILDCARD = ("0.0.0.0", "::", "")         # адрес «на всех интерфейсах» — к службе идём по 127.0.0.1
 PROBE_TIMEOUT = 2                        # с на /health и /api/v1/base при выборе моста
 CONNECT_TIMEOUT = 3                      # с на соединение со службой: порт молчит — служба не отвечает
@@ -95,10 +97,13 @@ class Bridge:
     """Пересылка сообщений одного клиента в /mcp службы; ответы пишутся в out по строке под замком."""
 
     def __init__(self, url: str, agent: str, out: BinaryIO, *, timeout: float = REQUEST_TIMEOUT,
-                 delays: tuple[float, ...] = RETRY_DELAYS, credential: str | None = None) -> None:
+                 delays: tuple[float, ...] = RETRY_DELAYS, credential: str | None = None, place: str | None = None,
+                 probe: bool = False) -> None:
         self.endpoint = url.rstrip("/") + "/mcp"
         self.agent, self.out, self.timeout, self.delays = agent, out, timeout, delays
         self.credential = credential          # one-run maintenance credential: forwarded as Bearer, never logged
+        # where the program works (already fit for a header) and «this is a check of the apps page, not a call»
+        self.said = {**({PLACE_HEADER: place} if place else {}), **({PROBE_HEADER: "1"} if probe else {})}
         self.session: str | None = None
         self.protocol: str | None = None
         self.conversation = uuid.uuid4().hex     # independent stdio connections may use the same HTTP login
@@ -183,7 +188,7 @@ class Bridge:
 
     def _post(self, body: bytes, session: str | None, *, route: dict | None = None):
         headers = self._auth({"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                              AGENT_HEADER: self.agent})
+                              AGENT_HEADER: self.agent, **self.said})
         if session:
             headers[SESSION_HEADER] = session
         if self.protocol:

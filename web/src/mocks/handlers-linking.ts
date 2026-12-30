@@ -2,10 +2,19 @@
 // (amemo.maintenance.status.synthetic), /link-proposals и /link-vetoes — пустая история. Тесты подставляют свои ответы.
 import { HttpResponse, http } from "msw";
 import type { MaintenanceProgress } from "../api/queries";
+import type { components } from "../api/schema";
+import type { MaintenanceChange } from "../features/maintenance/api";
 import synthetic from "../features/maintenance/synthetic.json";
-import { db } from "./db";
+import { db, edgeId, newId } from "./db";
+import { needsMock } from "./needs";
 
-let state = structuredClone(synthetic.idle);
+const fresh = () => ({
+  ...structuredClone(synthetic.idle),
+  keeper_writes: true,
+  auto_merge: true,
+  tidies: false,
+});
+let state = fresh();
 
 const SAMPLE = {
   proposal_id: "0193b7c2-5e1a-7d40-9f2e-0000000000f1",
@@ -51,16 +60,27 @@ const SAMPLE = {
     },
   ],
 };
-export const resetMaintenance = () => {
-  state = structuredClone(synthetic.idle);
+export const resetMaintenance = (at?: string) => {
+  state = fresh();
   pass = null;
+  lastPass = null;
+  if (!at) return;
+  const finished = Date.parse(at);
+  lastPass = { finished, links: 4 };
+  const start = new Date(finished - 5 * 60_000).toISOString();
+  state.checkpoint = start;
+  state.last_success = at;
+  Object.assign(state.last_run, { started_at: start, finished_at: at });
+  state.runs.forEach((run, i) => {
+    run.started_at = run.finished_at = i ? start : at;
+  });
 };
 
 // Обход в моках: после POST /maintenance/run «читает» записи образца по одной в 0,9 с и предлагает связь
 // каждой третьей — у кристалла Каталиста в режиме моков настоящие названия и настоящий ход, а не круг
 const STEP_MS = 900;
 let pass: { started: number; refs: { ref: string; label: string }[] } | null = null;
-let lastPass: { finished: number; links: number } | null = null;
+let lastPass: { finished: number; links: number; stopped?: boolean } | null = null;
 
 function progress(): MaintenanceProgress {
   const idle = {
@@ -74,8 +94,8 @@ function progress(): MaintenanceProgress {
     proposed: null,
     last: lastPass
       ? {
-          result: "done",
-          reasons: [],
+          result: lastPass.stopped ? "partial" : "done",
+          reasons: lastPass.stopped ? ["stopped"] : [],
           finished_at: new Date(lastPass.finished).toISOString(),
           proposed: { links: lastPass.links, groups: 0, other: 0, verdicts: 0 },
         }
@@ -114,50 +134,43 @@ function progress(): MaintenanceProgress {
   };
 }
 
+type Pass = components["schemas"]["MaintenancePass"];
+
+/** «Журнал»: a pass that found something, an empty one, one that the person ended and one that could not begin. */
+export function samplePasses(): Pass[] {
+  const pass = (n: number, daysAgo: number, minutes: number, row: Partial<Pass>): Pass => {
+    const begin = new Date();
+    begin.setDate(begin.getDate() - daysAgo);
+    begin.setHours(9, 12, 0, 0);
+    return {
+      id: `0193b7c2-5e1a-7d40-9f2e-0000000000e${n}`,
+      started_at: begin.toISOString(),
+      finished_at: new Date(begin.getTime() + minutes * 60_000).toISOString(),
+      result: "done",
+      reason: null,
+      groups: [],
+      tokens: null,
+      partial: false,
+      ...row,
+    };
+  };
+  return [
+    pass(1, 1, 3, { groups: [{ group: "linked", n: 4 }], tokens: 84_000 }),
+    pass(2, 2, 2, { groups: [{ group: "typos", n: 5 }], tokens: 41_000 }),
+    pass(3, 3, 0, {}),
+    pass(4, 4, 1, { result: "stopped", tokens: 12_000 }),
+    pass(5, 5, 0, { result: "failed", reason: "auth_required" }),
+  ];
+}
+
 export const handlersLinking = [
-  http.get("/api/v1/catalyst/consent", () => HttpResponse.json({ profile: false, epoch: 1 })),
-  http.get("/api/v1/catalyst/memory", () =>
-    HttpResponse.json({ profile: false, epoch: 1, items: [], legacy: [] }),
-  ),
   http.get("/api/v1/maintenance", () => HttpResponse.json(state)),
-  // служебная память Каталиста и заметки не по правилам: в образце — по одной
-  http.get("/api/v1/maintenance/lessons", () =>
-    HttpResponse.json({
-      items: [
-        {
-          id: "0193a000-0000-7000-8000-0000000000aa",
-          text: "Цитату давать текстом, без смещений.",
-          origin: "pass",
-          created_at: "2026-12-15T03:40:00+00:00",
-        },
-      ],
-    }),
-  ),
-  http.delete("/api/v1/maintenance/lessons/:id", ({ params }) => HttpResponse.json({ deleted: params.id })),
-  http.get("/api/v1/maintenance/notes", () =>
-    HttpResponse.json({
-      items: [
-        {
-          ref: "atm:0193a000-0000-7000-8000-0000000000bb",
-          label: "Ошибка вызова инструмента",
-          text: "amemo_link_propose отказал",
-          problems: ["tool_name", "escape"],
-          found_at: "2026-12-15T03:40:00+00:00",
-        },
-      ],
-    }),
-  ),
-  http.post("/api/v1/maintenance/notes/:ref/move", ({ params }) =>
-    HttpResponse.json({ ref: params.ref, status: "deprecated" }),
-  ),
-  http.post("/api/v1/maintenance/notes/:ref/keep", ({ params }) =>
-    HttpResponse.json({ ref: params.ref, decision: "kept" }),
-  ),
   http.put("/api/v1/maintenance", async ({ request }) => {
-    const body = (await request.json()) as { enabled?: boolean; paused?: boolean; allow_clarity?: boolean };
-    if (typeof body.enabled === "boolean") state.enabled = body.enabled;
-    if (typeof body.allow_clarity === "boolean") state.allow_clarity = body.allow_clarity;
-    if (typeof body.paused === "boolean") state.paused = body.paused;
+    const body = (await request.json()) as MaintenanceChange;
+    if (body.tidies) {
+      for (const row of needsMock.rows) if (row.kind === "tidy") needsMock.gone.add(row.key);
+    }
+    for (const [key, value] of Object.entries(body)) if (key in state) Object.assign(state, { [key]: value });
     state.state = state.paused ? "paused" : state.enabled ? "idle" : "off";
     return HttpResponse.json(state);
   }),
@@ -169,12 +182,64 @@ export const handlersLinking = [
       };
     return HttpResponse.json(state, { status: 202 });
   }),
+  http.post("/api/v1/maintenance/stop", () => {
+    const { running, proposed } = progress();
+    if (running) {
+      const at = new Date().toISOString();
+      lastPass = { finished: Date.now(), links: proposed?.links ?? 0, stopped: true };
+      pass = null;
+      Object.assign(state.last_run, {
+        started_at: at,
+        finished_at: at,
+        result: "partial",
+        label: "The pass was stopped; the next one goes on from there.",
+        reasons: ["stopped"],
+        reason_labels: ["You stopped the pass; the next one goes on from there."],
+      });
+    }
+    return HttpResponse.json(state);
+  }),
   http.get("/api/v1/maintenance/progress", () => HttpResponse.json(progress())),
+  http.get("/api/v1/maintenance/passes", () => HttpResponse.json({ items: samplePasses() })),
   // у записи образца «история» связь ln-1 прошла независимую проверку — для вида «Почему?» в режиме моков
   http.get("/api/v1/link-proposals", ({ request }) => {
     const atom = new URL(request.url).searchParams.get("atom");
     const items = atom === SAMPLE.dst.ref ? [SAMPLE] : [];
     return HttpResponse.json({ items, total: items.length });
   }),
-  http.get("/api/v1/link-vetoes", () => HttpResponse.json({ items: [], total: 0 })),
+  http.post("/api/v1/links/:id/withdraw", async ({ params, request }) => {
+    if (!db.show) return;
+    const edge = db.graph.edges.find((e) => edgeId(e) === params.id);
+    const veto_id = newId("task");
+    if (!edge) return HttpResponse.json({ veto_id, retired_link_id: null, withdrawn: 0 });
+    const { reason } = (await request.json()) as { reason: string };
+    const { src, dst, rel } = edge;
+    db.show.vetoes ??= [];
+    db.show.vetoes.unshift({
+      veto_id,
+      src,
+      dst,
+      rel,
+      owner: db.person.agent,
+      reason,
+      created_at: new Date().toISOString(),
+      lifted_at: null,
+      lifted_by: null,
+    });
+    db.graph.edges = db.graph.edges.filter((e) => e !== edge);
+    db.save();
+    return HttpResponse.json({ veto_id, retired_link_id: params.id, withdrawn: 0 });
+  }),
+  http.get("/api/v1/link-vetoes", ({ request }) => {
+    const atom = new URL(request.url).searchParams.get("atom");
+    const items = (db.show?.vetoes ?? []).filter((v) => !atom || v.src === atom || v.dst === atom);
+    return HttpResponse.json({ items, total: items.length });
+  }),
+  http.post("/api/v1/link-vetoes/:id/restore", ({ params }) => {
+    if (!db.show) return;
+    const vetoes = db.show.vetoes ?? [];
+    db.show.vetoes = vetoes.filter((v) => v.veto_id !== params.id);
+    db.save();
+    return HttpResponse.json({ veto_id: params.id, restored: db.show.vetoes.length !== vetoes.length });
+  }),
 ];

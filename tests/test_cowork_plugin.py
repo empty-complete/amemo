@@ -41,13 +41,14 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
     assert report.path == path and report.action == "создан" and path.exists()
     files = read_zip(path)
     # тонкий плагин: навыки и команды отдаёт сервер MCP (amemo/service/mcp_skills.py), в плагине — обвязка
-    assert set(files) == {".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "agents/verifier.md",
-                          "agents/ingester.md", "agents/linker.md", "agents/link-reviewer.md"}
-    for name in ("agents/verifier.md", "agents/ingester.md"):
-        assert files[name].startswith("---\n") and "\ndescription: " in files[name] and "{amemo}" not in files[name]
-    assert "\nname: verifier\n" in files["agents/verifier.md"]
+    assert set(files) == {".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "agents/ingester.md",
+                          "agents/linker.md", "agents/link-reviewer.md"}
+    ingester = files["agents/ingester.md"]
+    assert ingester.startswith("---\n") and "\ndescription: " in ingester and "{amemo}" not in ingester
     # the card of a document comes before its records: the helper fills it and makes no second record of the document
     assert "`amemo_document(ref)`" in files["agents/ingester.md"] and "`record_id`" in files["agents/ingester.md"]
+    for guide in (ingester, install.skill_text("amemo-remember")):
+        assert all(field in guide for field in ("`amemo_vocab kind`", "`properties`", "`start`"))
     for helper, skill in (("linker", "amemo-link"), ("link-reviewer", "amemo-link-review")):
         assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]
         assert f"`{skill}`" in files[f"agents/{helper}.md"]
@@ -56,7 +57,8 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
     assert {"displayName", "description", "author", "homepage"} <= set(manifest)
     server = json.loads(files[".mcp.json"])["mcpServers"]["amemo"]
     assert server == {"type": "http", "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp",
-                      "headers": {"X-Amemo-Agent": "model:cowork", "X-Amemo-Plugin": str(cowork.PLUGIN_API)}}
+                      "headers": {"X-Amemo-Agent": "model:cowork", "X-Amemo-Plugin": str(cowork.PLUGIN_API),
+                                  "X-Amemo-Place": "wsl:${WSL_DISTRO_NAME:-*}"}}     # a default: never unset
     # хуки — вызовы инструмента сервера MCP плагина: программа не запускается; PreCompact плагин не передаёт
     hooks = json.loads(files["hooks/hooks.json"])["hooks"]
     assert set(hooks) == {"SessionStart", "UserPromptSubmit", "Stop"}
@@ -69,9 +71,11 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
                                       "timeout": platforms.HOOK_TIMEOUT}]}]
     assert not any(name.startswith("bin/") for name in files)     # bin/ нельзя в плагине из настроек claude.ai
     assert any("Upload plugin" in note for note in report.notes)
+    assert any("claude plugin list" in note for note in report.notes)
 
 
-ADDRESS = re.compile(r"(?:[a-z][a-z0-9+.-]*://)([^/\s\"'$:]+)|\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+# skill://… names a text the server itself gives, not an address
+ADDRESS = re.compile(r"\b(?!skill://)(?:[a-z][a-z0-9+.-]*://)([^/\s\"'$:]+)|\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 
 
 def test_plugin_archive_holds_no_address_but_127_0_0_1_and_no_machine_data(home, env, tmp_path):

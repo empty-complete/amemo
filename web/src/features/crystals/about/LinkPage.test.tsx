@@ -1,10 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import main from "../../../i18n/ru.json";
 import { server } from "../../../mocks/node";
 import team from "../../team/i18n/ru.json";
-import { OWN_SERVICE } from "../../team/JoinPage";
-import ru from "./i18n/ru.json";
+import { OWN_SERVICE } from "../../team/LinkCard";
 import { AboutLinkPage } from "./LinkPage";
 
 test("a stranger opens the link: the code goes to /about/look and the page shows the crystal", async () => {
@@ -24,18 +24,19 @@ test("a stranger opens the link: the code goes to /about/look and the page shows
   render(<AboutLinkPage />);
   expect(await screen.findByRole("heading", { name: "Кухня" })).toBeInTheDocument();
   expect(screen.getByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.getByText("ножи").matches(".about__topics > li > span")).toBe(true);
   expect(screen.getByText("Записей: 410")).toBeInTheDocument();
   expect(asked).toEqual([{ link: "secret-code-1" }]);
-  // «Открыть в amemo» stands on top and carries the whole link to the own amemo
+  // «Открыть в amemo» stands under it all and carries the whole link to the own amemo
   const link = `${window.location.origin}/about#secret-code-1`;
-  expect(screen.getByRole("link", { name: "Открыть в amemo" })).toHaveAttribute(
-    "href",
-    `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`,
-  );
+  const open = screen.getByRole("link", { name: "Открыть в amemo" });
+  expect(open).toHaveAttribute("href", `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`);
+  const after = screen.getByText("Записей: 410").compareDocumentPosition(open);
+  expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(window.location.hash).toBe("");
 });
 
-test("a closed link says «Ссылка закрыта»", async () => {
+test("a closed link says that it does not work and leads to amemo", async () => {
   server.use(
     http.post("/api/v1/about/look", () =>
       HttpResponse.json(
@@ -46,11 +47,11 @@ test("a closed link says «Ссылка закрыта»", async () => {
   );
   window.history.replaceState(null, "", "/ui/about#closed-code-1");
   render(<AboutLinkPage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.about.link_closed);
-  expect(screen.queryByRole("link", { name: "Открыть в amemo" })).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(main.join.invalid + main.join.invalid_text);
+  expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([`${OWN_SERVICE}/ui/`]);
 });
 
-test("«Попросить здесь»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {
+test("only the hash leaves the browser and the same link shows the answer and «Войти»", async () => {
   const sent: Record<string, string>[] = [];
   let state = "waiting";
   server.use(
@@ -74,10 +75,17 @@ test("«Попросить здесь»: the code stays in this browser, only it
   window.localStorage.clear();
   window.history.replaceState(null, "", "/ui/about#secret-code-2");
   const first = render(<AboutLinkPage />);
-  await userEvent.click(await screen.findByRole("button", { name: team.team.ask.here }));
+  const ask = await screen.findByRole("button", { name: "Попросить доступ" });
+  expect(ask).toHaveClass("button--primary");
+  const open = screen.getByRole("link", { name: main.join.open_app });
+  expect(open).toHaveClass("button--outline");
+  expect(open.nextElementSibling).toBe(ask);
+  await userEvent.click(ask);
   await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
-  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(await screen.findByText("Ждёт ответа")).toBeInTheDocument();
+  // not the main button while the request waits, and still a button with a border, not a link
+  expect(screen.getByRole("link", { name: main.join.open_app })).toHaveClass("button--outline");
   expect(sent).toHaveLength(1);
   expect(sent[0]?.link).toBe("secret-code-2");
   expect(sent[0]?.code_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
@@ -87,13 +95,19 @@ test("«Попросить здесь»: the code stays in this browser, only it
   first.unmount();
   state = "yes"; // the tab was closed; the administrator accepted
   window.history.replaceState(null, "", "/ui/about#secret-code-2");
-  render(<AboutLinkPage />);
-  expect(await screen.findByText("Кухня · вас приняли")).toBeInTheDocument();
+  const accepted = render(<AboutLinkPage />);
+  expect(await screen.findByText("Вас приняли")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Войти" }).getAttribute("href")).toMatch(/^\/join#/);
   expect(sent).toHaveLength(1);
+  accepted.unmount();
+  state = "no";
+  window.history.replaceState(null, "", "/ui/about#secret-code-2");
+  render(<AboutLinkPage />);
+  expect(await screen.findByText("Отказ")).toBeVisible();
+  expect(screen.getByRole("button", { name: team.team.ask.drop })).toBeVisible();
 });
 
-test("«Попросить здесь» without network: the form keeps the text, and the next press sends the same hash", async () => {
+test("the form keeps the text offline and the next press sends the same hash", async () => {
   const sent: Record<string, string>[] = [];
   let down = true;
   server.use(
@@ -118,11 +132,11 @@ test("«Попросить здесь» without network: the form keeps the text
   await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
   expect(await screen.findByRole("alert")).toBeInTheDocument();
-  expect(screen.queryByText("Кухня · ждёт ответа")).not.toBeInTheDocument();
+  expect(screen.queryByText("Ждёт ответа")).not.toBeInTheDocument();
   expect(screen.getByLabelText(team.team.ask.name)).toHaveValue("Вера");
   down = false;
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
-  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(await screen.findByText("Ждёт ответа")).toBeInTheDocument();
   expect(sent).toHaveLength(2);
   expect(sent[1]?.code_hash).toBe(sent[0]?.code_hash);
 });

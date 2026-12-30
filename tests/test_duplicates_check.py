@@ -4,7 +4,9 @@ import uuid
 
 import pytest
 
-from amemo import api, check, db, duplicates, records
+from amemo import api, check, crystals, db, duplicates, records, rights
+from maintenance_support import cloud
+from merge_support import link
 
 MODEL, PERSON = "model:cowork", "person:owner"
 OWNER = {"kind": "person", "label": {"ru": "Пальчиковский В.В."}}
@@ -17,8 +19,8 @@ def kb(pg, monkeypatch):
     return pg
 
 
-def submit(kb, store, agent, *proposals, links=None):
-    return api.submit(kb, store, None, agent=agent, links=links,
+def submit(kb, store, agent, *proposals, links=None, crystal=None):
+    return api.submit(kb, store, None, agent=agent, links=links, crystal=crystal,
                       proposals=[p if "payload" in p else {"target": "atom", "payload": p} for p in proposals])
 
 
@@ -27,9 +29,9 @@ def first(kb, store):
     return done["records"][0]["ref"]
 
 
-def refused(kb, store, agent, *proposals):
+def refused(kb, store, agent, *proposals, crystal=None):
     with pytest.raises(api.CheckRejected) as e:
-        submit(kb, store, agent, *proposals)
+        submit(kb, store, agent, *proposals, crystal=crystal)
     return [i for i in e.value.issues if i["code"] == "same_thing"]
 
 
@@ -66,6 +68,23 @@ def test_declared_distinct_is_written_with_its_reason(kb, store):
     assert duplicates.distinct(kb, old, new)
     # объявленная пара больше не кандидат
     assert duplicates.candidates(kb, OWNER, exclude=[new], of=new) == []
+
+
+def test_an_agent_is_told_of_a_card_in_another_own_crystal(kb, store):
+    """Where it only reads it can only refer to the card. A cloud crystal is not searched."""
+    ref, other = first(kb, store), crystals.create(kb, "Дом", agent=PERSON)["id"]
+    [issue] = refused(kb, store, MODEL, dict(OWNER), crystal=other)
+    assert f"add what is new to {ref}" in issue["message"]
+    both = frozenset({crystals.main_id(kb), uuid.UUID(other)})
+    with rights.using(kb, rights.Rights(("codex",), both, frozenset({uuid.UUID(other)}))):
+        [issue] = refused(kb, store, MODEL, dict(OWNER), crystal=other)
+    assert f"refer to {ref} in about or a link. If it" in issue["message"] and "record_id" not in issue["message"]
+    done = submit(kb, store, MODEL, {"target": "atom", "payload": dict(OWNER), "distinct_from": [
+        {"ref": ref, "reason": "Another Palchikovsky: the father, a retired builder."}]}, crystal=other)
+    assert duplicates.distinct(kb, ref[4:], done["records"][0]["record_id"])
+    third = crystals.create(kb, "Дача", agent=PERSON)["id"]
+    cloud(kb, ref, done["records"][0]["ref"])
+    assert submit(kb, store, MODEL, dict(OWNER), crystal=third)["records"]
 
 
 def test_declaration_needs_a_reason_and_a_real_record(kb, store):
@@ -114,14 +133,25 @@ def test_other_kind_is_not_the_same_thing(kb, store):
     assert not [i for i in done["report"]["issues"] if i["code"] == "same_thing"]
 
 
-def test_import_path_only_warns_and_queues_duplicate(kb, store):
+def test_import_path_only_warns_and_the_record_is_compared_as_any_other(kb, store):
+    """Пункт пары ставит поиск, а не проверка: иначе запись не сравнили бы с источником."""
     ref = first(kb, store)
     made = check.submit(kb, store, None, [check.Proposal("atom", dict(OWNER))], agent="model:importer")
     assert made.state == "approved"
     [item] = made.queued
-    assert item["reason"] == "duplicate"
+    assert item["reason"] == "warning"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0]
-    assert details["pair"] == ref and details["rule"] == "same_name"
+    assert "pair" not in details and [c["ref"] for c in details["candidates"] if c["code"] == "same_thing"] == [ref]
+
+
+def test_on_a_team_server_the_check_names_the_pair(kb, store):
+    """Там повторов никто не ищет."""
+    firm = {"kind": "organization", "label": {"ru": "ООО Ромашка"}}
+    ref = submit(kb, store, MODEL, firm)["records"][0]["ref"]
+    kb.execute("INSERT INTO meta (key, value) VALUES ('team', '{}')")
+    [item] = check.submit(kb, store, None, [check.Proposal("atom", firm)], agent="model:importer").queued
+    details = kb.execute("SELECT details FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0]
+    assert (item["reason"], details["pair"], details["rule"]) == ("duplicate", ref, "same_name")
 
 
 def test_agent_cannot_write_merged_into(kb, store):
@@ -184,14 +214,15 @@ def test_h3_only_a_record_the_check_names_can_be_declared(kb, store):
                for i in e.value.issues)
 
 
-def test_h3_a_model_claim_is_proposed_to_a_person_once_and_a_person_withdraws_it(kb, store):
+def test_h3_a_model_claim_stands_until_a_strong_fact_and_a_person_withdraws_it(kb, store):
     ref = first(kb, store)
     new = declare(kb, store, ref)["records"][0]["record_id"]
     old = ref[4:]
     mark = duplicates.distinct_mark(kb, old, new)
     assert mark["agent"] == MODEL and not mark["by_person"]
-    out = duplicates.scan(kb)
-    [q] = out["queued"]
+    assert duplicates.scan(kb)["queued"] == []                          # одного имени против утверждения мало
+    link(kb, "same_as", old, new)
+    [q] = duplicates.scan(kb)["queued"]
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (q["id"],)).fetchone()[0]
     assert details["claim"]["reason"] == WHY
     kb.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE id = %s", (q["id"],))
@@ -199,7 +230,7 @@ def test_h3_a_model_claim_is_proposed_to_a_person_once_and_a_person_withdraws_it
     with pytest.raises(records.RecordError):
         duplicates.withdraw_distinct(kb, mark["id"], agent=MODEL)
     duplicates.withdraw_distinct(kb, mark["id"], agent=PERSON)
-    assert not duplicates.distinct(kb, old, new)
+    assert not duplicates.distinct(kb, old, new) and duplicates.scan(kb)["pairs"] == 1
 
 
 def test_h3_a_person_decision_is_final_until_that_person_withdraws_it(kb, store):

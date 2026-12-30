@@ -6,7 +6,8 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import cards_support
-from amemo import cards, check, duplicates, embed, enrichment, lookup, objects, recipes, records, review
+from amemo import (api, cards, check, crystals, duplicates, embed, enrichment, folders, lookup, objects, recipes,
+                   records, review)
 from amemo.catalyst.revision import snapshot
 from amemo.check import Proposal
 from amemo.maintenance import runner, verify
@@ -98,6 +99,50 @@ def test_a_card_is_no_row_of_the_library_list_unless_the_kind_document_is_asked(
     assert f"atm:{got}" in {i["ref"] for i in lookup.list_records(kb, kinds=["document"])["items"]}
 
 
+def test_sample_tools_refuse_a_base_with_only_a_document_card_unless_forced(kb, tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from amemo import db, settings
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    import seed_sample
+    import seed_sample_en
+
+    committed(kb, card("Метеостанции", cards_support.SAMPLES["book"]))
+    assert api.base(kb)["counts"]["atoms"] == 0
+    cfg = SimpleNamespace(dsn="", data=tmp_path, docs=tmp_path, agent=PERSON)
+    monkeypatch.setattr(settings, "load", lambda: cfg)
+    monkeypatch.setattr(db, "connect", lambda dsn: nullcontext(kb))
+    monkeypatch.setattr(db, "prepare", lambda conn: None)
+    monkeypatch.setenv("AMEMO_PACKS", "")
+    for tool in (seed_sample, seed_sample_en):
+        seed = Mock(return_value={"records": 1, "open": 0})
+        monkeypatch.setattr(tool, "seed", seed)
+        assert tool.main([]) == 2
+        seed.assert_not_called()
+        assert tool.main(["--force"]) == 0
+        seed.assert_called_once()
+
+
+def test_the_number_beside_a_folder_leaves_out_the_cards_its_list_does_not_show(kb, store, docs):
+    got = committed(kb, card("Метеостанции", cards_support.SAMPLES["book"]))
+    note = committed(kb, {"kind": "fact", "label": {"ru": "Заметка"}, "summary_plain": {"ru": "Заметка."}})
+    for ref in (got, note):
+        folders.move(kb, f"atm:{ref}", "Площадка", agent=PERSON)
+    committed(kb, {"kind": "document", "label": {"ru": "Папка проекта"}})      # без bib — не карточка
+    for tree in (folders.tree(kb), folders.tree(kb, crystal=crystals.main_id(kb))):
+        place = next(f for f in tree["folders"] if f["path"] == "Площадка")
+        assert place["count"] == lookup.list_records(kb, folder="Площадка")["total"] == 1
+        assert tree["total"] == lookup.list_records(kb)["total"] == 2 and tree["unfiled"] == 1
+    held = crystals.get(kb, crystals.main_id(kb))
+    assert (held["atoms"], held["atoms_all"]) == (2, 3)
+    for crystal in (None, held["id"]):
+        assert api.base(kb, crystal=crystal)["counts"]["atoms"] == held["atoms"]
+
+
 def test_a_card_is_no_dot_of_the_map_and_no_record_of_its_statistics(kb, store, docs):
     """Литература 5.7: библиотека из сотен карточек не рисует сотни точек; «Статистика» считает то же, что карта."""
     got = f"atm:{committed(kb, card('Метеостанции', cards_support.SAMPLES['book']))}"
@@ -161,15 +206,16 @@ def test_a_card_is_no_page_of_a_catalyst_revision(kb):
     assert note in pages and got not in pages
 
 
-def test_an_old_review_item_of_a_card_never_reaches_the_keeper(kb):
-    got = records.commit(kb, [Item("atom", card("Метеостанции", cards_support.SAMPLES["book"]))], agent=BOT)
-    note = records.commit(kb, [Item("atom", {"kind": "fact", "label": {"ru": "Кронштейн"},
-                                             "summary_plain": {"ru": "Кронштейн."}})], agent=BOT)
-    at = datetime.now(timezone.utc)
-    for done in (got, note):
-        rev = done.revisions[0]
-        with kb.transaction():
-            review.insert_item(kb, "atom", rev.record_id, rev.revision_id, "semantic", changeset_id=None, details={},
-                               agent=BOT, at=at)
-    claimed = review.claim(kb, agent=verify.KEEPER, reasons=["semantic"], limit=10, public_only=True)
-    assert [c["record_id"] for c in claimed] == [note.revisions[0].record_id]
+def test_an_old_review_item_of_a_card_never_reaches_the_keeper(kb, store, docs):
+    note = written(kb, store, docs, fact(), agent=BOT)
+    body = card("Метеостанции", cards_support.SAMPLES["book"])
+    body["sources"] = kb.execute("SELECT payload->'sources' FROM atom_current WHERE id = %s",
+                                 (note["revision_id"],)).fetchone()[0]
+    got = records.commit(kb, [Item("atom", body)], agent=BOT).revisions[0]
+    kb.execute("UPDATE source SET verdict = 'ok', checked_at = now() WHERE atom_revision_id = %s",
+               (got.revision_id,))
+    with kb.transaction():
+        review.insert_item(kb, "atom", got.record_id, got.revision_id, "semantic", changeset_id=None, details={},
+                           agent=BOT, at=datetime.now(timezone.utc))
+    claimed = review.claim(kb, agent=verify.KEEPER, limit=10, run_id=run_id(kb, "verifier"))
+    assert [c["record_id"] for c in claimed] == [note["record_id"]]

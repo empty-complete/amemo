@@ -3,7 +3,7 @@
 блокируется»).
 
 Запуск — папка <state>/migrations/<id> с meta.json: владелец (как у подборок — session.owner), состояние (running,
-done, failed, interrupted), кристалл, ход {phase, done, total}, итоговый отчёт или ошибка, время начала и конца.
+done, failed, interrupted), кристалл, ход {phase, done, total, brought}, отчёт или ошибка, время начала и конца.
 meta.json переписывается целиком через временный файл: чтение не застанет его наполовину. Поток берёт соединение
 из пула службы (connect) на весь перенос. Остановка службы (close) просит переносы остановиться между шагами и ждёт
 их: такой перенос — interrupted. Запуск, который в этом процессе не идёт, а в meta.json остался running (служба
@@ -59,16 +59,18 @@ class Runs:
         return meta if isinstance(meta, dict) else None
 
     def start(self, source: Source, *, crystal: dict, agent: str, owner: str, existing: bool = False,
-              overwrite: bool = False, replace_other: bool = False) -> dict:
+              overwrite: bool = False, replace_other: bool = False, previous: int | None = 0) -> dict:
         """Запустить перенос source в кристалл crystal ({id, name}) в потоке; ответ — вид запуска (view). existing —
-        кристалл был до запуска (повторный перенос), overwrite — writer.write(overwrite)."""
+        кристалл был до запуска (повторный перенос), overwrite — writer.write(overwrite). previous — сколько
+        заметок перенеслось до остановки, None — пока неизвестно."""
         run_id = str(uuid7())
         self._folder(run_id).mkdir(parents=True)
+        progress = {"phase": "files", "done": 0, "total": len(source.attachments) + len(source.notes)}
+        if previous is not None:
+            progress["brought"] = previous
         meta = {"id": run_id, "owner": owner, "source": source.kind, "state": "running", "crystal": crystal,
                 "existing": existing, "overwrite": overwrite, "replace_other": replace_other,
-                "progress": {"phase": "files", "done": 0,
-                             "total": len(source.attachments) + len(source.notes)},
-                "started_at": time.time()}
+                "progress": progress, "started_at": time.time()}
         self._save(run_id, meta)
         stop = threading.Event()
         thread = threading.Thread(target=self._run, args=(run_id, meta, source, agent, _Either(self.cancel, stop)),
@@ -81,12 +83,16 @@ class Runs:
 
     def _run(self, run_id: str, meta: dict, source: Source, agent: str, cancel) -> None:
         def progress(state: dict) -> None:
-            meta["progress"] = state
+            # Пока идут вложения, сохраняем известное число заметок до остановки.
+            meta["progress"] = {**meta["progress"], **state}
             self._save(run_id, meta)
+        # В новом кристалле совпадения покажут и записи незаконченной пачки. В старом совпадения были и до переноса.
+        previous = meta["progress"].get("brought") if meta["existing"] else None
         try:
             with self.connect() as conn:
                 meta["report"] = writer.write(conn, self.store, self.docs, source, crystal=meta["crystal"]["id"],
                                               agent=agent, progress=progress, cancel=cancel,
+                                              previous=previous,
                                               overwrite=bool(meta.get("overwrite")),
                                               replace_other=bool(meta.get("replace_other")))
             meta["state"] = "done"
@@ -129,6 +135,11 @@ class Runs:
         if stop is not None:
             stop.set()
         return found
+
+    def busy(self) -> bool:
+        """A migration runs in this process now (the autobackup waits for it)."""
+        with self.lock:
+            return bool(self.threads)
 
     def close(self, timeout: float | None = 60) -> None:
         self.cancel.set()

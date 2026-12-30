@@ -1,7 +1,7 @@
 {
   "zotero": {
     "title": "Zotero",
-    "enable": "Включить",
+    "looking": "Ищем Zotero…",
     "closed": "Откройте Zotero.",
     "allow": "Включите доступ в Zotero.",
     "allow_note": "Zotero откроет библиотеку всем программам этого компьютера.",
@@ -10,26 +10,23 @@
     "silent": "Zotero не ответил.",
     "collections": "Коллекции",
     "whole": "Вся библиотека",
-    "notes": "Заметки и выделения",
-    "new": "Новых: {{count}}",
-    "failed": "Не прочитано: {{count}}",
+    "groups": "Группы",
+    "absent": "{{name}}: нет в Zotero",
+    "notes": "Выделения в PDF",
+    "no_highlights": "Без выделений",
+    "unread": "Не прочитано.",
     "do": {
       "read": "Прочитать",
       "refresh": "Обновить",
-      "open": "В Zotero",
-      "read_files": "Прочитать файлы",
-      "send": "Отправить",
-      "menu": "Zotero"
+      "open": "В Zotero"
     },
-    "changed": "Изменено: {{count}}",
-    "gone": "Ушло: {{count}}",
     "trash": "В корзине Zotero.",
     "send": {
       "title": "Отправить в Zotero",
       "there": "Уже есть: {{count}}",
       "files": "Файлы",
       "do": {
-        "create": "Создать {{count}}",
+        "send": "Отправить {{count}}",
         "stored": "С файлами",
         "linked": "Ссылками",
         "none": "Без файлов",
@@ -40,11 +37,51 @@
       "stay": "Файлы останутся на месте.",
       "group": "Файлы увидят участники группы.",
       "created": "Создано: {{count}}.",
+      "sent": "Файлы переданы: {{count}}.",
+      "linked": "Ссылки добавлены: {{count}}.",
+      "without": "Без файлов: {{count}}.",
       "not_sent": "Файлы не переданы: {{count}}.",
       "not_linked": "Файлы не привязаны: {{count}}.",
-      "other": "Это другой Zotero.",
-      "wait": "Zotero просит подождать."
+      "other": "Это другой Zotero."
     },
-    "update": "Обновите Zotero."
+    "manager": "Менеджер",
+    "none": "Не выбран",
+    "status": "Состояние",
+    "stay": "Карточки из Zotero останутся",
+    "what": "Что читать",
+    "readonly": "Сам amemo в Zotero ничего не пишет.",
+    "playlist": "Коллекция – это подборка\nв вашем Zotero, как плейлист.",
+    "part": "Выбрать часть",
+    "select_all": "Выбрать всё",
+    "choose": "Выберите",
+    "shared": "Библиотека, общая с другими людьми.\nИх документы тоже станут\nкарточками.",
+    "different": "Выбор изменён",
+    "pick": "Выберите, что читать",
+    "seen": "Прочитано {{done}} из {{total}}",
+    "progress": "{{done}} из {{total}}",
+    "ready": "Zotero открыт",
+    "open_app": "Открыть Zotero",
+    "stop": "Остановить",
+    "retry": "Повторить",
+    "today": "сегодня",
+    "yesterday": "вчера",
+    "count_one": "{{count}} документ",
+    "count_few": "{{count}} документа",
+    "count_many": "{{count}} документов",
+    "count_other": "{{count}} документа",
+    "problem": {
+      "closed": "Zotero закрыт",
+      "forbidden": "Zotero не пускает",
+      "version": "Нужен новый Zotero",
+      "silent": "Zotero не ответил",
+      "wsl": "Zotero не виден отсюда"
+    },
+    "why": {
+      "forbidden": "В настройках Zotero, в разделе\n«Дополнительно», разрешите\nдоступ другим программам.",
+      "version": "Эта версия не отдаёт\nбиблиотеку другим программам.",
+      "silent": "Он открыт, но молчит.\nЧасто помогает закрыть его\nи открыть снова.",
+      "wsl": "amemo работает в WSL,\nа Zotero в Windows. Включите\nобщую сеть WSL."
+    },
+    "download": "Скачать"
   }
 }

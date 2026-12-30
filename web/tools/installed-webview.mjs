@@ -20,14 +20,15 @@ const offlineText = `${offlineTitle}\n\n  сохранено без службы
 await mkdir(report, { recursive: true });
 
 // A fresh debug port for each launch prevents attaching to a WebView2 process still releasing its profile.
-async function installed(port, env, check) {
+// profile: the port of the launch whose storage of the page (its tabs) this one opens; without it a new one.
+async function installed(port, env, check, profile = port) {
   const cdp = `http://127.0.0.1:${port}`;
   const child = spawn(exe, [], {
     env: {
       ...process.env,
       ...env,
       AMEMO_STATE: state,
-      WEBVIEW2_USER_DATA_FOLDER: join(root, `profile-${port}`),
+      WEBVIEW2_USER_DATA_FOLDER: join(root, `profile-${profile}`),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`,
     },
     stdio: "ignore",
@@ -87,34 +88,54 @@ async function diagnose(port) {
   await writeFile(join(report, `diagnose-${port}.txt`), text).catch(() => {});
 }
 
-async function ready(page) {
+/** A new profile opens on «Запись», one that was closed on the map (onMap) opens on the map. */
+async function ready(page, onMap = false) {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//, { timeout: 150_000 });
   await expect(page.locator('header[data-app="tauri"]')).toBeVisible();
-  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
-  await passWizard(page);
+  if (onMap) await expect(page).toHaveURL(/[?&]view=map/);
+  else await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  await passCard(page);
+  await passApps(page);
 }
 
-/** The connection wizard opens by itself on the first run of the installed app: its picture goes into the report,
- * and every step is skipped («Пропустить» changes nothing on the runner). Later runs do not show it. */
-async function passWizard(page) {
-  const wizard = page.getByRole("dialog", { name: "Подключение amemo" });
-  const shown = await wizard
+/** The first run asks for the Pass Card before anything else: «Готово» makes the key of this system user and signs the
+ * card with it. The name is the login already; a login like «owner» is no name, then the field is empty. Later runs do
+ * not ask. */
+async function passCard(page) {
+  const step = page.locator(".first__in");
+  const shown = await step
     .waitFor({ timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
   if (!shown) return;
-  await page.screenshot({ path: join(report, "connection-wizard.png") });
-  for (let step = 0; step < 4 && (await wizard.isVisible()); step++) {
-    for (const name of ["Пропустить", "Дальше", "Закрыть"]) {
-      const button = wizard.getByRole("button", { name, exact: true });
-      if (await button.isVisible()) {
-        await button.click();
-        break;
-      }
-    }
-    await page.waitForTimeout(300);
-  }
-  await expect(wizard).toHaveCount(0);
+  const name = step.getByRole("textbox", { name: "Имя", exact: true });
+  if (!(await name.inputValue())) await name.fill("Проверка");
+  await page.screenshot({ path: join(report, "pass-card.png") });
+  await step.getByRole("button", { name: "Готово", exact: true }).click();
+  await expect(step.getByRole("heading", { name: "Подписана" })).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(2500); // the colours come in 1.9 s
+  await page.screenshot({ path: join(report, "pass-card-signed.png") });
+  await step.getByRole("button", { name: "Дальше", exact: true }).click();
+}
+
+/** «Где пользоваться amemo» opens by itself on the first run of the installed app: its picture goes into the report,
+ * and nothing is connected on the runner. Later runs do not show it. */
+async function passApps(page) {
+  const apps = page.getByRole("dialog", { name: "Где пользоваться amemo" });
+  const shown = await apps
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) return;
+  // the picture shows the rows; without them the step can be left all the same
+  await apps
+    .locator("[data-place]")
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(() => {});
+  await page.screenshot({ path: join(report, "first-apps.png") });
+  await apps.getByRole("button", { name: /^(Позже|Готово)$/ }).click();
+  await expect(apps).toHaveCount(0);
 }
 
 async function get(page, path) {
@@ -125,19 +146,20 @@ async function get(page, path) {
 
 /** The shell's new-window hook: window.open and a link with target=_blank open no second webview; the shell logs
  * that the page went to the person's browser. */
-/** «Обновить» in Settings: the service page may call update_now (capabilities/service.json) and the shell runs it —
- * with no manifest server the answer is a network error, not a refusal of the command. */
+/** «Обновить» in Settings: the service page may call update_now (capabilities/service.json) with the word of the
+ * service, and the shell runs it — with no manifest server the answer is a network error, not a refusal. */
 async function updateNow(page) {
   const answer = await page.evaluate(async () => {
     try {
-      return { ok: true, value: await window.__TAURI__.core.invoke("update_now", {}) };
+      const said = await fetch("/api/v1/desktop/word").then((r) => r.json());
+      return { ok: true, value: await window.__TAURI__.core.invoke("update_now", { word: said.word }) };
     } catch (e) {
       return { ok: false, value: String(e) };
     }
   });
   assert.ok(!answer.ok, `update_now found an update on a dead address: ${JSON.stringify(answer)}`);
   assert.ok(
-    !/unavailable|not allowed|denied|permission/i.test(answer.value),
+    !/^word$|unavailable|not allowed|denied|permission/i.test(answer.value),
     `update_now refused: ${answer.value}`,
   );
 }
@@ -181,27 +203,27 @@ const keyboard = await installed(
     await updateNow(page);
     const before = await get(page, "/base");
     await page.keyboard.press("Control+k");
-    await expect(page.getByRole("search").getByRole("combobox")).toBeFocused();
+    const search = page.getByRole("search").getByRole("combobox");
+    await expect(search).toBeFocused();
     await page.keyboard.press("Control+n");
     await expect(page.locator("textarea[data-home-input]")).toBeFocused();
     await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
     await expect(page).toHaveURL(/[?&]view=map/);
     await page.keyboard.press("Control+k");
-    const search = page.getByRole("search").getByRole("combobox");
     await expect(search).toBeFocused();
     await page.keyboard.press("Control+n");
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("textbox")).toBeFocused();
     await page.keyboard.press("Escape");
+    // Ctrl+N has closed the search: nothing is left over the page
     await expect(sheet).toHaveCount(0);
-    await expect(search).toBeFocused();
     await page.keyboard.press("Control+n");
     const field = sheet.getByRole("textbox");
     await expect(field).toBeFocused();
     const first = `Клавиатура ${runId}`;
     const last = "Second line cafe\u0301";
     await page.keyboard.insertText(first);
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Enter");
     await page.keyboard.insertText(last);
     await expect(field).toHaveValue(`${first}\n${last}`);
     await page.screenshot({ path: join(report, "keyboard.png") });
@@ -276,9 +298,9 @@ const saved = await installed(19172, outage, async (page) => {
   const health = await fetch("http://127.0.0.1:8767/health").catch(() => null);
   assert.ok(!health?.ok, "the service must be unavailable during device capture");
   await panel.getByRole("textbox").fill(offlineText);
-  await panel.getByRole("button", { name: "Сохранить на устройстве" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Сохранено на устройстве");
-  await expect(panel.getByRole("button", { name: offlineTitle })).toBeVisible();
+  await panel.getByRole("button", { name: "Сохранить" }).click();
+  await expect(panel.getByRole("button", { name: "Сохранено" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: offlineTitle })).toHaveCount(0);
   await page.screenshot({ path: join(report, "offline-draft.png") });
   const dir = join(state, "drafts");
   const files = await deviceFiles();
@@ -291,8 +313,8 @@ const saved = await installed(19172, outage, async (page) => {
 });
 assert.equal(JSON.parse(await readFile(saved, "utf8")).text, offlineText);
 
-async function recovered(page) {
-  await ready(page);
+async function recovered(page, onMap) {
+  await ready(page, onMap);
   const base = await get(page, "/base");
   assert.equal(base.base_id, keyboard.vault);
   assert.equal(base.counts.atoms, keyboard.initialAtoms + 2);
@@ -315,7 +337,8 @@ const delivered = await installed(19173, outage, async (page) => {
   return recovered(page);
 });
 assert.ok(delivered);
-assert.equal(await installed(19174, {}, recovered), delivered);
+// the first launch left its window on the map: the same storage opens there again
+assert.equal(await installed(19174, {}, (page) => recovered(page, true), 19171), delivered);
 await writeFile(
   join(report, "receipt.json"),
   JSON.stringify({ runId, keyboard, offline: delivered }, null, 2),

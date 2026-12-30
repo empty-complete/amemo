@@ -7,8 +7,10 @@ tsnet) под управлением службы.
 amemo/service/gate.sha256.json: не совпал — не запускается. Состояние узла Tailscale — в AMEMO_STATE/gate/node.
 Помощник ведёт только на облачный порт 127.0.0.1 (порт службы он отказывается открывать сам).
 
-Состояния (как в GET /cloud-access): idle — не запущен; starting; needs_sign_in и needs_approval — со ссылкой для
-человека; ready — адрес готов; failed — причина одной фразой (английская, перевод — в интерфейсе по ключу).
+Состояния (как в GET /cloud-access): idle — не запущен; starting — и снова, когда человек своё сделал; needs_sign_in
+и needs_approval — со ссылкой для человека; ready — адрес готов; failed — причина одной фразой (английская, перевод —
+в интерфейсе по ключу). У ожидания detail — что его держит (правила Tailscale, нет связи); прежний помощник его не
+называет и не повторяет starting — тогда состояние просто ждёт ready.
 """
 from __future__ import annotations
 
@@ -31,11 +33,13 @@ log = logging.getLogger("amemo.service")
 HOSTNAME = "amemo"                       # имя узла в сети человека: нейтральное, без имени человека
 STOP_WAIT = 5.0                          # с на чистую остановку после закрытия stdin; затем terminate, kill
 LINE_LIMIT = 4096
-# причины отказа — короткие фразы; интерфейс переводит их по началу (CloudSection, detailKey)
+# причины отказа — короткие фразы; интерфейс переводит их по словам (features/cloud/api.ts, detailKey)
 NOT_SHIPPED = "the public address helper is not installed with this amemo"
 DAMAGED = "the public address helper is damaged: reinstall amemo"
 STOPPED = "the public address helper stopped"
 LOST = "the public address stopped working: amemo is trying again"
+# слова помощника о правилах Tailscale (gate/main.go, notCovered): догадка, человек мог просто ещё не разрешить
+POLICY_GUESS = "the Tailscale policy may not cover it"
 
 
 PREPARE = "the public address helper could not be prepared"
@@ -119,7 +123,7 @@ class Status:
     state: str = "idle"                  # idle | starting | needs_sign_in | needs_approval | ready | stopped | failed
     url: str | None = None               # ссылка для человека (вход, разрешение)
     address: str | None = None           # https://amemo.<tailnet>.ts.net — когда ready
-    detail: str | None = None            # причина failed
+    detail: str | None = None            # причина failed; у ожидания — что его держит
     kind: str | None = None              # failed: error — помощник назвал отказ; lost — адрес работал и пропал;
     #                                      exit — закончился молча до ready (служба: error и exit — откат, lost — снова)
 
@@ -250,7 +254,7 @@ class Gate:
         if state in ("needs_sign_in", "needs_approval"):
             url = text("url")
             if url and url.startswith("https://"):
-                self.status = Status(state=state, url=url)
+                self.status = Status(state=state, url=url, detail=(text("detail") or "")[:300] or None)
         elif state == "ready":
             address = text("address")
             if address and address.startswith("https://"):
@@ -263,7 +267,7 @@ class Gate:
             log.warning("public address lost: %s", (text("detail") or "")[:300])
             self.status = Status(state="failed", detail=LOST, kind="lost")
         elif state == "starting":
-            self.status = Status(state="starting")
+            self.status = Status(state="starting", detail=(text("detail") or "")[:300] or None)
         elif state == "stopped":
             self.status = Status(state="stopped")
 

@@ -1,18 +1,26 @@
 // The rows of the page «Документы» (lit-17a): GET /documents without offset, one page at a time by its cursor, with
 // the filter and the search of the page. The service answers a page with one query, so thousands of documents stay
 // quick; «Без карточки» comes with the first page.
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, type QueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 
 export type DocumentRowData = components["schemas"]["DocumentRow"];
-export type DocumentFilter = "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place";
-export const FILTERS: DocumentFilter[] = ["all", "drafts", "not_found", "copy", "proposals", "no_place"];
+export const FILTERS = [
+  "all",
+  "removed",
+  "not_found",
+  "zotero_trash",
+  "no_place",
+  "no_card",
+  "scans",
+] as const;
+export type DocumentFilter = (typeof FILTERS)[number];
 type Rows = components["schemas"]["DocumentRows"];
 /** The most rows «Все» of the selection bar chooses: «Верно», «Убрать» and «В сети» take 500 cards at a time. */
 export const CHOICE = 500;
 
-const page = async (filter: DocumentFilter, q: string, cursor: string, limit?: number) =>
+const page = async (filter: DocumentFilter, q: string, cursor: string, limit = 40) =>
   data(
     await api.GET("/documents", {
       params: {
@@ -37,6 +45,13 @@ export async function allRows(filter: DocumentFilter, q: string) {
     cursor = next.cursor ?? "";
   } while (cursor && rows.length < CHOICE);
   return { rows: rows.slice(0, CHOICE), cut: !!cursor || rows.length > CHOICE };
+}
+
+/** The rows after a document was added. A first answer still on its way was asked before that: marking the list as old
+ * does not ask again while it has no rows, so the one on its way is given up first. */
+export async function askRowsAgain(client: QueryClient) {
+  await client.cancelQueries({ queryKey: ["documents"] });
+  await client.invalidateQueries({ queryKey: ["documents"] });
 }
 
 export function useDocuments(owner: string | undefined, filter: DocumentFilter, q: string) {

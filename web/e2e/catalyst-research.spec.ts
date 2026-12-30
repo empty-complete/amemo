@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { openColumn } from "./frame";
 
-// The whole consent path of a research in the chat: offer → preview → proposal → confirm. Nothing is sent
-// before the person allows it, and one confirmation saves one atom.
-test("a literature review goes from the offer to one confirmed atom", async ({ page, isMobile }) => {
+// The whole path of a research in the talk: a wish in words → the card with the words that will leave → one press → the
+// answer → confirm. Nothing is sent before the press, and one confirmation saves one record.
+test("a literature review goes from its card to one confirmed atom", async ({ page }) => {
   await page.addInitScript(() => {
     const real = window.fetch;
     const calls: string[] = [];
@@ -11,6 +12,32 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
     const job = "0193b7c2-0000-7000-8000-0000000000c2";
     const offer = "0193b7c2-0000-7000-8000-0000000000c3";
     const atom = "0193b7c2-0000-7000-8000-0000000000c4";
+    const topic = "Что результат MLP говорит о восприятии?";
+    const at = new Date().toISOString();
+    const talk = { id: thread, title: topic, created_at: at, updated_at: at };
+    // what he has understood of the words: a review of articles, and it waits for a press
+    const wish = {
+      id: "0193b7c2-0000-7000-8000-0000000000c6",
+      question: `Сделай обзор статей: ${topic}`,
+      answer: "Искать статьи?",
+      created_at: at,
+      answered_at: at,
+      sources: [],
+      task: "ask",
+      thread,
+      followups: [],
+      offer: {
+        id: "0193b7c2-0000-7000-8000-0000000000c7",
+        how: "literature",
+        title: "",
+        text: topic,
+        links: [],
+        crystal: null,
+        folder: null,
+        record: null,
+        state: "offered",
+      },
+    };
     const cite = {
       url: "https://doi.org/10.1234/perception",
       text: "Perception in the MLP.",
@@ -31,9 +58,12 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
     const history = {
       items: [
         {
-          message: "/literature_review Что результат MLP говорит о восприятии?",
+          message: topic,
+          created_at: at,
+          answered_at: at,
           job: {
             id: job,
+            intent: "research",
             state: "completed",
             version: 4,
             proposal: null,
@@ -60,12 +90,13 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
         },
       ],
     };
+    const decided = "/api/v1/catalyst/research/decisions";
     const replies: Record<string, unknown> = {
       "/api/v1/catalyst/research/offers": {
         id: offer,
         fingerprint: "f1",
         status: "offered",
-        topic: "Что результат MLP говорит о восприятии?",
+        topic,
         words: "MLP perception",
         url: "",
         dynamic: false,
@@ -74,7 +105,7 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
         sources: [],
         documents: [],
       },
-      "/api/v1/catalyst/research/decisions": { id: job, thread, state: "queued", version: 1 },
+      [decided]: { id: job, thread, state: "queued", version: 1 },
       [`/api/v1/catalyst/dialogue/threads/${thread}`]: history,
       [`/api/v1/catalyst/dialogue/${job}/proposal`]: {
         id: "0193b7c2-0000-7000-8000-0000000000c5",
@@ -84,36 +115,39 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
         author: { role: "reviewer", model: null },
         dependencies: [],
         before: "",
-        after: "MLP — аналогия для предсказательного восприятия. “Perception in the MLP.”",
+        after: "MLP — аналогия для предсказательного восприятия.",
       },
       [`/api/v1/catalyst/dialogue/${job}/confirm`]: { atom, revision: atom },
     };
+    const reads: Record<string, unknown> = {
+      "/api/v1/chat/threads/linker": { threads: [talk] },
+      "/api/v1/chat/conversations/linker": { thread: talk, turns: [wish], unanswered: [] },
+    };
+    const known: Record<string, Record<string, unknown>> = { GET: reads, POST: replies };
     window.fetch = (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
       const method = (input instanceof Request ? input.method : init?.method) ?? "GET";
-      if (method === "POST" && url.pathname.startsWith("/api/v1/catalyst/")) calls.push(url.pathname);
-      const reply = method === "POST" ? replies[url.pathname] : undefined;
+      const read = url.pathname.endsWith(`/dialogue/threads/${thread}`);
+      if (method === "POST" && !read && url.pathname.startsWith("/api/v1/catalyst/"))
+        calls.push(url.pathname);
+      if (method === "PATCH" && url.pathname.endsWith(`/turns/${wish.id}/note`))
+        return Promise.resolve(Response.json({ ...wish, offer: { ...wish.offer, state: "left" } }));
+      // the work stands in the talk once it has been begun
+      const reply = read && !calls.includes(decided) ? { items: [] } : known[method]?.[url.pathname];
       return reply === undefined ? real(input, init) : Promise.resolve(Response.json(reply));
     };
   });
   const calls = () => page.evaluate(() => (window as unknown as { researchCalls: string[] }).researchCalls);
   await page.goto("./");
-  // a phone keeps the column, and with it the Catalyst button, behind «Меню»
-  if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
-  await page.locator(".sidebar__keeper").click();
+  await (await openColumn(page)).locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  // research does not need a connected chat model: the composer with a chosen context is enough
-  await panel.getByRole("button", { name: "Выбрать контекст" }).click();
-  await panel.getByRole("textbox").last().fill("/literature_review Что результат MLP говорит о восприятии?");
-  const card = panel.getByRole("region", { name: "Исследование" });
-  await card.getByRole("button", { name: "Литературный обзор" }).click();
-  await card.getByLabel("Слова для отправки в Europe PMC (необязательно)").fill("MLP perception");
-  await card.getByRole("button", { name: "Предпросмотр" }).click();
-  // the offer: what would be sent, the budget, and the decisions; nothing has started yet
-  await expect(card.getByText("MLP perception")).toBeVisible();
-  await expect(card.getByText(/^Не дороже 0\s\$$/)).toBeVisible();
-  expect(await calls()).toEqual(["/api/v1/catalyst/research/offers"]);
-  await card.getByRole("button", { name: "Разрешить", exact: true }).click();
+  const card = panel.getByRole("region", { name: "Обзор литературы" });
+  // the question is taken from the words of the person, and the words that will leave stand in sight
+  await expect(card.getByLabel("Вопрос")).toHaveValue("Что результат MLP говорит о восприятии?");
+  await card.getByLabel("Слова, которые уйдут в Europe PMC").fill("MLP perception");
+  expect(await calls()).toEqual([]);
+  await card.getByRole("button", { name: "Найти" }).click();
+  await expect(card).toHaveCount(0);
   // the result: the source the browser read and one finding to save
   await expect(
     panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия для предсказательного восприятия." }),
@@ -126,11 +160,9 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
       .first(),
   ).toHaveAttribute("href", "https://doi.org/10.1234/perception");
   // the panel scrolls like a chat: plain clicks reach the actions, no keyboard workaround
-  await panel.getByRole("button", { name: "Действия с выводом" }).click();
-  await panel.getByRole("button", { name: "Новая запись" }).click();
-  await expect(panel.locator("ins")).toContainText("Perception in the MLP.");
-  await panel.getByRole("button", { name: "Подтвердить запись" }).click();
-  await expect(panel.getByRole("link", { name: "Открыть запись" })).toBeVisible();
+  await panel.getByRole("button", { name: "Записать", exact: true }).click();
+  await expect(panel.getByRole("link", { name: "Записано", exact: true })).toBeVisible();
+  await expect(panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия" })).toBeVisible();
   const made = await calls();
   expect(made.filter((p) => p.endsWith("/confirm"))).toHaveLength(1);
   expect(made.filter((p) => p.endsWith("/research/decisions"))).toHaveLength(1);

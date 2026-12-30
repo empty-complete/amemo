@@ -41,7 +41,9 @@ HINTS = {
     "ambiguous": "narrow the text or pass an atm:/ent: reference from the list",
     "check_rejected": "fix what the report names and send the batch again",
     "forbidden": "this action is for a person: run it in your own terminal, without an agent",
-    "review_forbidden": "items free for your agent: amemo review claim",
+    "crystal_read_only": "nothing was written: ask the person, or save a record of your own in another crystal and "
+                         "link it to this one",
+    "review_forbidden": "in your own amemo Catalyst compares records; on a team server: amemo review claim",
     "review_closed": "open items: amemo review list --state queued",
     "folder_exists": "the folder tree: amemo folders tree",
     "folder_not_empty": "move the records and the nested folders first",
@@ -50,6 +52,9 @@ HINTS = {
     "bundle_pack_missing": "load the missing packs into the database and try again",
     "bundle_key_collision": "record keys of the bundle are already taken in this database: see collisions",
     "bundle_pack_conflict": "own kinds of the bundle differ from own kinds of the database: see collisions",
+    "bundle_empty": "widen the selection: amemo export --help",
+    "bundle_blocked": "leave the records that refer to them at home with --leave-out, or take the private ones with "
+                      "--include-private",
     "semantic_unavailable": "semantic search: amemo embed status (the service turns it on itself; by hand: amemo "
                             "embed enable)",
     "backup": "the PostgreSQL 18 client goes to AMEMO_PG_BIN or PATH; a restore needs an empty database",

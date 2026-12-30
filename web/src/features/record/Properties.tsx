@@ -8,11 +8,13 @@ import type { components } from "../../api/schema";
 import { CreditAuthor } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { formatDate, formatValue, type ValueLike } from "../../ui/format";
+import { HintKeys } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { summaryOf } from "../../ui/textOf";
 import { useFamily } from "../../ui/useFamily";
-import { recordPath } from "../records/RecordList";
-import { distinctSummary } from "./summary";
+import { recordPath } from "../records/RecordLinks";
+import { groundOf } from "./ground";
 
 type View = components["schemas"]["RecordView"];
 type Value = ValueLike & {
@@ -41,6 +43,7 @@ export function Hint({ text, children }: { text?: string; children: ReactNode })
   if (!text) return <span>{children}</span>;
   return (
     <TooltipTrigger delay={300} closeDelay={100}>
+      <HintKeys />
       <AriaButton className="hint">{children}</AriaButton>
       <Tooltip className="tip" placement="top start" offset={6}>
         {text}
@@ -79,16 +82,7 @@ export function valueLine(v: Value, lang: string) {
 }
 
 /** Свойства как в Obsidian: значок типа, имя, значение; только заполненные. Технические поля — в «Как видит агент». */
-export function Properties({
-  view,
-  kindLabel,
-  partsShown = false,
-}: {
-  view: View;
-  kindLabel: string;
-  /** RecordParts is shown below (the record page): a decision's «Действует с» is there, not in a row. */
-  partsShown?: boolean;
-}) {
+export function Properties({ view, kindLabel }: { view: View; kindLabel: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const p = view.payload as unknown as Payload;
@@ -96,12 +90,27 @@ export function Properties({
   const family = useFamily();
   // описания величин — из словаря свойств: подсказка у имени значения
   const props = useQuery({ ...q.vocab("property"), enabled: !!p.content?.values?.length });
+  // what a deviation replaced: the same links the page shows below, so one request for both
+  const links = useQuery({ ...q.links(view.ref), enabled: kind === "deviation" });
+  const was = (links.data ?? []).filter((l) => l.rel === "supersedes" && l.direction === "out");
   // «Суть» — свойство, как в Obsidian: строка над остальными, не отдельный абзац
-  const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
+  const summary = summaryOf(p, lang);
+  const ground = groundOf(t, p.basis, view.sources.length);
   // значение параметра стоит крупно над текстом — в свойствах только остальные
   const values = (p.content?.values ?? []).slice(kind === "parameter" ? 1 : 0);
   return (
     <dl className="props" aria-label={t("record.props")}>
+      {was.length > 0 && (
+        <Row icon="archive" name={t("teamwork.deviation.was")}>
+          {was.map(({ id, other }) => (
+            <Link key={id} className="pill" data-tip="" {...recordPath(other.ref)}>
+              <span className="pill__t" data-name>
+                {other.label || other.ref}
+              </span>
+            </Link>
+          ))}
+        </Row>
+      )}
       <Row icon="stack" name={t("record.p_kind")}>
         <span className="pill kind" data-family={family(kind)}>
           {kindLabel}
@@ -115,8 +124,10 @@ export function Properties({
       {!!view.about?.length && (
         <Row icon="link" name={t("record.p_about")}>
           {view.about.map((a) => (
-            <Link key={a.ref} className="pill obj" title={a.label} {...recordPath(a.ref)}>
-              <span className="pill__t">{a.label}</span>
+            <Link key={a.ref} className="pill" data-tip="" {...recordPath(a.ref)}>
+              <span className="pill__t" data-name>
+                {a.label}
+              </span>
             </Link>
           ))}
         </Row>
@@ -146,9 +157,7 @@ export function Properties({
           ))}
         </Row>
       )}
-      {/* on the record page a decision without an end shows «Действует с» as its own part (team-work/RecordParts);
-          elsewhere (the review queue) and with an end date the row stays */}
-      {(p.valid_from || p.valid_to) && !(partsShown && p.kind === "decision" && !p.valid_to) && (
+      {(p.valid_from || p.valid_to) && (
         <Row icon="calendar" name={t("record.p_when")}>
           {[p.valid_from && formatDate(p.valid_from, lang), p.valid_to && formatDate(p.valid_to, lang)]
             .filter(Boolean)
@@ -165,9 +174,9 @@ export function Properties({
           ))}
         </Row>
       )}
-      {p.basis && (
+      {ground && (
         <Row icon="shield" name={t("record.p_basis")}>
-          {t(`record.basis.${p.basis}`, { defaultValue: p.basis })}
+          {ground}
         </Row>
       )}
       {(p.qualifiers ?? [])

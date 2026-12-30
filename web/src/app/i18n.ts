@@ -1,7 +1,5 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import en from "../i18n/en.json";
-import ru from "../i18n/ru.json";
 import { MOD } from "../ui/platform";
 
 export type Locale = "ru" | "en";
@@ -42,10 +40,27 @@ export function readLocale(): Locale {
   return setupLang === "ru" ? "ru" : "en";
 }
 
+/** The common strings of one language. The page loads the language in use; the other one comes when it is chosen. */
+const COMMON = {
+  ru: async () => (await import("../i18n/ru.json")).default as object,
+  en: async () => (await import("../i18n/en.json")).default as object,
+} satisfies Record<Locale, () => Promise<object>>;
+const loaded = new Set<Locale>();
+
+/** Adds the common strings of a language once; they win over a feature's string with the same key, as at init. */
+export async function loadLocale(locale: Locale) {
+  if (loaded.has(locale)) return;
+  const common = await COMMON[locale]();
+  i18n.addResourceBundle(locale, "translation", common, true, true);
+  loaded.add(locale);
+}
+
 export async function setupI18n(locale: Locale = readLocale()) {
   if (!i18n.isInitialized) {
+    const common = await COMMON[locale]();
+    loaded.add(locale);
     await i18n.use(initReactI18next).init({
-      resources: { ru: { translation: ru }, en: { translation: en } },
+      resources: { [locale]: { translation: common } },
       lng: locale,
       fallbackLng: "ru",
       interpolation: { escapeValue: false, defaultVariables: { mod: MOD } },
@@ -61,6 +76,7 @@ export async function changeLocale(locale: Locale) {
   } catch {
     // хранилище недоступно
   }
+  await loadLocale(locale);
   await i18n.changeLanguage(locale);
   document.documentElement.lang = locale;
 }

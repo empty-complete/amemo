@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import uuid
 from dataclasses import dataclass
 from typing import Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang as lang_, names, sources, visibility
+from . import authorship, lang as lang_, names, sources, textform, visibility
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
@@ -90,11 +91,12 @@ def _content_strings(value, shown: bool = False, lang: str | None = None) -> lis
 
 def _parts(payload: dict, target: Target, text) -> tuple[list[str], list[str], list[str], list[str]]:
     """LangString-поля тела по весам A–D; text(LangString) → строки одного слота или выбранного языка. Одинаково для
-    любой записи: у атома нет description, у бывшего объекта — summary_plain и body, поэтому документ поиска каждой
-    записи совпадает с прежним (векторы не пересчитываются)."""
+    любой записи: пустое поле ничего не добавляет. Порядок — как у whole_text: когда слова старой записи переходят из
+    description в пустой body, документ поиска остаётся буква в букву тем же (вектор не пересчитывается), а вес слов
+    поднимается с C до B."""
     a = text(payload.get("label"))
-    b = text(payload.get("summary_plain")) + text(payload.get("body"))
-    c = text(payload.get("description"))
+    b = text(payload.get("summary_plain")) + [textform.link_words(t) for t in text(payload.get("body"))]
+    c = [textform.link_words(t) for t in text(payload.get("description"))]
     return a, b, c, text(payload.get("retrieval_context"))
 
 
@@ -145,6 +147,102 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     d = [name for name in [*(payload.get("aliases") or []), *(payload.get("codes") or [])] if isinstance(name, str)
          and not re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", said)] + d
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
+
+
+# --- текст записи ---
+
+# Виды, чей шаблон сам называет description: у отклонения body — «что не так», description — «решили», это два разных
+# поля. У остальных видов description — старое место того же текста. Держит tests/test_main_text.py; то же в вебе —
+# web/src/ui/textOf.ts.
+OWN_DESCRIPTION = frozenset({"deviation"})
+# Названия этих двух полей — те же, что на странице записи (teamwork.deviation.* в web/src/i18n).
+PART_NAMES = {"ru": {"body": "Что не так", "description": "Решили"},
+              "en": {"body": "What is wrong", "description": "Decided"}}
+_BREAK = re.compile(r"\n(?:[^\S\n]*\n)+")        # пустые строки между абзацами
+_BLOCK = re.compile(r"\s*(?:[#>|`$]|[-*+]\s|\d+[.)]\s)")        # начало списка, таблицы, цитаты — с новой строки
+
+
+def own_description(payload: dict) -> bool:
+    """body и description у этой записи — два поля со своими названиями, а не один текст в двух местах."""
+    return payload.get("kind") in OWN_DESCRIPTION
+
+
+# правка оформления (amemo/textform.py) меняет вид тире, убирает невидимые знаки и пробел перед запятой, а не слова
+_DASHES = re.compile(r"[-–—−]+")
+_LOOSE = re.compile(r"[\ufeff\u00ad\u200b\u2060]|(?<!\s)\s+(?=[,;!?.](?:\s|$))")
+
+
+def _paragraphs(text: str) -> list[str]:
+    return [" ".join(_DASHES.sub("-", _LOOSE.sub("", part.strip().removesuffix("…"))).split()).removesuffix(".")
+            for part in _BREAK.split(text.strip())]
+
+
+def same_text(a: str, b: str) -> bool:
+    """Те же слова: оформление, последняя точка и многоточие не считаются."""
+    return _paragraphs(a) == _paragraphs(b)
+
+
+def _holds(text: str, part: str) -> bool:
+    """В тексте уже есть все абзацы part подряд."""
+    whole, own = _paragraphs(text), _paragraphs(part)
+    return any(whole[i:i + len(own)] == own for i in range(len(whole) - len(own) + 1))
+
+
+def shares(text: str, part: str) -> bool:
+    """В тексте есть хотя бы один абзац из part."""
+    return not {p for p in _paragraphs(part) if p}.isdisjoint(_paragraphs(text))
+
+
+def text_fields(payload: dict, language: str | None = None) -> tuple[str, ...]:
+    """Поля, из которых складывается текст записи на языке language (lang.pick), по порядку: body, description или
+    оба. Одно, когда другого нет или его слова в нём уже есть; у вида со своим description заполненные — оба."""
+    body, other = (lang_.pick(payload.get(field), language) or "" for field in ("body", "description"))
+    if not other.strip():
+        return ("body",) if body.strip() else ()
+    if not body.strip():
+        return ("description",)
+    if not own_description(payload):
+        if _holds(body, other):
+            return ("body",)
+        if _holds(other, body):
+            return ("description",)
+    return ("body", "description")
+
+
+def whole_text(payload: dict, language: str | None = None) -> str:
+    """Слова записи на языке language, ничего не пропуская: поля text_fields через пустую строку; «» — текста нет."""
+    return "\n\n".join(lang_.pick(payload[field], language) or "" for field in text_fields(payload, language))
+
+
+def main_text(payload: dict, language: str | None = None) -> str:
+    """Текст записи для чтения рядом с её названием: whole_text без первого абзаца, если он повторяет название.
+    У вида со своим description каждое поле названо: «Что не так: …», «Решили: …»."""
+    if own_description(payload):
+        names = PART_NAMES[lang_.order(language)[0]]
+        parts: list[str] = []
+        for field in text_fields(payload, language):
+            text = lang_.pick(payload[field], language) or ""
+            parts.append(f"{names[field]}:" + ("\n\n" if _BLOCK.match(text) else " ") + text.strip("\n"))
+        return "\n\n".join(parts)
+    text = whole_text(payload, language)
+    title = lang_.pick(payload.get("label"), language) or ""
+    first, *rest = _BREAK.split(text.lstrip(), maxsplit=1)
+    if not title.strip() or not same_text(first, title):
+        return text
+    return rest[0] if rest and rest[0].strip() else ""
+
+
+def one_text(payload: dict) -> dict:
+    """Тело записи, у которой слова из description перешли в body: в каждом слоте — то, что на этом языке видел
+    читатель (whole_text). Так пишет правка человека; description больше нет. Вид со своим description — как есть."""
+    words = lang_.texts(payload.get("description"))
+    if own_description(payload) or not words:
+        return payload
+    body: dict[str, str] = {}
+    for slot, _ in (*lang_.texts(payload.get("body")), *words):
+        if slot not in body and (text := whole_text(payload, slot)) not in body.values():
+            body[slot] = text
+    return {**{k: v for k, v in payload.items() if k != "description"}, "body": body}
 
 
 def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None, known: dict | None = None) -> set[str]:
@@ -285,9 +383,9 @@ _CHANNEL_READ_VERSIONS = 2 * _CHANNEL_LIMIT
 
 
 def _channel_limit(conn: psycopg.Connection, crystal) -> int:
-    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in all crystals when a record has a version
-    in a cloud crystal."""
-    if crystal is not None:
+    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in many crystals when a record has a version
+    in a cloud crystal. One crystal holds one version of a record; several may hold two."""
+    if crystal is not None and (isinstance(crystal, (str, uuid.UUID)) or len(crystal) == 1):
         return _CHANNEL_LIMIT
     paired = conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE different IS NULL "
                           "AND cloud IS NOT NULL)").fetchone()[0]
@@ -407,18 +505,30 @@ def _like_prefix(value: str) -> str:
 
 
 def _crystal_condition(crystal, conditions: list[str], params: dict) -> None:
-    """Только записи кристалла crystal (amemo.crystals) — в самом канале, до ранжирования; None — все."""
+    """Только записи кристалла crystal или любого из нескольких (amemo.crystals) — в самом канале, до ранжирования;
+    None — все."""
     if crystal is not None:
-        params["crystal"] = crystal
-        conditions.append("rec.crystal = %(crystal)s")
+        params["crystal"] = [crystal] if isinstance(crystal, (str, uuid.UUID)) else list(crystal)
+        conditions.append("rec.crystal = ANY(%(crystal)s::uuid[])")
     from . import visibility
     if visibility.current() is not None:          # облачный вызов: только выданные кристаллы, без скрытых
         conditions.append(visibility.sql("rec"))
 
 
+def _revision_conditions(tags, since, conditions: list[str], params: dict) -> None:
+    """tags — на текущей ревизии стоят все эти теги (как отбор списка записей); since — изменена не раньше."""
+    if tags:
+        params["tags"] = Jsonb(list(tags))
+        conditions.append("EXISTS (SELECT 1 FROM atom_revision tr WHERE tr.id = d.revision_id "
+                          "AND tr.payload->'tags' @> %(tags)s)")
+    if since is not None:
+        params["since"] = since
+        conditions.append("d.updated_at >= %(since)s")
+
+
 def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, target=None,
                      kind=None, entity_class=None, statuses=None, exclude=None, scope=None,
-                     author=None, owner=None, crystal=None) -> list[dict]:
+                     author=None, owner=None, crystal=None, tags=None, since=None) -> list[dict]:
     if not isinstance(query, str):
         raise ValueError("the query must be a string")
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
@@ -452,6 +562,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
+        _revision_conditions(tags, since, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
             known = " OR " + _CARD_KEY_MATCH if "card_keys" in params else ""
@@ -599,7 +710,7 @@ def _current_embedding(conn: psycopg.Connection, target: Target, record_id, mode
 
 def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=None,
             entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None,
-            crystal=None, cards: bool | None = None) -> list[dict]:
+            crystal=None, tags=None, since=None, cards: bool | None = None) -> list[dict]:
     """Топ-50 по фактическому cosine distance среди свежих векторов активной модели."""
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
     targets = _channel_targets(target, kinds, classes)
@@ -632,6 +743,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
+        _revision_conditions(tags, since, conditions, params)
         selects.append(
             f"SELECT d.target, d.record_id, d.revision_id, e.vec <=> %(query_vector)s AS source_rank "
             f"FROM search_document d JOIN {table} rec ON rec.id = d.record_id "
@@ -730,7 +842,9 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
             f"SELECT d.target, d.record_id, d.document, r.n, r.review_state, rec.status, r.payload "
             f"FROM search_document d JOIN {target} rec ON rec.id = d.record_id "
             f"JOIN {target}_current r ON r.id = d.revision_id "
-            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[]) AND {visibility.sql('rec')}",
+            # and r.{target}_id: without it the view reads and sorts the revisions of the whole base
+            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[]) "
+            f"AND r.{target}_id = ANY(%(ids)s::uuid[]) AND {visibility.sql('rec')}",
             {"target": target, "ids": record_ids}).fetchall()
         rows.update({(row[0], str(row[1])): row for row in result})
 

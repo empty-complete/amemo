@@ -14,7 +14,6 @@ export type PaintContext = Pick<
   | "arc"
   | "fill"
   | "stroke"
-  | "setLineDash"
   | "fillStyle"
   | "strokeStyle"
   | "lineWidth"
@@ -23,7 +22,6 @@ export type PaintContext = Pick<
 export interface PaintState {
   model: Pick<MapModel, "neighbours">;
   selected: string | null;
-  dim: ReadonlySet<string>;
   hidden?: ReadonlySet<string>;
   group?: { members: ReadonlySet<string> };
   colors: { ink: string; focus: string; fam: Record<Family, string> };
@@ -64,7 +62,7 @@ export function paintNodes(
     const r = selected ? n.r * 1.35 : n.r;
     const reach = paintRadius(r, scale) + room;
     if (x + reach < view.x0 || x - reach > view.x1 || y + reach < view.y0 || y - reach > view.y1) continue;
-    const alpha = s.dim.has(n.id) ? 0.18 : s.selected && !selected && !near?.has(n.id) ? 0.45 : 1;
+    const alpha = s.selected && !selected && !near?.has(n.id) ? 0.45 : 1;
     const shape = shapeOf(n, s.shapes);
     const key = `${n.family}|${alpha}|${shape}`;
     let batch = batches.get(key);
@@ -73,8 +71,7 @@ export function paintNodes(
       batches.set(key, batch);
     }
     batch.dots.push(x, y, paintRadius(r, scale));
-    if (n.pending || selected || s.group?.members.has(n.id) || flashes.has(n.id))
-      rings.push({ n, x, y, r, alpha });
+    if (selected || s.group?.members.has(n.id) || flashes.has(n.id)) rings.push({ n, x, y, r, alpha });
   }
   for (const { family, alpha, shape, dots } of batches.values()) {
     ctx.globalAlpha = alpha;
@@ -95,15 +92,6 @@ export function paintNodes(
   }
   for (const { n, x, y, r, alpha } of rings) {
     ctx.globalAlpha = alpha;
-    if (n.pending) {
-      ctx.strokeStyle = s.colors.ink;
-      ctx.lineWidth = 1.2 / scale;
-      ctx.setLineDash([2 / scale, 2 / scale]);
-      ctx.beginPath();
-      ctx.arc(x, y, paintRadius(r + 3, scale), 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
     if (s.group?.members.has(n.id)) {
       // group member: an accent ring outside the selection ring, the fill keeps its family colour
       ctx.globalAlpha = 1;

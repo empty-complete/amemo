@@ -4,12 +4,15 @@ from datetime import date, timedelta
 
 import pytest
 
-from amemo import crystals, records
+from amemo import crystals, records, rights
 from amemo.agents import accounts
 from amemo.catalyst import credits, evidence, recovery, tariffs
 from amemo.catalyst.dispatch import Refused
 from amemo.maintenance.attest import ModelEvidence
 from amemo.ontology import registry as ontology
+from maintenance_support import cloud
+from ontology_support import uploaded
+from test_crystal_ontology import install
 
 URL = "/api/v1/catalyst/dialogue"
 
@@ -35,6 +38,17 @@ def test_forged_evidence_is_removed_without_relocating_duplicate_quotes():
     result, = evidence.checked(raw, [source])["findings"]
     assert result["evidence"] == [{**source, "quote": "same", "start": 7, "end": 11}]
     assert result["unverified"] and result["status"] == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("word,accepted", [(" Supported ", True), ("resolved", True), ("disputed", False),
+                                            ("подтверждено", False), ("refuted", False), ("reviewed", False)])
+def test_only_accepted_status_with_checked_evidence_is_confirmed(word, accepted):
+    item = {**finding("Candidate", []), "kind": "гипотеза", "status": word, "confirmed": True}
+    value = evidence.answer({"findings": [{**item, "unverified": False}, {**item, "unverified": True}]})
+    assert [f["confirmed"] for f in value["findings"]] == [accepted, False]
+    research = evidence.answer({"findings": [{**item, "research": True, "unverified": False}]})
+    assert research["findings"][0]["confirmed"] == (accepted or word == "reviewed")
+    assert all(code in evidence.STATUS for code in evidence.ACCEPTED) and "reviewed" not in evidence.STATUS
 
 
 def test_an_exact_quote_with_a_miscounted_place_is_found_by_its_text():
@@ -102,6 +116,7 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert not calls and client.post(URL, json=body).json() == result
     for _ in range(2):
         assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    # the second look is of another model of the same key
     assert calls == [("dialectician", next(iter(tariffs.RATES))), ("reviewer", list(tariffs.RATES)[1])]
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == count
     assert client.get(URL + "/badge").json()["count"] == 1
@@ -129,6 +144,8 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
         assert created.status_code == 200, created.text
         assert client.post(job + "/confirm", json={**chosen, "confirm": True}).json() == created.json()
         revision = created.json()["revision"]
+        assert pg.execute("SELECT changeset_id::text FROM atom_revision WHERE id=%s", (revision,)).fetchone() == (
+            created.json()["changeset"],)
         signature = credits.revisions(pg, [revision])[revision]
         assert signature["role"] == author
         if author:
@@ -150,6 +167,72 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert stale["message"] and stale["job"]["steps"] and src["atom"] in stale["stale_atoms"]
 
 
+def test_a_reverted_finding_returns_to_the_same_record_and_history(dialogue_run, pg):
+    from amemo.catalyst import dialogue
+
+    client, state, body, _, _ = dialogue_run
+    started = client.post(URL, json=body).json()
+    endpoint = URL + "/" + started["id"]
+    while tick(state):
+        pass
+
+    def save():
+        proposal = client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).json()
+        decision = {k: proposal[k] for k in ("id", "fingerprint")}
+        result = client.post(endpoint + "/confirm", json={**decision, "confirm": True})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    def written():
+        history = client.get(URL + "/threads/" + started["thread"]).json()["items"]
+        write, = history[0]["job"]["writes"]
+        assert write["mode"] == "create" and write["atom"] == first["atom"] and write["finding"] == 0
+        return not write["gone"]
+
+    first = save()
+    assert written()
+    login, = pg.execute("SELECT login FROM agent_chat_thread WHERE id=%s", (started["thread"],)).fetchone()
+    visible = rights.of(pg, "person:ann").visible
+    revert = "/api/v1/changesets/" + first["changeset"] + "/revert"
+    for _ in range(2):
+        assert client.post(revert, json={}).json()["retired"] == ["atm:" + first["atom"]]
+        assert not written()
+        write, = client.get("/api/v1/catalyst/jobs/" + started["id"]).json()["writes"]
+        answer = {"id": write["id"], "fingerprint": write["fingerprint"], "confirm": True}
+        with rights.using(pg, rights.Rights(("program",), visible, frozenset())):
+            with pytest.raises(Refused, match="destination_unavailable"):
+                dialogue.confirm(pg, state.catalyst_registry, state.catalyst_owner, login, started["id"], answer,
+                                 state.store, state.settings.docs)
+        assert not written()
+        assert save() == first and written()
+        assert pg.execute("SELECT status FROM atom WHERE id=%s", (first["atom"],)).fetchone()[0] != "deprecated"
+    ref = "atm:" + first["atom"]
+    for edit in (False, True):
+        if edit:
+            payload = {"kind": "note", "label": {"en": "Edited"}, "body": {"en": "My words"}}
+            records.commit(pg, [records.Item("atom", payload, record_id=first["atom"])], agent="person:ann")
+        assert client.post("/api/v1/records/away", json={"refs": [ref]}).json()["done"] == [ref]
+        assert not written()
+        assert save() == first and written()
+    assert pg.execute("SELECT payload->'body'->>'en' FROM atom_current WHERE atom_id=%s",
+                      (first["atom"],)).fetchone() == ("My words",)
+
+
+def test_a_cloud_return_without_a_way_back_has_one_record_refusal(monkeypatch):
+    from amemo import api, sync, way_back
+    from amemo.catalyst import dialogue
+
+    def missing(call, batch):
+        raise sync.SyncError("no way back", status=404, code="not_found")
+
+    monkeypatch.setattr(api, "records_back", lambda *a, **k: {"done": [], "skipped": [{"why": "cloud"}]})
+    monkeypatch.setattr(api, "_reader", lambda *a: "reader")
+    monkeypatch.setattr(way_back, "undo", missing)
+    receipt = {"atom": "a", "changeset": "0193b7c2-0000-7000-8000-0000000000c1"}
+    with pytest.raises(Refused, match="record_changed"):
+        dialogue._return_record(None, "person:ann", receipt, None)
+
+
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):
     client = serve()
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
@@ -164,9 +247,10 @@ def test_ontology_command_is_scoped_and_only_previews(serve, pg):
     assert change["generation"] == original["generation"]
     assert client.post(endpoint, json={**command, "request": {"library": True}}).status_code == 403
     assert client.post(endpoint, json={**command, "request": {"builtin": "unknown"}}).status_code == 400
-    policy = "/api/v1/catalyst/policy"
-    version = client.get(policy).json()["version"]
-    client.put(policy, json={"version": version, "crystal": str(home), "mode": "deny", "priority": "auto"}).raise_for_status()
+    chosen = "/api/v1/rights"
+    version = client.get(chosen, params={"who": "catalyst"}).json()["version"]
+    client.put(chosen, json={"version": version, "who": "catalyst", "crystal": str(home),
+                             "mode": "deny"}).raise_for_status()
     assert client.post(endpoint, json=command).status_code == 403
     assert ontology.state(pg, home) == original
 
@@ -193,6 +277,14 @@ def test_change_of_destination_ontology_invalidates_confirmed_draft(dialogue_run
     client.post(f"/api/v1/crystals/{home}/ontology/apply", json={"preview": token}).raise_for_status()
     again = client.get("/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1])
     assert again.status_code == 200 and again.json()["state"] in ("completed", "partial")
+    # a new kind changes no rule the draft was checked with, a rule for every record does
+    choice = {k: proposal[k] for k in ("id", "fingerprint")}
+    assert client.post(job + "/confirm", json={**choice, "confirm": True}).status_code == 200
+    proposal = client.post(job + "/proposal", json={"mode": "create", "finding": 1}).json()
+    doc = ontology.document(pg, ontology.state(pg, target)["digest"])
+    rule = {"path": "tags", "required": True, "severity": "warning"}
+    doc["templates"].append({"code": "with_tags", "version": "1.0.0", "target": "atom", "fields": [rule]})
+    install(pg, target, uploaded(doc))
     count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
     choice = {k: proposal[k] for k in ("id", "fingerprint")}
     denied = client.post(job + "/confirm", json={**choice, "confirm": True})
@@ -279,6 +371,37 @@ def test_edited_whole_record_is_read_again_and_a_chosen_fragment_pauses(dialogue
     assert ids[0] in stale["stale_atoms"] and stale["message"] and stale["job"]["held"] == "selection_changed"
 
 
+def test_a_finished_question_is_asked_once_more_and_the_answer_of_one_model_goes_to_two(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {**body["context"], "sources": whole, "mentions": [{"kind": "role", "id": "catalyst"}]}
+    asked = client.post(URL, json={**body, "intent": "chat", "context": context}).json()
+    press = {"client_key": "again", "check": False}
+    again = f"{URL}/{asked['id']}/again"
+    # a question that still waits for its answer is not asked twice
+    assert client.post(again, json=press).status_code == 409
+    while tick(state):
+        pass
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "Evening, corrected"}}, record_id=ids[1])], agent="person:ann")
+    repeated = client.post(again, json=press)
+    assert repeated.status_code == 200 and client.post(again, json=press).json() == repeated.json()
+    checked = client.post(again, json={"client_key": "check", "check": True}).json()
+    jobs = {str(job): rest for job, *rest in pg.execute(
+        "SELECT id,intent,context->>'message',context->'mentions',context->'sources'->1->>'quote' FROM catalyst_job "
+        "WHERE id=ANY(%s::uuid[])", ([repeated.json()["id"], checked["id"]],))}
+    message = body["context"]["message"]
+    assert repeated.json()["thread"] == checked["thread"] == asked["thread"]
+    assert jobs[repeated.json()["id"]] == ["chat", message, context["mentions"], "Evening, corrected"]
+    assert jobs[checked["id"]] == ["compare", message, [], "Evening, corrected"]
+    # the talk says which question stands below once more: not by its words, they may be asked about other records
+    listed = client.get(URL + "/threads/" + asked["thread"]).json()["items"]
+    assert [(i["job"]["id"], i.get("again")) for i in listed] == [
+        (asked["id"], None), (repeated.json()["id"], [asked["id"]]), (checked["id"], [asked["id"]])]
+
+
 def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
     recording(state)
@@ -323,6 +446,55 @@ def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):
 
 
 
+@pytest.mark.parametrize("mode", ["create", "edit"])
+def test_confirmed_catalyst_claim_keeps_only_links_to_readable_records(dialogue_run, pg, mode):
+    client, state, body, _, hidden = dialogue_run
+    complete = state.catalyst_registry.complete
+    other = body["context"]["sources"][1]["atom"]
+    visible = f"[[atm:{other}|source]]"
+    claim = f"See [[atm:{hidden.record_id}|the gate]], [[@absent|the lock]] and {visible}."
+
+    def answer(*args, **kwargs):
+        raw, credit, cost = complete(*args, **kwargs)
+        return raw.replace("Original analysis", claim), credit, cost
+
+    state.catalyst_registry.complete = answer
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": mode, "finding": 0}).json()
+    decision = {"confirm": True, "id": offer["id"], "fingerprint": offer["fingerprint"]}
+    result = client.post(job + "/confirm", json=decision)
+    assert result.status_code == 200, result.text
+    row = pg.execute("SELECT payload FROM atom_revision WHERE id=%s", (result.json()["revision"],)).fetchone()
+    expected = ("😀 same " if mode == "edit" else "") + f"See the gate, the lock and {visible}."
+    assert row[0]["body"]["en"] == expected
+
+
+def test_confirming_a_new_caption_keeps_the_link_outside_the_selected_records(dialogue_run, pg):
+    client, state, body, _, other = dialogue_run
+    text = f"See [[atm:{other.record_id}|old words]]."
+    ids = body["context"]["scope"]["atoms"]
+    ids[0] = str(atom(pg, "Inspection", text).record_id)
+    assert str(other.record_id) not in ids
+    # The person can open the target. Only the caption goes into the job.
+    preview = client.post(URL + "/context", json={"atoms": [*ids, str(other.record_id)], "language": "en"}).json()
+    source = body["context"]["sources"][0]
+    source.update(preview["sources"][0])
+    start = text.index("old words")
+    source.update(start=start, end=start + len("old words"), quote="old words")
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": "edit", "finding": 0}).json()
+    assert (offer["before"], offer["after"]) == ("old words", "Original analysis")
+    decision = {"confirm": True, "id": offer["id"], "fingerprint": offer["fingerprint"]}
+    result = client.post(job + "/confirm", json=decision)
+    assert result.status_code == 200, result.text
+    row = pg.execute("SELECT payload FROM atom_revision WHERE id=%s", (result.json()["revision"],)).fetchone()
+    assert row[0]["body"]["en"] == text.replace("old words", "Original analysis")
+
+
 def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
     job = client.post(URL, json=body).json()["id"]
@@ -341,6 +513,63 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert pg.execute("SELECT payload->'body'->>'en' FROM atom_revision WHERE id=%s", (result["revision"],)).fetchone() == ("😀 same replacement",)
     assert pg.execute("SELECT count(*) FROM atom_revision WHERE atom_id=%s", (source["atom"],)).fetchone() == (2,)
     assert credits.revisions(pg,[result["revision"]])[result["revision"]]["writer"] == "person:ann"
+    reverted = client.post("/api/v1/changesets/" + result["changeset"] + "/revert", json={})
+    assert reverted.json()["restored"] == ["atm:" + source["atom"]]
+    write, = client.get("/api/v1/catalyst/jobs/" + job).json()["writes"]
+    assert write["mode"] == "edit" and write["gone"] and write["atom"] == source["atom"]
+    assert write["changeset"] == result["changeset"]
+    assert client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).status_code == 200
+    again = client.post(endpoint + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
+    assert again.json()["id"] != offer["id"]
+    later = {"kind": "note", "label": {"en": "Later"}, "body": {"en": "Edited by hand"}}
+    records.commit(pg, [records.Item("atom", later, record_id=source["atom"])], agent="person:ann")
+    assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
+    assert client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).status_code == 409
+    # The history of the edit remains after the way back has expired.
+    pg.execute("DELETE FROM need_answer WHERE key=%s", ("revert:" + result["changeset"],))
+    write.pop("changeset")
+    assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
+
+
+@pytest.mark.parametrize("role", ["member", "reader"])
+def test_an_offer_for_a_cloud_record_asks_what_the_person_may_there(dialogue_run, pg, role):
+    """The person saves it as theirs: that Catalyst only reads this crystal stands in nobody's way, a role of a reader
+    does."""
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    lab = cloud(pg, *(f"atm:{atom_id}" for atom_id in ids))
+    pg.execute("UPDATE remote SET role = %s", (role,))
+    sources = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {**body["context"], "scope": {"atoms": ids, "crystals": [lab]}, "sources": sources}
+    job = URL + "/" + client.post(URL, json={**body, "context": context}).json()["id"]
+    while tick(state):
+        pass
+    # the crystal for new records is made when it is missing, as for every other writer: nothing is closed there either
+    pg.execute("DELETE FROM catalyst_destination WHERE purpose='agent_inbox'")
+    offer = client.post(job + "/proposal", json={"mode": "create", "finding": 0})
+    assert offer.status_code == 200, offer.text
+    inbox, = pg.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox'").fetchone()
+    assert offer.json()["destination"] == str(inbox) != lab
+    edit = client.post(job + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
+    if role == "reader":
+        assert (edit.status_code, edit.json()["reason"]) == (403, "role"), edit.text
+        return
+    assert edit.status_code == 200 and edit.json()["destination"] == lab, edit.text
+    chosen = {key: edit.json()[key] for key in ("id", "fingerprint")}
+    saved = client.post(job + "/confirm", json={**chosen, "confirm": True})
+    assert saved.status_code == 200, saved.text
+    text, agent = pg.execute("SELECT r.payload->'body'->>'en', c.agent FROM atom_revision r JOIN changeset c "
+                             "ON c.id=r.changeset_id WHERE r.id=%s", (saved.json()["revision"],)).fetchone()
+    assert "replacement" in text and agent == "person:ann"
+    # This cloud batch has not left yet. Undo and return must keep the original record and proposal.
+    revert = "/api/v1/changesets/" + saved.json()["changeset"] + "/revert"
+    assert client.post(revert, json={}).json()["restored"] == ["atm:" + saved.json()["atom"]]
+    history = "/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1]
+    write, = client.get(history).json()["writes"]
+    assert write["gone"] and write["id"] == chosen["id"]
+    assert client.post(revert + "/undo").json()["undone"] == 1
+    assert client.get(history).json()["writes"] == [{**write, "gone": False}]
 
 
 def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):
@@ -362,7 +591,7 @@ def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):
 
 def test_policy_revocation_hides_findings_and_invalidates_the_write(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
-    from amemo.catalyst import dialogue, scope
+    from amemo.catalyst import dialogue
     issued = client.post(URL, json=body).json()
     for _ in range(2):
         recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
@@ -371,8 +600,8 @@ def test_policy_revocation_hides_findings_and_invalidates_the_write(dialogue_run
     login, = pg.execute("SELECT login FROM agent_chat_thread WHERE id=%s", (issued["thread"],)).fetchone()
     handoff = dialogue.selected_finding(pg, state.catalyst_registry, state.catalyst_owner, login, issued["id"], 0)
     assert handoff["finding"]["claim"] == "Original analysis" and handoff["attempt"] and handoff["fingerprint"]
-    scope.update(pg, "person:ann", {"version":0,"crystal":body["context"]["scope"]["crystals"][0],
-                                    "mode":"deny","priority":"auto"})
+    rights.choose(pg, "person:ann", "catalyst", seen=rights.version(pg, "person:ann"),
+                  crystal=body["context"]["scope"]["crystals"][0], mode="deny")
     assert client.get(URL + "/badge").json() == {"count":0}
     assert client.get("/api/v1/catalyst/settings").json()["usage"] == []
     assert client.get(URL + "/threads/" + issued["thread"]).json() == {"items":[]}
@@ -565,7 +794,7 @@ def test_one_source_is_answered_by_one_model_that_reads_the_attached_file(one_so
     (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
     pages = objects.text(pg, store, doc.object_id, 1)
     assert len(pages) == 3
-    # two of the three pages fit: the answer says «Прочитано страниц: 2 из 3»
+    # two of the three pages fit: the answer says «2 из 3 страниц»
     monkeypatch.setattr(orchestrator, "DOCUMENT_TEXT", sum(len(p[:orchestrator.PAGE_TEXT]) for p in pages[:2]))
     seen = []
 
@@ -837,7 +1066,6 @@ def test_files_the_reader_may_not_send_are_refused(one_source, pg, store, docs):
     """The files of a question: one no visible record cites, one with a private mark on a page and one whose
     record sits in a crystal Catalyst may not read are never sent."""
     from amemo import objects
-    from amemo.catalyst import scope
 
     client, state, record, _, context = one_source
     sent = []
@@ -859,7 +1087,7 @@ def test_files_the_reader_may_not_send_are_refused(one_source, pg, store, docs):
         assert item["job"]["steps"][-1]["reason"] == "source_unavailable"
     else:
         assert reply.status_code == 403
-    scope.update(pg, "person:ann", {"version": 0, "crystal": context["scope"]["crystals"][0], "mode": "deny",
-                                    "priority": "auto"})
+    rights.choose(pg, "person:ann", "catalyst", seen=rights.version(pg, "person:ann"),
+                  crystal=context["scope"]["crystals"][0], mode="deny")
     assert client.post(URL, json={**body, "client_key": "denied"}).status_code == 403
     assert not sent

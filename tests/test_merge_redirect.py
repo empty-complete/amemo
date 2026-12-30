@@ -33,6 +33,17 @@ def test_page_of_the_retired_record_shows_it_with_the_bar(kb):
     assert [m["ref"] for m in survivor["merge"]["merged"]] == [f"atm:{b}"] and survivor["merge"]["into"] is None
 
 
+def test_lists_and_search_distinguish_a_merge_from_an_ordinary_replacement(kb):
+    a, b = owner_pair(kb)
+    other = put(kb, {**OWNER, "key": "other"})
+    records.set_status(kb, "atom", other, "superseded", agent=PERSON)
+    merges.merge(kb, a, b, agent=PERSON)
+    for result in (api.record_list(kb, status="superseded"),
+                   api.search(kb, "Пальчиковский", agent=PERSON, status="superseded")):
+        flags = {i["ref"]: i.get("merged", False) for i in result["items"]}
+        assert flags == {f"atm:{b}": True, f"atm:{other}": False}
+
+
 def test_agent_get_follows_the_redirect(kb):
     a, b = owner_pair(kb)
     merges.merge(kb, a, b, agent=PERSON)
@@ -46,6 +57,8 @@ def test_records_about_the_retired_record_are_about_the_survivor(kb):
     merges.merge(kb, a, b, agent=PERSON)
     found = lookup.list_records(kb, about=f"atm:{a}")
     assert f"atm:{note}" in [r["ref"] for r in found["items"]]
+    subjects = api.record_counts(kb, by="subject")["subject"]["items"]
+    assert [(r["id"], r["n"]) for r in subjects] == [(f"atm:{a}", 1)]
     body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
     assert body["about"] == [f"atm:{b}"]                                  # тело ревизии не переписано
 

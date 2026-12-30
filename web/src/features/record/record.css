@@ -1,81 +1,4 @@
-/* Экран записи: две колонки, каждая прокручивается сама; страница — нет. */
-.main__in:has(> .recpage) {
-  max-width: none;
-  height: 100%;
-  padding: 0;
-}
-/* the right panel reaches the edge of the window: the note keeps the place of the scroll bar, not the page */
-.main:has(.recpage) {
-  overflow: hidden;
-  scrollbar-gutter: auto;
-}
-.recpage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  height: 100%;
-  min-height: 0;
-}
-.note {
-  overflow: auto;
-  scrollbar-gutter: stable;
-  padding: var(--s-lg) var(--s-xl) var(--s-xl);
-}
-.note > * {
-  max-width: 760px;
-  margin-inline: auto;
-}
-.note__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  margin-bottom: var(--s-lg);
-  font-size: var(--t-label);
-  color: var(--muted);
-}
-.crumbs {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* phone: the folder or the parent record gets its own line above the status and the buttons, instead of a sliver */
-@media (max-width: 40rem) {
-  .note__bar {
-    flex-wrap: wrap;
-    row-gap: var(--s-2xs);
-  }
-  .note__bar > .crumbs {
-    flex-basis: 100%;
-  }
-  .note__bar > .crumbs:empty {
-    display: none;
-  }
-  /* the page of a file: its icon, «Источник» and the action stay on one line */
-  .objpage .note__bar > .crumbs {
-    flex-basis: auto;
-  }
-}
-/* a band over the record (replaced, answered) keeps air above the title */
-.tw-band + .title {
-  margin-top: var(--s-md);
-}
-.crumbs a {
-  color: var(--muted);
-  text-decoration: none;
-}
-.crumbs a:hover {
-  color: var(--foreground);
-  text-decoration: underline;
-}
-.modes {
-  display: inline-flex;
-  gap: var(--s-3xs);
-}
-.modes [aria-pressed="true"] {
-  background: var(--press);
-  color: var(--press-ink);
-}
+/* The text of a record wherever it stands, and what the pages of a file, of a new record and of «Проверка» share */
 h1.title {
   font-size: var(--t-title);
   letter-spacing: -0.015em;
@@ -110,8 +33,10 @@ h1.title {
   padding: 0 var(--s-xs);
   border-radius: 6px;
 }
-.prop:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .prop:hover {
+    background: var(--surface-secondary);
+  }
 }
 .prop .k {
   display: flex;
@@ -173,14 +98,13 @@ h1.title {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-a.pill:hover {
-  background: var(--surface-tertiary);
-}
-.pill.obj {
-  background: var(--fam-object-wash);
+@media (hover: hover) {
+  a.pill:hover {
+    background: var(--surface-tertiary);
+  }
 }
 .pill.kind {
-  font-weight: 500;
+  font-weight: 400;
 }
 .pill.kind::before {
   content: "";
@@ -202,35 +126,59 @@ a.pill:hover {
   --dot: var(--fam-object);
 }
 
-.bigvalue {
-  margin-block: 0 var(--s-xs);
-  font-size: var(--t-title);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+/* the text of a record. The editor shows the same text with the same measures: features/write/write.css, .cm--edit */
+.prose,
+.cm--edit {
+  --text-gap: 14px;
+  --text-section: 28px;
+  --text-after-head: 6px;
+  --text-part: 20px;
+  --text-after-sub: 4px;
+}
+.prose,
+.cm.cm--edit .cm-content {
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+  text-wrap: wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  hyphens: none;
 }
 .prose {
-  font-size: var(--t-body);
-  line-height: 1.6;
-  text-wrap: pretty;
-  overflow-wrap: break-word;
+  max-width: var(--text-width);
+}
+/* Template.ui.style applies to the text, including both parts of a deviation. */
+.prose[data-font="mono"],
+.cm.cm--edit[data-font="mono"] .cm-content {
+  font-family: var(--mono);
+}
+:is(.prose, .cm--edit)[data-size="small"] {
+  --t-text: var(--t-label);
+  --t-text-line: var(--t-small-line);
+}
+.prose[data-width="wide"] {
+  --text-width: var(--text-wide);
+}
+.prose :is(p, ul, ol, blockquote) {
+  margin: 0 0 var(--text-gap);
 }
 .prose h2 {
-  font-size: var(--t-section);
-  margin: var(--s-lg) 0 var(--s-xs);
+  margin: var(--text-section) 0 var(--text-after-head);
+  font-size: inherit;
+  font-weight: 600;
 }
 .prose h3 {
-  font-size: var(--t-body);
-  margin: var(--s-md) 0 var(--s-2xs);
+  margin: var(--text-part) 0 var(--text-after-sub);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1.25rem;
 }
-.prose p,
-.prose ul,
-.prose ol {
-  margin: 0 0 var(--s-sm);
+.prose strong {
+  font-weight: 600;
 }
-.prose ul,
-.prose ol {
-  padding-left: 1.25rem;
+.prose :is(ul, ol) {
+  padding-left: 24px;
 }
 .prose ul {
   list-style: disc;
@@ -238,70 +186,421 @@ a.pill:hover {
 .prose ol {
   list-style: decimal;
 }
-.prose blockquote p {
+.prose li::marker {
+  color: var(--muted);
+}
+.prose li + li,
+.prose li > :is(ul, ol) {
+  margin-top: 4px;
+}
+/* a task: the box stands in the place of the mark, or after the number; it is not pressed */
+.prose ul > .task {
+  list-style: none;
+}
+.task__box {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  vertical-align: middle;
+}
+.prose ul > .task > .task__box,
+.prose ul > .task > p > .task__box {
+  margin-left: -24px;
+}
+.task__box[data-done]::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--muted);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.4 2.9 2.8 5.9-6.2'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+/* a number stays on one line with its unit; the editor marks the same ones */
+.nb {
+  white-space: nowrap;
+}
+/* a callout: its colour and icon, the same in the editor (features/write/write.css) */
+:is(.callout, .cm-lp-co) {
+  --co: var(--co-note);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 7.2v3.6M8 5.1v.1'/%3E%3C/svg%3E");
+  background: color-mix(in oklab, var(--co) var(--co-share), var(--background));
+}
+:is(.callout, .cm-lp-co)[data-look="tip"] {
+  --co: var(--co-tip);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m5.4 8.2 1.8 1.8 3.4-3.6'/%3E%3C/svg%3E");
+}
+:is(.callout, .cm-lp-co)[data-look="warning"] {
+  --co: var(--co-warning);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.2 14.2 13H1.8Z'/%3E%3Cpath d='M8 6.4v3M8 11.3v.1'/%3E%3C/svg%3E");
+}
+:is(.callout, .cm-lp-co)[data-look="danger"] {
+  --co: var(--co-danger);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.8v3.8M8 11v.1'/%3E%3C/svg%3E");
+}
+:is(.callout, .cm-lp-co)[data-look="quote"] {
+  --co: var(--co-quote);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5h10M3 8h10M3 11.5h6'/%3E%3C/svg%3E");
+}
+:is(.callout__head, .cm-lp-co-head) {
+  position: relative;
+  color: var(--co);
+  font-weight: 600;
+}
+:is(.callout__head, .cm-lp-co-head)::before {
+  content: "";
+  position: absolute;
+  top: calc(12px + (var(--t-text-line) - 16px) / 2);
+  left: 16px;
+  width: 16px;
+  height: 16px;
+  background: var(--co);
+  mask: var(--co-icon) center / contain no-repeat;
+}
+.callout {
+  overflow: hidden;
+  margin: 0 0 var(--text-gap);
+  border-radius: 8px;
+  color: var(--foreground);
+}
+.callout__head {
+  display: block;
+  padding: 12px 16px 4px 40px;
+}
+.callout__head:last-child,
+details.callout:not([open]) > .callout__head {
+  padding-bottom: 12px;
+}
+.callout > :not(.callout__head) {
+  margin-inline: 16px;
+}
+.callout > .callout__head + * {
+  margin-top: 0;
+}
+.callout > :last-child:not(.callout__head) {
+  margin-bottom: 12px;
+}
+summary.callout__head {
+  padding-right: 38px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) ease-out,
+    padding-bottom 300ms var(--sp-size);
+}
+summary.callout__head::-webkit-details-marker {
+  display: none;
+}
+@media (hover: hover) {
+  summary.callout__head:hover {
+    background: color-mix(in oklab, var(--co) var(--co-share-hover), var(--background));
+  }
+}
+/* the callout cuts what stands outside of it: the ring of the focus is drawn inside */
+summary.callout__head:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+summary.callout__head::after {
+  content: "";
+  position: absolute;
+  top: calc(12px + (var(--t-text-line) - 14px) / 2);
+  right: 16px;
+  width: 14px;
+  height: 14px;
+  background: var(--co);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transition: rotate 300ms var(--sp-pop);
+}
+.callout[open] > .callout__head::after {
+  rotate: 180deg;
+}
+@media (pointer: coarse) {
+  summary.callout__head {
+    min-height: 44px;
+  }
+}
+/* opens as every fold of the page (styles/move.css); a browser that cannot move to «auto» opens it at once */
+:root:not([data-move="fade"], [data-move="still"]) .callout::details-content {
+  display: flow-root;
+  overflow: clip;
+  height: 0;
+  opacity: 0;
+  interpolate-size: allow-keywords;
+  transition:
+    opacity 200ms var(--mv-out),
+    height 200ms var(--mv-out),
+    content-visibility 200ms allow-discrete;
+}
+:root:not([data-move="fade"], [data-move="still"]) .callout[open]::details-content {
+  height: auto;
+  opacity: 1;
+  transition:
+    opacity 200ms ease-out 50ms,
+    height 300ms var(--sp-size),
+    content-visibility 300ms allow-discrete;
+}
+.prose blockquote {
+  padding-left: 16px;
+  border-left: 2px solid var(--separator);
+  color: var(--ink-2);
+}
+/* a wide table and a long line of code scroll in their own box, the page never sideways */
+.prose__table {
+  overflow-x: auto;
+  margin: var(--text-after-head) 0 var(--text-part);
+}
+.prose table {
+  border-collapse: collapse;
+  font-size: var(--t-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem;
+  /* not «anywhere»: a narrow page would break a short mark letter by letter instead of scrolling */
+  overflow-wrap: break-word;
+}
+.prose :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--separator);
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  font-weight: 600;
+}
+.prose code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-secondary);
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+.prose pre {
+  overflow-x: auto;
+  margin: var(--text-after-head) 0 var(--text-part);
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  font-family: var(--mono);
+  font-size: var(--t-label);
+  line-height: var(--t-small-line);
+}
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.prose hr {
+  margin: var(--text-section) 0;
+  border: 0;
+  border-top: 1px solid var(--separator);
+}
+.prose img {
+  margin: var(--text-after-head) 0 var(--text-part);
+  border-radius: 8px;
+}
+/* a page with scripts (text/HtmlRun.tsx): a row with its name, and the frame a press opens under it */
+.run {
+  min-height: 44px;
+  margin: var(--text-after-head) 0 var(--text-part);
+}
+.run__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 8px;
+  background: var(--quiet);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.run__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run__row .button {
+  flex: none;
+}
+.run__row--closed {
+  flex-wrap: wrap;
+  row-gap: var(--s-3xs);
+  padding: var(--s-xs) var(--s-sm);
+}
+.run__row--closed .run__name {
+  flex-basis: 12rem;
+}
+/* Code alone: four lines, and under them, in the same box, the button. */
+.prose pre[data-closed] {
+  overflow-y: hidden;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.prose pre[data-closed="true"] {
+  height: calc(4 * var(--t-small-line) + 12px);
+}
+:root:not([data-move="fade"], [data-move="still"]) .prose pre[data-closed] {
+  interpolate-size: allow-keywords;
+  transition: height 300ms var(--sp-size);
+}
+.run__more {
+  min-height: 44px;
+  margin-bottom: var(--text-part);
+  padding: 4px 16px;
+  border-radius: 0 0 8px 8px;
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+}
+.run__more > .morebtn {
+  min-height: 36px;
+}
+.run > .run__more {
+  margin-bottom: 0;
+  padding-inline: var(--s-sm);
+  background: none;
+}
+.run__frame {
+  display: block;
+  width: 100%;
+  height: 400px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 8px;
+}
+/* a picture by its address (Pictures.tsx): a row that waits for a press, then the picture; its words stand under it */
+.pic[data-state] {
+  display: block;
+  margin: var(--text-after-head) 0 var(--text-part);
+  font-weight: 400;
+}
+.pic[data-state] > .pic__words {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+/* A picture drawn on the other face already has a measured height, even before its portal opens. */
+.pic[style]:not([data-state]) {
+  display: block;
+  min-height: var(--held-picture);
+}
+/* without words the text gives the address: the row has it already, a picture needs none */
+.pic[data-words=""]:is([data-state="ask"], [data-state="here"]) > .pic__words {
+  display: none;
+}
+/* inline-flex: the line under a link does not go through the row. The address wraps and is never cut */
+.pic__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 8px;
+  background: var(--default);
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  vertical-align: top;
+}
+.pic__says {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pic__row .button {
+  flex: none;
+  color: var(--foreground);
+}
+.pic__box {
+  display: grid;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.pic__box > span {
+  min-height: 0;
+  overflow: clip;
+}
+.pic__box img {
   margin: 0;
+}
+/* a table scrolls in its own box: in a cell the address is not broken letter by letter and a picture is not squeezed */
+.prose__table .pic[data-state] {
+  margin: 0;
+}
+.prose__table .pic__row {
+  min-width: 15rem;
+}
+.prose__table .pic__box {
+  grid-template-columns: auto;
+}
+.prose__table .pic__box img {
+  max-width: 20rem;
+}
+/* out of the height of the row it takes the place of */
+.pic__box[data-comes] {
+  animation: pic-comes 300ms var(--sp-size);
+}
+@keyframes pic-comes {
+  from {
+    grid-template-rows: 0fr;
+    min-height: 44px;
+    opacity: 0;
+  }
+}
+.prose .katex-display {
+  margin: var(--text-after-head) 0 var(--text-part);
+  overflow: auto hidden;
 }
 .prose a {
   color: var(--link);
   text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
 }
 .prose a.wiki {
   color: var(--foreground);
   text-decoration-color: var(--fam-object);
   text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.15em;
 }
-.prose code {
-  font-family: var(--mono);
-  font-size: 0.875em;
-  background: var(--surface-secondary);
-  padding: 0 var(--s-2xs);
-  border-radius: 4px;
+/* A stand-alone picture has one pair of margins, including when it stands alone in an editor block. */
+.prose p:where(:has(> :is(.pic, img):only-child)) {
+  margin: var(--text-after-head) 0 var(--text-part);
 }
-.prose .katex-display {
-  margin: var(--s-sm) 0;
-  overflow: auto hidden;
+.prose p > :is(.pic, img):only-child {
+  margin: 0;
+}
+/* the first and the last thing of a text, of a quote and of an item stand on its edge */
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose > :last-child,
+.prose :is(li, blockquote) > :last-child {
+  margin-bottom: 0;
+}
+.widget > .prose:not(:last-child) {
+  margin-bottom: var(--s-sm);
 }
 
-.widgets {
-  display: grid;
-  gap: var(--s-lg);
-  margin-top: var(--s-xl);
-}
-.widget h2,
-.fold__trigger {
+/* the name of a part. A heading of a text shown in it (a Markdown file) keeps the look of .prose */
+.widget h2:not(:where(.prose *)) {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
   margin: 0 0 var(--s-xs);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
-}
-.fold__trigger {
-  width: 100%;
-  justify-content: space-between;
-  padding: var(--s-2xs) 0;
-  background: none;
-  border: 0;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--t-label);
-  font-weight: 500;
-}
-.fold__trigger:hover {
-  color: var(--foreground);
-}
-/* a card of «Упоминания»: with a title of two lines the kind, the status and the time stand on its first line */
-.widget .row,
-.widget .row .line1 {
-  align-items: start;
-}
-.widget .row .kind {
-  margin-top: 1px;
-}
-.widget .row__side {
-  min-height: 24px;
 }
 /* «Версии и история · 5»: one row that opens the screen «Версии» (it replaces the history fold) */
 .widget__row {
@@ -311,25 +610,11 @@ a.pill:hover {
   min-height: 32px;
   color: var(--muted);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 .widget__row:hover {
   color: var(--foreground);
-}
-/* the versions icon carries a dot when the cloud changed after «Оставить мою» */
-.note__versions[data-dot] {
-  position: relative;
-}
-.note__versions[data-dot]::after {
-  content: "";
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--warning);
 }
 .srcs {
   display: grid;
@@ -353,27 +638,12 @@ a.pill:hover {
   cursor: pointer;
   transition: box-shadow var(--dur-micro) var(--ease);
 }
-.src[aria-pressed="true"] {
-  outline: 2px solid var(--fam-source);
-  outline-offset: -2px;
-}
 .src__main {
   display: grid;
   min-width: 0;
 }
-.src.attached-file {
-  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-  align-items: center;
-  text-decoration: none;
-}
-.attached-file .name {
-  overflow-wrap: anywhere;
-}
 .src .name {
-  font-weight: 500;
-}
-.attached-file:is(:hover, :focus-visible) .name {
-  text-decoration: underline;
+  font-weight: 600;
 }
 .src .place {
   color: var(--muted);
@@ -383,54 +653,6 @@ a.pill:hover {
   margin-top: var(--s-2xs);
   color: var(--ink-2);
   quotes: "«" "»";
-}
-.rels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-.rel {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-xs);
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: 6px;
-  background: var(--surface);
-  box-shadow: var(--surface-shadow);
-  font-size: var(--t-label);
-}
-.rel .r {
-  color: var(--muted);
-}
-.rel a {
-  color: var(--foreground);
-}
-.hist,
-.simil {
-  display: grid;
-  gap: var(--s-2xs);
-  font-size: var(--t-label);
-}
-.hist li {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  gap: var(--s-sm);
-}
-.hist time {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.simil a {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: 6px;
-  color: var(--foreground);
-  text-decoration: none;
-}
-.simil a:hover {
-  background: var(--surface-secondary);
 }
 
 .cm {
@@ -445,171 +667,17 @@ a.pill:hover {
   font-family: var(--mono);
   padding: var(--s-md);
 }
+/* CodeMirror gives its text a black caret, whatever the page has: on a dark page nobody sees it */
+.cm .cm-editor .cm-content {
+  caret-color: var(--focus);
+}
 .cm .cm-editor.cm-focused {
   outline: 2px solid var(--focus);
 }
-.agentview {
-  display: grid;
-  gap: var(--s-xs);
-}
-.agentview__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-}
-.agentview pre {
-  margin: 0;
-  padding: var(--s-md);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-  font-family: var(--mono);
-  font-size: var(--t-meta);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-md);
-  margin-top: var(--s-xl);
-  font-size: var(--t-meta);
-  color: var(--muted);
-}
-.foot .spacer {
-  flex: 1;
-}
-.foot .ref {
-  font-family: var(--mono);
-}
-
-/* правая панель: «Источник» и «Окрестность» вкладками; ширина — разделителем, панель сворачивается */
-.side {
-  position: relative;
-  min-width: 0;
-  height: 100%;
-  min-height: 0;
-  border-left: 1px solid var(--separator);
-  background: var(--surface-secondary);
-}
-.side__grip {
-  position: absolute;
-  inset-block: 0;
-  left: -4px;
-  z-index: 3;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-}
-.side__grip::after {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: 3px;
-  width: 2px;
-  background: transparent;
-  transition: background-color var(--dur-micro) var(--ease);
-}
-.side__grip:hover::after,
-.side__grip:active::after {
-  background: var(--separator);
-}
-.side__grip:focus-visible {
-  outline: 0;
-}
-.side__grip:focus-visible::after {
-  background: var(--focus);
-}
-.side__tabs {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 100%;
-  min-height: 0;
-}
-.side__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  padding: var(--s-xs) var(--s-sm) 0 var(--s-md);
-}
-.side__bar > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-.side__panel {
-  min-height: 0;
-  overflow: hidden;
-}
-.side .srcpanel {
-  border-left: 0;
-  background: transparent;
-}
-.side__panel--map {
-  padding: var(--s-sm) var(--s-md) var(--s-md);
-}
-.side__panel--map > .memory-map-window {
-  height: 100%;
-  grid-template-rows: minmax(min(12rem, 100%), 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  overflow: auto;
-}
-.side--collapsed {
-  display: grid;
-  align-content: start;
-  justify-items: center;
-  width: 44px;
-  padding-top: var(--s-sm);
-}
 
 @media (max-width: 64rem) {
-  .side {
-    width: auto !important;
-    height: auto;
-    border-top: 1px solid var(--separator);
-    border-left: 0;
-  }
-  .side__grip {
-    display: none;
-  }
-  .side__panel--map {
-    height: 360px;
-  }
-  .side--collapsed {
-    width: auto;
-    padding: var(--s-xs);
-  }
-  .main:has(.recpage) {
-    overflow: auto;
-    scrollbar-gutter: stable;
-  }
-  .main__in:has(> .recpage) {
-    height: auto;
-  }
-  .recpage {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-  }
-  .note {
-    overflow: visible;
-    padding: var(--s-md);
-  }
   .prop {
     grid-template-columns: 7.5rem minmax(0, 1fr);
-  }
-  .hist li {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-}
-
-/* here the page itself scrolls (shell.css): a scroll area of its own around the record would hold nothing back, and
-   the foot of the editor could not stick to the window */
-@media (max-width: 60rem) {
-  .main:has(.recpage) {
-    overflow: visible;
-    scrollbar-gutter: auto;
   }
 }
 
@@ -664,7 +732,7 @@ a.pill:hover {
   position: sticky;
   top: 0;
   background: var(--surface-secondary);
-  font-weight: 500;
+  font-weight: 600;
 }
 .ctab td[data-num] {
   text-align: right;
@@ -679,12 +747,6 @@ a.pill:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-md);
-}
-.hist li > .diff,
-.hist li > .region-msg,
-.hist li > p {
-  grid-column: 1 / -1;
-  margin: 0;
 }
 .linkbtn {
   padding: 0;
@@ -734,13 +796,4 @@ a.pill:hover {
   font-size: var(--t-meta);
   line-height: 1.45;
   text-wrap: pretty;
-}
-
-.hist__compare {
-  grid-column: 1 / -1;
-}
-.hist__compare select {
-  display: inline-block;
-  max-width: 10em;
-  width: auto;
 }

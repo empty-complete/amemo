@@ -10,7 +10,7 @@ from ..catalyst import dialogue, orchestrator, scope
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
-from .http_chat import _login, _owner
+from .http_chat import _login, _owner, changed
 from .http_v1 import _body, _call
 
 
@@ -104,13 +104,18 @@ async def endpoint(request):
         if "job" in params:
             if path.endswith("/confirm"):
                 return dialogue.confirm(*args, params["job"], body, state.store, state.settings.docs)
+            if path.endswith("/again"):
+                return dialogue.again(*args, params["job"], body)
             return dialogue.propose(*args, params["job"], body)
         return dialogue.start(*args, body)
 
     try:
         value = await _call(request, operate)
     except (Refused, chat.ChatError) as exc:
-        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        extra = exc.extra if isinstance(exc, chat.ChatError) else {}
+        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " "), **extra) from None
+    if path.endswith(("/dialogue", "/again")):              # a job started: the other windows show it at once
+        changed(request, value["thread"])
     return JSONResponse(value, headers={"Cache-Control": "no-store"})
 
 
@@ -120,5 +125,6 @@ ROUTES = [Route(API + "/catalyst/dialogue", endpoint, methods=["POST"]),
           Route(API + "/catalyst/dialogue/mentions", endpoint),
           Route(API + "/catalyst/dialogue/badge", endpoint),
           Route(API + "/catalyst/dialogue/threads/{thread:uuid}", endpoint, methods=["GET", "POST"]),
+          Route(API + "/catalyst/dialogue/{job:uuid}/again", endpoint, methods=["POST"]),
           Route(API + "/catalyst/dialogue/{job:uuid}/proposal", endpoint, methods=["POST"]),
           Route(API + "/catalyst/dialogue/{job:uuid}/confirm", endpoint, methods=["POST"])]

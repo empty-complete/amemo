@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { RegionState } from "../../ui/RegionState";
 import { markQuote, scrollWithin } from "./mark";
+import "../record/i18n/load";
 
 export { markQuote };
 
@@ -12,15 +13,19 @@ export default function DocxView({
   url,
   quotes,
   fallback,
+  hint,
+  whenMarked,
 }: {
   url: string;
   quotes: string[];
   /** Что показать, если файл не отрисовался: извлечённый текст. */
   fallback: ReactNode;
+  hint?: ReactNode;
+  whenMarked?: ReactNode;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
+  const [state, setState] = useState<"loading" | "ok" | "image" | "missing" | "failed">("loading");
   const key = quotes.join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
   useEffect(() => {
@@ -42,8 +47,9 @@ export default function DocxView({
           experimental: false,
         });
         if (!alive || !box.current) return;
-        setState("ok");
         const first = quotes.map((q) => (box.current ? markQuote(box.current, q) : null)).find(Boolean);
+        const plain = box.current.innerText?.trim() ? "ok" : "image";
+        setState(first ? "ok" : quotes.length ? "missing" : plain);
         scrollWithin(first ?? null);
       } catch {
         if (alive) setState("failed");
@@ -56,8 +62,11 @@ export default function DocxView({
   if (state === "failed") return <>{fallback}</>;
   return (
     <div className="docxview">
+      {state === "ok" && hint}
+      {state === "missing" && <p className="muted">{t("page.quote_none")}</p>}
       {state === "loading" && <RegionState state="loading" />}
       <div ref={box} className="docxview__doc" aria-label={t("source.docx")} role="document" />
+      {state === "ok" && quotes.length > 0 && whenMarked}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // changed. With it the text a person typed before the shared text opened goes in as their own typing (collab.ts,
 // carry), over whatever the others changed meanwhile.
 import { ChangeSet } from "@codemirror/state";
-import { wordDiff } from "../review/diff";
+import { wordDiff } from "../versions/changes";
 
 const CELLS = 4_000_000; // of the table of lines; a longer middle goes as one change
 

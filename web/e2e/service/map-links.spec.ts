@@ -43,8 +43,9 @@ for (const mode of ["2D", "3D"]) {
     const card = page.locator(".mapcard");
     const toggle = card.getByRole("button", { name: ru ? /Связи · всего/ : /Links · .* total/ });
     await expect(card.getByRole("heading")).toHaveText(hub.label);
-    await expect(card.locator("time")).toBeVisible();
     await expect(card.getByRole("listitem")).toHaveCount(0);
+    // fold the card, its links: none of the seven links has a button of its own yet, and the centre of the map has no
+    // «Окрестность»
     await expect(card.getByRole("button")).toHaveCount(2);
     expect(requests.some((path) => path.endsWith("/links") || path.includes("limit=all"))).toBe(false);
     const before = requests.length;
@@ -56,9 +57,7 @@ for (const mode of ["2D", "3D"]) {
     ).toBeVisible();
     expect(await rows.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
     const target = rows.getByRole("button").filter({ hasText: frost.label });
-    await expect(target).toContainText(
-      ru ? "Поле записи · сюда · относится к" : "Record field · to here · about",
-    );
+    await expect(target.getByText(ru ? "относится к" : "about", { exact: true })).toBeVisible();
     expect(
       requests.slice(before).filter((path) => path.includes("/graph") || path.includes("/records/")),
     ).toEqual([`/api/v1/records/${hub.ref}/links`]);
@@ -71,13 +70,7 @@ for (const mode of ["2D", "3D"]) {
     await expect(page).toHaveURL(url);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
-    await expect(
-      card.getByText(
-        ru
-          ? "Записанное пояснение: при инее шкала врёт у верхнего края"
-          : "Recorded explanation: при инее шкала врёт у верхнего края",
-      ),
-    ).toBeVisible();
+    await expect(card.getByText("при инее шкала врёт у верхнего края", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`atom-${mode}.png`) });
     const open = card.getByRole("link", { name: ru ? "Открыть" : "Open", exact: true });
     await open.press("Enter");

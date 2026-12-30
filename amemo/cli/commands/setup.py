@@ -44,7 +44,8 @@ def register(sub, shared) -> None:
     p.add_argument("--no-auth", action="store_true",
                    help="allow a non-loopback address without AMEMO_TOKENS (private networks or Docker Compose)")
 
-    add(sub, shared, "mcp", "Run the MCP server over stdio as a model agent (--agent model:<name>).", run_mcp)
+    p = add(sub, shared, "mcp", "Run the MCP server over stdio as a model agent (--agent model:<name>).", run_mcp)
+    p.add_argument("--place", metavar="wsl:NAME", help="the WSL distribution the calling program works in")
 
     p = add(sub, shared, "base",
             "Show the database summary: the database holds the crystals (amemo crystal). "
@@ -105,6 +106,7 @@ def prepare(ctx, *, new_store: bool = False) -> tuple[list[str], dict, Path]:
         _forget_lost_copies(conn, store)
     objects._store_made(conn)
     Path(ctx.settings.state).mkdir(parents=True, exist_ok=True)
+    ctx.limit(conn)
     return applied, api.base(conn), root
 
 
@@ -152,7 +154,7 @@ def run_init(ctx, args) -> int:
             got = [x["language"] for x in r["ocr"]["installed"]] + r["ocr"]["already"]
             lines.append(f"OCR languages: {', '.join(got)} ({r['ocr']['data']})")
         return "\n".join(lines)
-    ctx.emit(result, text)
+    ctx.emit(result, text, clean=False)                       # the id of the base stays
     return 0
 
 
@@ -226,11 +228,15 @@ def run_mcp(ctx, args) -> int:
     from psycopg_pool import PoolTimeout
 
     from ... import mcp_bridge
+    from ...agents import seen
     from ...service import mcp
     from ..context import pending_migrations
 
     if not logging.getLogger().handlers:          # stdout — канал протокола: журнал только в stderr
         logging.basicConfig(level=logging.WARNING, format="amemo mcp: %(levelname)s %(name)s: %(message)s")
+    if args.place is not None and not (args.place.startswith(seen.WSL) and seen.distro(args.place[len(seen.WSL):])):
+        raise CliError(f"--place {args.place!r}: wsl:<name of the distribution> is required", exit=USAGE,
+                       code="bad_place")
     ctx.dsn()                                     # нет AMEMO_DSN — код 1 с подсказкой
     credential = ctx.env.get("AMEMO_RUN_CREDENTIAL", "").strip() or None
     agent = _run_agent(ctx, credential) if credential else mcp_agent(ctx)
@@ -245,10 +251,13 @@ def run_mcp(ctx, args) -> int:
     if url is not None:                           # служба этой базы работает — мост к её /mcp
         import sys
 
-        mcp_bridge.serve(mcp_bridge.Bridge(url, agent, sys.stdout.buffer, credential=credential), sys.stdin.buffer)
+        place = seen.place_header(args.place) if args.place else None
+        mcp_bridge.serve(mcp_bridge.Bridge(url, agent, sys.stdout.buffer, credential=credential, place=place,
+                                           probe=ctx.env.get(seen.PROBE_ENV) == "1"), sys.stdin.buffer)
         return 0
     try:
-        with mcp.open_stdio(ctx.settings, agent=agent, ready=ready, run_credential=credential) as runtime:
+        with mcp.open_stdio(ctx.settings, agent=agent, ready=ready, run_credential=credential,
+                            place=seen.place(args.place)) as runtime:
             mcp.serve_stdio(runtime)
     except PoolTimeout:
         raise CliError("the database is unavailable: the connection did not open", exit=ENV, code="db_unavailable") from None
@@ -259,7 +268,7 @@ def _run_agent(ctx, credential: str) -> str:
     """A maintenance run's agent comes from its verified credential, never from AMEMO_AS_MODEL or --agent."""
     from ...maintenance import runs
 
-    conn = ctx.connect()
+    conn = ctx.connect(limited=False)
     try:
         principal = runs.principal(conn, credential)
     finally:
@@ -272,7 +281,7 @@ def _run_agent(ctx, credential: str) -> str:
 
 def _base_id(ctx) -> str | None:
     """base_id базы процесса (база подготовлена — иначе CliError); соединение сразу закрывается."""
-    conn = ctx.connect()
+    conn = ctx.connect(limited=False)
     try:
         row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     finally:
@@ -289,10 +298,12 @@ def run_base(ctx, args) -> int:
     if args.what is None:
         if args.name is not None:
             raise CliError("amemo base: the name is set like this — amemo base name NAME", exit=2, code="usage")
-        info = api.base(conn)
+        info = api.base(conn, owner=ctx.settings.agent)
         ctx.emit(info, lambda b: f"Database {b['base_id']}" + (f" «{b['name']}»" if b["name"] else "")
                  + f", amemo {b['amem_version']}\n"
-                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items()) + f"; open for review: {b['review_open']}")
+                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items())
+                 + f"; needs you: {b['review_open']}, to compare: {b.get('to_compare', 0)}",
+                 clean=False)                      # the id of the base is also the one of the main crystal
         return 0
     if args.name is None:
         info = api.base(conn)
@@ -369,6 +380,7 @@ def run_doctor(ctx, args) -> int:
             else:
                 check("migrations", "ok", "all applied")
                 ready = True
+                ctx.limit(conn)
         if ready:
             info = api.base(conn)
             if info["base_id"]:
@@ -408,7 +420,7 @@ def run_doctor(ctx, args) -> int:
     _check_agents(ctx, args, check)
     _check_service(ctx, settings, check)
     ok = all(c["status"] != "fail" for c in checks)
-    ctx.emit({"ok": ok, "checks": checks}, "\n".join(lines))
+    ctx.emit({"ok": ok, "checks": checks}, "\n".join(lines), clean=False)       # the id of the base stays
     return 0 if ok else ENV
 
 

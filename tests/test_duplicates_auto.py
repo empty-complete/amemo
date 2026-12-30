@@ -1,23 +1,24 @@
 """Явные пары и автоматическое объединение (план 2026-12-15-amemo-duplicates, решение 7; рецензия C1 и H1).
 
-Обход только предлагает. Явная пара (clear_blocker) — одно название после обрезки и регистра (знаки и цифры
-остаются), один вид и кристалл, равные коды и файлы, где они есть у обеих, у человека — имя из двух слов, общее
-независимое свидетельство, одни и те же ссылки из записей человека, без противоречия. Явные пары человек объединяет
-одним действием; Каталист сам — только при включённой настройке (выключена сразу) и только уже проверенные записи
-без пунктов очереди (C1)."""
+Явная пара (clear_blocker) — одно название после обрезки и регистра (знаки и цифры остаются), один вид и кристалл,
+равные коды и файлы, где они есть у обеих, у человека — имя из двух слов, общее независимое свидетельство, одни и те
+же ссылки из записей человека, без противоречия. Явные пары человек объединяет одним действием; Каталист сам — при
+включённой настройке (включена сразу, 0095) и только уже проверенные записи без пунктов очереди (C1)."""
 import uuid
 
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, crystals, db, duplicates, lookup, merges, records
+from amemo import api, crystals, db, duplicates, identity, lookup, merges, needs, records, way_back
 from amemo.maintenance import runs
 from merge_support import OWNER, PERSON, active_links, edit, link, put as put_any, status
 
 
 @pytest.fixture
 def kb(pg):
+    """Обход здесь только предлагает; объединять сам Каталист начинает в auto_on."""
     db.prepare(pg)
+    runs.set_flags(pg, auto_merge=False)
     return pg
 
 
@@ -63,10 +64,11 @@ def auto_on(kb):
     runs.set_flags(kb, auto_merge=True)
 
 
-# --- по умолчанию обход только предлагает ---
+# --- без настройки обход только предлагает ---
 
-def test_setting_is_off_on_a_new_and_an_upgraded_base(kb):
-    assert runs.state(kb)["auto_merge"] is False and duplicates.auto_setting(kb) is False
+def test_setting_is_on_in_a_new_base(pg):
+    db.prepare(pg)
+    assert runs.state(pg)["auto_merge"] is True and duplicates.auto_setting(pg) is True
 
 
 def test_scan_only_proposes_and_the_owner_pair_is_in_the_clear_group(kb):
@@ -104,6 +106,21 @@ def test_catalyst_merges_a_clear_pair_only_when_turned_on_and_it_can_be_undone(k
     assert status(kb, b) == "auto_verified"
 
 
+def test_different_of_the_person_holds_through_a_third_card(kb):
+    """Two cards the person parted are both clear pairs with a third one: the first joins it, the other does not."""
+    a, b = pair(kb)
+    c = put(kb, {**OWNER, "summary_plain": {"ru": "Вёл надзор."}, "about": body(kb, b)["about"]})
+    duplicates.mark_distinct(kb, b, c, agent=PERSON, reason="Отец и сын.")
+    auto_on(kb)
+    [done] = duplicates.scan(kb)["merged"]
+    assert done["survivor"] == f"atm:{a}"
+    [left] = {f"atm:{b}", f"atm:{c}"} - {done["retired"]}
+    assert duplicates.scan(kb)["merged"] == [] and status(kb, left[4:]) == "auto_verified"
+    with pytest.raises(merges.MergeError) as e:                          # and once more under the lock
+        merges.merge(kb, a, left, agent=duplicates.CATALYST, auto=True, rule="same_name")
+    assert (e.value.code, e.value.why) == ("merge_not_clear", "person")
+
+
 def test_the_feed_names_the_merge_and_its_one_button_undoes_all_of_it(kb):
     """«Отменить пакет» of the feed on a merge of the Catalyst: the second record is live again with its text, the
     redirect is gone and its links are back (spec «Объединить»: «отменяется одной кнопкой»)."""
@@ -129,14 +146,39 @@ def test_the_feed_names_the_merge_and_its_one_button_undoes_all_of_it(kb):
     assert again.value.code == "merge_not_undoable" and again.value.why == "already_undone"
 
 
-def test_a_merge_whose_record_was_edited_since_is_not_undone_by_half(kb):
+def test_the_records_taken_apart_are_merged_again_until_one_of_them_changes(kb):
+    a, b = pair(kb)
+    auto_on(kb)
+    cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
+    call, together = needs.Call(kb, identity.ensure(kb, PERSON), PERSON), body(kb, a)
+    for _ in range(2):
+        assert api.revert_changeset(kb, cs, agent=PERSON)["undoable"] is True
+        assert status(kb, b) == "auto_verified" and merged(kb) == 0
+        out = way_back.undo(call, uuid.UUID(cs))
+        assert (out["undone"], out["skipped"]) == (2, [])
+        assert status(kb, b) == "superseded" and records.merged_into(kb, b) == a and merged(kb) == 1
+        assert body(kb, a) == together
+        with pytest.raises(needs.NeedError) as twice:
+            way_back.undo(call, uuid.UUID(cs))
+        assert twice.value.code == "already_undone"
+    api.revert_changeset(kb, cs, agent=PERSON)
+    edit(kb, b, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
+    with pytest.raises(needs.NeedError) as e:
+        way_back.undo(call, uuid.UUID(cs))
+    assert e.value.code == "changed_since"
+    assert e.value.extra == {"skipped": [{"ref": f"atm:{b}", "code": "changed_since"}]}
+    assert status(kb, b) != "superseded" and merged(kb) == 0
+
+
+def test_a_merge_whose_record_was_edited_since_is_undone_and_the_edit_stays(kb):
     a, b = pair(kb)
     auto_on(kb)
     cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
     edit(kb, a, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
-    with pytest.raises(merges.MergeError) as e:
-        api.revert_changeset(kb, cs, agent=PERSON)
-    assert e.value.why == "edited_later" and status(kb, b) == "superseded" and records.merged_into(kb, b) == a
+    out = api.revert_changeset(kb, cs, agent=PERSON)
+    assert out["undoable"] is False                       # the text the merge had written is no more: no way forward
+    assert status(kb, b) == "auto_verified" and records.merged_into(kb, b) is None
+    assert body(kb, a)["summary_plain"] == {"ru": "Новый текст."}
 
 
 def test_a_team_server_never_merges(kb):
@@ -211,8 +253,7 @@ def test_two_notes_with_one_title_are_not_found(kb):
 
 
 def test_initials_only_are_proposed_one_by_one(kb):
-    put(kb, dict(OWNER))
-    put(kb, {"kind": "person", "label": {"ru": "В. В. Пальчиковский"}})
+    pair(kb, {}, {"label": {"ru": "В. В. Пальчиковский"}})
     out = duplicates.scan(kb)
     assert out["clear"] == 0 and [q["rule"] for q in out["queued"]] == ["initials"]
 
@@ -375,6 +416,45 @@ def test_e1_a_search_cut_by_time_goes_on_where_it_stopped(kb, monkeypatch):
     first = kb.execute(f"SELECT * FROM ({duplicates._candidates_sql()}) c",
                        {"live": list(duplicates.LIVE)}).fetchall()[duplicates.SEARCH_BATCH - 1]
     assert again["stopped"] is True and duplicates._position(kb) == (str(first[0]), str(first[1]))
+
+
+def test_e1_a_scan_refused_before_its_pairs_finds_them_again(kb, monkeypatch):
+    """Приказ из разговора (check) прервали: место поиска прежнее, иначе найденные им пары ждали бы нового круга."""
+    a, b = pair(kb)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+
+    def refuse():
+        raise RuntimeError("the person stopped it")
+
+    with pytest.raises(RuntimeError):
+        duplicates.scan(kb, check=refuse)
+    assert queued(kb) == [] and duplicates._position(kb) is None
+    # and a round that began after a saved place and came to its end
+    place = tuple(str(uuid.UUID(int=n)) for n in (0, 1))
+    duplicates._keep_position(kb, place)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 60)
+    with pytest.raises(RuntimeError):
+        duplicates.scan(kb, check=refuse)
+    assert queued(kb) == [] and duplicates._position(kb) == place
+    assert [(q["pair"], q["record"]) for q in duplicates.scan(kb)["queued"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+def test_the_switch_turned_off_during_a_scan_ends_its_joins(kb, monkeypatch):
+    real, called = merges.merge, []
+
+    def merge(*args, **more):
+        out = real(*args, **more)
+        called.append(out)
+        runs.set_flags(kb, auto_merge=False)
+        return out
+
+    pair(kb)
+    about = {"about": [f"atm:{project(kb, 'Мост')}"]}
+    for text in ("Ведёт журнал.", "Сдал отчёт."):
+        put(kb, {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": text}, **about})
+    auto_on(kb)
+    monkeypatch.setattr(merges, "merge", merge)
+    assert len(duplicates.scan(kb)["merged"]) == len(called) == 1
 
 
 def test_e1_a_narrower_catalyst_pass_keeps_the_buttons_position(kb, monkeypatch):

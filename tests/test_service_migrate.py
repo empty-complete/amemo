@@ -88,6 +88,7 @@ def test_a_preview_into_an_existing_crystal_tells_what_is_new_changed_and_gone(s
                                         "/migrations", "post")["id"])
     counts = again["report"]["counts"]
     assert (counts["atoms"], counts["revised"], counts["same"]) == (1, 1, 5)
+    assert again["progress"]["brought"] == 2  # пять прежних записей не перенесены этим запуском
     assert [m["path"] for m in again["report"]["missing"]] == ["Справочник.md"]
     problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault),
                                                           "crystal": "0193b7c2-5e1a-7d40-9f2e-000000000099"}),
@@ -131,6 +132,21 @@ def test_a_note_edited_in_amemo_is_not_overwritten_without_the_box(start, kb, va
         "path": str(vault), "crystal": crystal, "overwrite": True}), "/migrations", "post")["id"])
     assert taken["report"]["counts"]["revised"] == 1
     assert "Другой текст" in str(_record(kb, crystal, "Входящие/Идея.md")[1])
+
+
+def test_a_note_tidied_in_amemo_keeps_its_layout(start, kb, vault):
+    """«Поправить оформление» — правка в amemo: повторный перенос не пишет поверх неё прежнее оформление."""
+    client = start(person=True)
+    idea = vault / "Входящие" / "Идея.md"
+    idea.write_text("Нужно:\n- трос\n- смазка\n", encoding="utf-8")
+    crystal = _migrated(client, vault)
+    rid = _record(kb, crystal, "Входящие/Идея.md")[0]
+    n = kb.execute("SELECT n FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    assert client.post(f"{V1}/records/atm:{rid}/tidy", json={"n": n}).json()["changed"] is True
+    idea.write_text("Нужно:\n- трос\n- смазка\n- ветошь\n", encoding="utf-8")
+    again = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
+    assert again["report"]["kept"] == ["Входящие/Идея.md"]
+    assert _record(kb, crystal, "Входящие/Идея.md")[1]["body"] == {"ru": "Нужно:\n\n- трос\n- смазка"}
 
 
 def test_records_moved_before_the_source_was_recorded_are_matched_by_their_notes(start, kb, vault, monkeypatch):
@@ -240,6 +256,7 @@ def test_a_running_migration_stops_and_a_new_run_continues_it(start, kb, vault, 
     assert stopped["id"] == run["id"]
     done = wait(client, run["id"])
     assert done["state"] == "interrupted" and "again" in done["error"]
+    assert done["progress"]["brought"] == 0  # остановка после первого вложения
     monkeypatch.setattr(writer, "write", real)
     again = client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": run["crystal"]["id"]})
     finished = wait(client, contract.check(again, "/migrations", "post")["id"])
@@ -1067,26 +1084,51 @@ def test_a_source_pulled_again_writes_nothing(start, kb, tmp_path, case):
         assert check() is not False
 
 
-def test_a_continued_first_run_keeps_its_choice(start, kb, vault, monkeypatch):
+@pytest.mark.parametrize("history", ["stopped", "a19", "failed"])
+def test_a_continued_first_run_keeps_its_choice(start, kb, vault, monkeypatch, history):
     """again_of: продолжение первого переноса — «создан», галочки переходят."""
     from amemo.migrate import writer
 
     client = start(person=True)
-    stop = {"done": False}
+    monkeypatch.setattr(writer, "BATCH", 2)
     real = writer.write
+    stops = iter(("notes", "files", None))
 
-    def stopped(*a, **kw):
-        if not stop["done"]:
-            stop["done"] = True
-            raise writer.Interrupted("stopped for the test")
-        return real(*a, **kw)
+    def stopped(*a, progress, **kw):
+        phase = next(stops)
+
+        def watch(state):
+            progress(state)
+            if state["phase"] == phase:
+                raise writer.Interrupted("stopped for the test")
+        return real(*a, progress=watch, **kw)
     monkeypatch.setattr(writer, "write", stopped)
     first = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "name": "Сад",
                                                                "overwrite": True}).json()["id"])
     assert first["state"] == "interrupted" and first["existing"] is False and first["overwrite"] is True
-    again = wait(client, client.post(f"{V1}/migrations", json={
-        "path": str(vault), "crystal": first["crystal"]["id"], "again_of": first["id"]}).json()["id"])
+    assert first["progress"]["brought"] == 2
+    runs = client.app.state.migrations
+    meta = runs._read(first["id"])
+    if history == "a19":
+        del meta["progress"]["brought"]
+    elif history == "failed":  # две записи в кристалле, а до отчёта о пачке не дошло
+        meta["state"] = "failed"
+        meta["progress"]["brought"] = 0
+    runs._save(first["id"], meta)
+    target = {"path": str(vault), "crystal": first["crystal"]["id"]}
+    second = client.post(f"{V1}/migrations", json={**target, "again_of": first["id"]})
+    resumed = contract.check(second, "/migrations", "post")
+    stopped_again = wait(client, resumed["id"])
+    assert stopped_again["state"] == "interrupted"
+    for run in (resumed, stopped_again):
+        if history == "stopped":
+            assert run["progress"]["brought"] == 2
+        else:
+            assert "brought" not in run["progress"]
+    continued = client.post(f"{V1}/migrations", json={**target, "again_of": stopped_again["id"]})
+    again = wait(client, continued.json()["id"])
     assert again["state"] == "done" and again["existing"] is False and again["overwrite"] is True, again
+    assert again["progress"]["brought"] == 7 and again["report"]["counts"]["same"] == 2
     problem(client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": first["crystal"]["id"],
                                                   "again_of": "0193b7c2-5e1a-7d40-9f2e-000000000099"}), 404,
             "not_found", "/migrations", "post")
@@ -1260,7 +1302,9 @@ def test_a_run_that_ends_while_it_is_read_is_never_interrupted(tmp_path):
     meta = {"id": run_id, "owner": "o", "state": "running", "crystal": {"id": "c", "name": "c"},
             "started_at": 0.0}
     runs._save(run_id, meta)
+    assert not runs.busy()
     runs.threads[run_id] = object()
+    assert runs.busy()                                       # the autobackup waits for it
     read = runs._read
 
     def read_then_finish(rid):
@@ -1270,6 +1314,6 @@ def test_a_run_that_ends_while_it_is_read_is_never_interrupted(tmp_path):
         return seen
 
     runs._read = read_then_finish
-    assert runs.get(run_id, owner="o")["state"] == "running"
+    assert runs.get(run_id, owner="o")["state"] == "running" and not runs.busy()
     runs._read = read
     assert runs.get(run_id, owner="o")["state"] == "done"

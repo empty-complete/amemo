@@ -41,6 +41,40 @@ def wsl_distros() -> list[str]:
     return names
 
 
+def own_path(path: str | None) -> str | None:
+    """PATH без папок Windows: внутри WSL в нём есть /mnt/c/…, и программа Windows сошла бы за программу Linux."""
+    from .. import places
+
+    if not path or places.this_side() != "wsl":
+        return path
+    return os.pathsep.join(p for p in path.split(os.pathsep) if _MNT.fullmatch(p.rstrip("/")) is None)
+
+
+SERVICE_DISTROS = ("docker-desktop", "rancher-desktop", "podman-machine")   # системы контейнеров: программ там нет
+
+
+def person_distros() -> list[str]:
+    """Дистрибутивы, в которых работает человек, — без служебных; имена буква в букву, как в реестре."""
+    return [name for name in wsl_distros() if not name.lower().startswith(SERVICE_DISTROS)]
+
+
+def distro(path, *, windows: bool | None = None, distros: Callable[[], list[str]] = person_distros,
+           exists: Callable[[str], bool] = os.path.exists) -> str | None:
+    """Дистрибутив WSL, в котором работает клиент с папкой path, — у службы в Windows; «*» — в WSL, но в каком,
+    неизвестно; None — папка не из WSL."""
+    if not (os.name == "nt" if windows is None else windows) or not isinstance(path, str) or not path.startswith("/"):
+        return None
+    names = distros()
+    if len(names) == 1:
+        return names[0]
+    if _MNT.fullmatch(path) is None:
+        tail = path.replace("/", "\\")
+        for name in names:
+            if exists(f"\\\\wsl.localhost\\{name}{tail}"):
+                return name
+    return "*"
+
+
 def local(path, *, windows: bool | None = None, distros: Callable[[], list[str]] = wsl_distros,
           exists: Callable[[str], bool] = os.path.exists) -> str | None:
     """Путь клиента как путь этого процесса или None (см. описание модуля)."""

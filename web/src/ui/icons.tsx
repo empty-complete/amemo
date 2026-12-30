@@ -1,5 +1,7 @@
 import type { SVGProps } from "react";
 
+const cross = <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" />;
+
 const paths = {
   mapNodes: (
     <>
@@ -25,7 +27,21 @@ const paths = {
   chat: (
     <path d="M13.7 7.3c0 3-2.6 5.2-5.8 5.2-.8 0-1.6-.1-2.4-.4l-3.1 1 .9-2.9a4.7 4.7 0 0 1-1.2-3C2.1 4.3 4.7 2 7.9 2c3.2 0 5.8 2.3 5.8 5.3Z" />
   ),
+  /** A talk begins anew. */
+  chatNew: (
+    <>
+      <path d="M13.7 7.3c0 3-2.6 5.2-5.8 5.2-.8 0-1.6-.1-2.4-.4l-3.1 1 .9-2.9a4.7 4.7 0 0 1-1.2-3C2.1 4.3 4.7 2 7.9 2c3.2 0 5.8 2.3 5.8 5.3Z" />
+      <path d="M7.9 5.1v4.4M5.7 7.3h4.4" />
+    </>
+  ),
   sendUp: <path d="M8 13V3M3.9 7.2 8 3l4.1 4.2" />,
+  toEnd: <path d="M8 3v10M3.9 8.8 8 13l4.1-4.2" />,
+  /** Ends what runs. */
+  stop: <rect x="3.5" y="3.5" width="9" height="9" rx="1.8" fill="currentColor" stroke="none" />,
+  /** Takes back what the words beside it say. */
+  undo: <path d="M5.4 2.8 2.4 5.8l3 3M2.6 5.8h6.9a4 4 0 0 1 0 8H6.2" />,
+  fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />,
+  expand: <path d="M9.6 2.5h3.9v3.9m0-3.9L9 7M6.4 13.5H2.5V9.6m0 3.9L7 9" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.6" />
@@ -35,8 +51,7 @@ const paths = {
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
   menu: <path d="M2.6 4.4h10.8M2.6 8h10.8M2.6 11.6h10.8" />,
   sidebar: <path d="M2.5 3.5h11v9h-11ZM6 3.5v9" />,
-  /** the chat in the middle of the window (the panel layout toggle) */
-  center: <path d="M2.5 3.5h11v9h-11ZM5.5 6h5v4h-5Z" />,
+  sidebarRight: <path d="M2.5 3.5h11v9h-11ZM10 3.5v9" />,
   theme: (
     <>
       <circle cx="8" cy="8" r="5.6" />
@@ -69,6 +84,13 @@ const paths = {
   down: <path d="M3.8 6 8 10.2 12.2 6" />,
   /** the plain tick inside a box or a chip; «check» is the tick in a circle */
   tick: <path d="m3.6 8.4 2.9 2.8 5.9-6.2" />,
+  changes: <path d="M8 2v7M4.5 5.5h7M4.5 13h7" strokeWidth={1.5} />,
+  choose: (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="m5 8 2.2 2.2L11 6" />
+    </>
+  ),
   minus: <path d="M4.2 8h7.6" />,
   check: (
     <>
@@ -82,7 +104,8 @@ const paths = {
       <path d="M8 4.8V8l2.2 1.4" />
     </>
   ),
-  cross: (
+  cross,
+  fault: (
     <>
       <circle cx="8" cy="8" r="6" />
       <path d="m5.9 5.9 4.2 4.2M10.1 5.9l-4.2 4.2" />
@@ -126,6 +149,8 @@ const paths = {
       <path d="M8 5.2V8l2 1.2" />
     </>
   ),
+  /** a thing: a record of the family object */
+  thing: <path d="M8 2.2 13.2 5v6L8 13.8 2.8 11V5ZM2.8 5 8 7.8 13.2 5M8 7.8v6" />,
   pencil: <path d="m10.6 2.6 2.8 2.8L6 12.8l-3.4.6.6-3.4Z" />,
   code: <path d="M5.6 4.4 2 8l3.6 3.6M10.4 4.4 14 8l-3.6 3.6" />,
   more: (
@@ -167,6 +192,21 @@ const paths = {
     <>
       <circle cx="8" cy="8" r="6" />
       <path d="M8 7.2v3.6M8 5.1v.1" />
+    </>
+  ),
+  /** the round «!»: something here waits for the person (InfoTip, tone warning) */
+  alert: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 4.8v3.8M8 11v.1" />
+    </>
+  ),
+  /** «Общие» of the settings: two sliders */
+  sliders: (
+    <>
+      <path d="M2.5 5h4.6M10.9 5h2.6M2.5 11h2.6M8.9 11h4.6" />
+      <circle cx="9" cy="5" r="1.9" />
+      <circle cx="7" cy="11" r="1.9" />
     </>
   ),
   shield: <path d="M8 2 3 4v4c0 3 2.2 5 5 6 2.8-1 5-3 5-6V4Z" />,
@@ -219,7 +259,6 @@ const paths = {
       <path d="M6.3 6.4a1.75 1.75 0 1 1 2.4 1.6c-.45.2-.7.55-.7 1v.3M8 11.3v.1" />
     </>
   ),
-  compose: <path d="M13 9.2V13H3V3h3.8M10.6 2.6l2.8 2.8L8 10.8l-3.1.3.3-3.1Z" />,
   back: <path d="M10 3.8 5.8 8l4.2 4.2" />,
   /** «Новое»: колокольчик. */
   bell: <path d="M4 11.2V7.4a4 4 0 0 1 8 0v3.8l1.2 1.3H2.8ZM6.6 13.8a1.5 1.5 0 0 0 2.8 0" />,
@@ -233,6 +272,12 @@ const paths = {
   trash: <path d="M2.8 4.3h10.4M6.4 4.3V2.6h3.2v1.7M4.3 4.3l.6 9.1h6.2l.6-9.1M6.8 6.9v4M9.2 6.9v4" />,
   /** Zotero: the letter Z, for «В Zotero» and «Отправить в Zotero» (own drawing, not Zotero's mark). */
   zotero: <path d="M4 3.4h8L4 12.6h8" />,
+  /** «Запись»: лист с плюсом — начать новую запись, где бы ни стоял. */
+  note: <path d="M9.4 2.4H3.6v11.2h8.8V5.4ZM9.4 2.4v3h3M8 7.2v4M6 9.2h4" />,
+  /** «Назад» в шапке; вперёд — он же, повёрнутый. */
+  arrow: <path d="M13.2 8H2.8M7 3.8 2.8 8 7 12.2" />,
+  /** Закрыть вкладку: крестик без круга. */
+  close: cross,
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
+import { waitingSave } from "../../../test/waitingSave";
+import { resetQueue } from "../../write/submitQueue";
 import { Proposals } from "./Proposals";
 
 const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
@@ -43,43 +45,63 @@ function mock(asked: { path: string; body: unknown }[]) {
   );
 }
 
-test("П5.4: «Принять» without a change sends the proposal as it is; a value changed first goes as the person's edit", async () => {
+afterEach(resetQueue);
+
+test("one pair of buttons names and accepts both fields of the first proposal together", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
-  const user = userEvent.setup();
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
-  const [first, second] = (await screen.findAllByRole("listitem")) as [HTMLElement, HTMLElement];
-  expect(within(first).getByText("Zotero")).toBeInTheDocument();
-  expect(within(first).getByText("wind-2019")).toBeInTheDocument();
-  expect(within(first).getByText("Wind loads")).toBeInTheDocument();
-
-  await user.click(within(second).getByRole("button", { name: "Принять" }));
-  expect(asked.at(-1)).toEqual({ path: "accept", body: { items: [{ id: P2 }] } });
-
-  const year = within(first).getByText("2019").closest("dd") as HTMLElement;
-  await user.click(within(year).getByRole("button", { name: "Править" }));
-  await user.clear(within(first).getByLabelText("Год"));
-  await user.type(within(first).getByLabelText("Год"), "2020");
-  await user.click(within(first).getByRole("button", { name: "Принять" }));
-  expect(asked.at(-1)).toEqual({
-    path: "accept",
-    body: { items: [{ id: P1, edit: { issued: { "date-parts": [[2020]] } } }] },
-  });
+  await renderWithApp(<Proposals card={CARD} code="book" />);
+  const title = await screen.findByText("Название", { selector: "dt" });
+  const first = title.closest("[data-proposal]") as HTMLElement;
+  expect(first).toHaveAttribute("data-proposal", P1);
+  expect(first.closest("dl")).toHaveClass("facts");
+  expect(title.nextElementSibling).toHaveTextContent("wind-2019 Wind loads");
+  expect(screen.getByText("wind-2019").tagName).toBe("DEL");
+  const year = within(first).getByText("Год", { selector: "dt" });
+  expect(year.nextElementSibling).toHaveTextContent("2019");
+  expect(within(first).getByText("Zotero")).toHaveClass("muted");
+  expect(within(first).getAllByRole("button")).toHaveLength(2);
+  const accept = within(first).getByRole("button", { name: "Принять: Название, Год" });
+  expect(accept).toHaveClass("iconbtn");
+  expect(accept.closest(".facts__row")).toBeNull();
+  expect(within(first).getByRole("button", { name: "Нет: Название, Год" })).toHaveClass("iconbtn");
+  const second = first.nextElementSibling as HTMLElement;
+  expect(second).toHaveAttribute("data-proposal", P2);
+  expect(within(second).getByText("Издатель").nextElementSibling).toHaveTextContent("Стройиздат");
+  expect(within(second).getByText("Агент")).toHaveClass("muted");
+  expect(within(second).getByRole("button", { name: "Принять: Издатель" })).toBeVisible();
+  expect(within(second).getByRole("button", { name: "Нет: Издатель" })).toBeVisible();
+  // another value is typed in its field on the page
+  expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
+  await userEvent.click(accept);
+  expect(asked).toEqual([{ path: "accept", body: { items: [{ id: P1 }] } }]);
 });
 
 test("«Нет» closes one proposal; «Принять все» takes every open one", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
   const user = userEvent.setup();
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
-  const [first] = (await screen.findAllByRole("listitem")) as [HTMLElement];
-  await user.click(within(first).getByRole("button", { name: "Нет" }));
+  await renderWithApp(<Proposals card={CARD} code="book" />);
+  await user.click(await screen.findByRole("button", { name: "Нет: Название, Год" }));
   expect(asked.at(-1)).toEqual({ path: "decline", body: { ids: [P1] } });
-  await user.click(screen.getByRole("button", { name: "Принять все" }));
+  const all = screen.getByRole("button", { name: "Принять все" });
+  expect(all.closest("dd")).toBeInTheDocument();
+  await user.click(all);
   expect(asked.at(-1)).toEqual({ path: "accept", body: { items: [{ id: P1 }, { id: P2 }] } });
 });
 
-test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
+test("a refused save of the text of the card stops «Принять»: nothing is written past it", async () => {
+  const asked: { path: string; body: unknown }[] = [];
+  mock(asked);
+  const sent = waitingSave(`atm:${CARD}`, true);
+  await renderWithApp(<Proposals card={CARD} code="book" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Принять все" }));
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+  expect(asked).toEqual([]);
+});
+
+test("proposed tags are named before one takes them", async () => {
   server.use(
     http.get(`/api/v1/documents/${CARD}/proposals`, () =>
       HttpResponse.json({
@@ -90,12 +112,15 @@ test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
             origin: "zotero",
             created: "2026-12-26T10:00:00Z",
             fields: [],
-            tags: ["a", "b"],
+            tags: ["ветер", "снег"],
           },
         ],
       }),
     ),
   );
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
-  expect(await screen.findByText("Теги: 2")).toBeInTheDocument();
+  await renderWithApp(<Proposals card={CARD} code="book" />);
+  const tags = await screen.findByText("Теги", { selector: "dt" });
+  expect(tags.nextElementSibling).toHaveTextContent("ветер, снег");
+  expect(screen.getByRole("button", { name: "Принять: Теги" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Принять все" })).toBeNull();
 });

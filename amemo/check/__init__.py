@@ -6,22 +6,29 @@ submit — единая точка записи знаний: уровни 1–4
 Статус существующей записи ставится после records.commit и только у созданной ревизии: commit меняет статус раньше,
 чем узнаёт, что тело не изменилось. Пункты очереди — в review_item и в ответе, не в отчёте.
 
-Записи человека (агент person:, спецификация 3c, разд. 5): уровни 1–4 те же, но статус — verified без риска шаблонов
+needs_review — только запись, о которой есть вопрос человеку: противоречие, отклонение от его записи, «всегда» его
+собственного шаблона. Замечание проверки (и к письму записи тоже) и остальной риск вопросом не бывают: запись —
+черновик, её пункт ждёт, пока Каталист сравнит её с источником (review.lane_sql).
+
+Новые записи человека (агент person:, разд. 5 спецификации 3c): уровни 1–4 те же, статус — verified без риска шаблонов
 и без пунктов очереди, кроме source_changed (ссылка на не последнюю версию файла); правка моделью записи, текущую
 ревизию которой записал человек, ждёт его решения (pending). Правка человеком записи, текущую ревизию которой
 записала модель, статус не меняет (решение 11.11.2026): мелкая правка не подтверждает содержание — подтверждают
-проверкой; пункт очереди ставится по сохранённому статусу, как у правки моделью.
+проверкой. При изменении цитируемого источника запись становится черновиком для повторной сверки.
 
 Дубликаты (спецификация 2026-12-15-amemo-duplicates-design): уровень 4 первым каналом ищет действующую запись того же
 вида и кристалла с тем же названием (same_thing). same_thing="refuse" — новая запись отклоняется (так пишет агент-модель
-через api.submit); "warn" — только замечание, у записи модели — пункт очереди duplicate вместо warning. Запись человека
-не отклоняется никогда. Объявленные distinct_from пары пишутся в distinct_pair в транзакции записи.
+через api.submit), и ищут её тогда во всех своих кристаллах, которые агент видит; "warn" — только замечание: пару
+повторов ставит поиск Каталиста (duplicates.scan), а на сервере команды, где его нет, — пункт duplicate вместо warning
+у записи модели. Запись человека не отклоняется никогда.
+Объявленные distinct_from пары пишутся в distinct_pair в транзакции записи.
 
 Устройство и правила — docs/superpowers/specs/2026-11-05-amemo-subproject-3-autocheck-design.md.
 """
 from __future__ import annotations
 
 import logging
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -98,6 +105,7 @@ class _Plan:
     item: Prepared
     risk: list[str]
     warned: bool
+    question: bool = False             # спрашивают человека: противоречие, отклонение от его записи, его «всегда»
     status: str | None = None          # итоговый статус записи; у правки проверенной — прежний verified
     pending: bool = False              # правка проверенной: ревизия ждёт решения человека
     person: bool = False               # пишет человек (person:): verified без риска и очереди
@@ -265,7 +273,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
            quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
-           card_origin: str | None = None, owned: Sequence = (), meet: bool = True) -> Submitted:
+           card_origin: str | None = None, owned: Sequence = (), meet: bool = True,
+           outside: bool = False, tidy: bool = False) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -291,7 +300,12 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     запроса происхождение не берётся никогда.
 
     card_origin — происхождение полей карточки, которую человек пишет нажатием из другой программы (zotero — «Прочитать»
-    в разделе Zotero, lit-34a): новое и изменённое поле получает его, а не имя нажавшего. Только у записи человека."""
+    в разделе Zotero, lit-34a): новое и изменённое поле получает его, а не имя нажавшего. Только у записи человека.
+
+    outside — пакет пришёл через внешний вход (инструмент агента, HTTP, команда), а не от самой службы: у программы
+    судится и то, как написаны записи (writing.py). Ставит вход, по имени агента это не угадывается; человека и
+    полученное обменом (received) не касается. tidy — у программы, и у своей (Каталист), поправляется оформление
+    текста (textform.py); человека и полученного не касается тоже."""
     if card_origin is not None and (not _is_person(agent) or cards.rank(card_origin) != 1):
         raise CheckError(f"card_origin {card_origin!r}: a trusted machine origin of a person's press")
     if on_stale not in ("reject", "diverge"):
@@ -302,7 +316,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     level4.check_semantic_error(on_semantic_error)       # и у пакета, который до уровня 4 не дойдёт
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
-    batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal)
+    batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal,
+                         outside=outside and not received, tidy=tidy and not received)
     for one in owned:
         report.add(1, "violation" if one.only else "warning", "card_field_owned", one.label,
                    "These fields of the card were entered by a person or the card is checked: the values are kept as a "
@@ -321,14 +336,16 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     levels["3"] = levels["4"] = "done"
     if report.has_violations():                 # та же вещь уже есть (same_thing): записи нет
         return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
-    plans = [_risk(item, report, conflicts, person=person) for item in batch.items]
+    departs = set() if person else team_kinds.departures(conn, batch)
+    plans = [_risk(item, report, conflicts, departs, person=person) for item in batch.items]
     for plan in plans:
         plan.person_status = person_status
     try:
         with conn.transaction():
             from ..ontology import registry
             for home, generation in sorted(batch.generations.items(), key=lambda pair: str(pair[0])):
-                if registry.state(conn, home, locked=True)['generation'] != generation:
+                # a new name or a starting text of a kind, saved meanwhile, is no other rule
+                if not registry.covers_since(conn, home, generation):
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
             written = _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
@@ -380,14 +397,30 @@ def _meet_cards(conn, batch: Batch, written: Submitted, *, agent: str) -> None:
 def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None,
                reserved: set[str] | None = None) -> None:
     """Тело карточки, где начинается ревизия (4.6): bib_by пишет служба — изменённое поле человека, прежнее со своим
-    происхождением; label ставит правило cards.label; метку — citekeys.fill."""
+    происхождением; label ставит правило cards.label, а имя, набранное человеком, сперва уходит в title
+    (cards.titled); метку — citekeys.fill."""
     payload = dict(plan.item.payload)
     old = None
+    if plan.item.restore_revision is not None:
+        # an earlier revision comes back exactly as it was (records.commit): with its own origins, name and cite key
+        row = conn.execute("SELECT payload->'bib_by' FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (plan.item.record_id, plan.item.restore_revision)).fetchone()
+        payload.pop("bib_by", None)
+        plan.item.payload = {**payload, **({"bib_by": row[0]} if row and row[0] is not None else {})}
+        return
     if plan.item.record_id is not None:
-        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (plan.item.record_id,)).fetchone()
+        # a person's stale edit is read against the text it began from: a field its author never touched keeps its
+        # origin. A program's is a patch over the text of now, whatever its base (_card_patches): read against that one
+        row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (plan.item.record_id, plan.diverged[0])).fetchone() \
+            if plan.diverged and plan.person else None
+        row = row or conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                  (plan.item.record_id,)).fetchone()
         old = row[0] if row else None
     old = old if isinstance(old, dict) else {}
     old_bib = old.get("bib") if isinstance(old.get("bib"), dict) else None
+    if plan.person:
+        payload = cards.titled(payload, old)
     payload["bib_by"] = cards.written_by(old_bib, old.get("bib_by"), payload["bib"], agent)
     for name, origin in (origins or {}).items():
         if name in payload["bib_by"] and (old_bib or {}).get(name) != payload["bib"].get(name):
@@ -404,12 +437,7 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
         payload["bib_by"].pop("citation-key", None)
         if same and (old.get("bib_by") or {}).get("citation-key"):
             payload["bib_by"]["citation-key"] = old["bib_by"]["citation-key"]
-    name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
-    # a document record whose bib never had a title keeps the title its person gave it, never the file name
-    # (design 4.7; cards-page-4)
-    if name and not (old and not payload["bib"].get("title") and not (old_bib or {}).get("title")):
-        payload["label"] = name
-    plan.item.payload = payload
+    plan.item.payload = cards.named(payload, old, cards.own_file(conn, payload))
 
 
 def _card_label_note(conn, plan: _Plan, report: Report) -> None:
@@ -456,25 +484,29 @@ def _is_person(agent: str) -> bool:
     return agent.startswith("person:")
 
 
-def _risk(item: Prepared, report: Report, conflicts: dict[str, list[str]], *, person: bool = False) -> _Plan:
+def _risk(item: Prepared, report: Report, conflicts: dict[str, list[str]], departs: set[str] = frozenset(), *,
+          person: bool = False) -> _Plan:
     """Риск записи (разд. 7.1): правила high_risk её шаблонов и противоречие уровня 3; предупреждения — warning.
-    У записи человека риска нет: она и так проверена (замечания остаются в отчёте)."""
+    У записи человека риска нет: она и так проверена (замечания остаются в отчёте).
+
+    Вопрос человеку — не всякий риск: только противоречие, отклонение от его записи (departs, метки) и «всегда» его
+    собственного шаблона. Остальное сверяет Каталист. «Всегда» решения — правило ядер до 2.2.2: снимок схемы кристалла
+    хранит его и после обновления, поэтому оно пропускается здесь, а не только убрано из шаблона."""
     if item.target == "atom" and cards.is_card(item.code, item.payload):
         return _Plan(item, [], False, person=person, card=True)       # карточка: ни риска, ни очереди (5.7)
     if person:
         return _Plan(item, [], False, person=True)
-    risk = []
-    rules = item.rules.high_risk if item.rules is not None else frozenset()
-    if "always" in rules:
-        risk.append(f"template:{item.code}:always")
-    if "numeric" in rules and numbers.atom_numbers(item.payload):
-        risk.append(f"template:{item.code}:numeric")
+    origins = item.rules.risk_origins if item.rules is not None else {}
     confidence = item.payload.get("confidence")
-    if "low_confidence" in rules and confidence is not None and confidence < LOW_CONFIDENCE:
-        risk.append(f"template:{item.code}:low_confidence")
+    holds = {"always": True, "numeric": "numeric" in origins and bool(numbers.atom_numbers(item.payload)),
+             "low_confidence": confidence is not None and confidence < LOW_CONFIDENCE}
+    risk = [f"template:{code}:{rule}" for rule in holds if holds[rule] for code in origins.get(rule, ())
+            if (code, rule) != ("decision", "always")]
     risk.extend(conflicts.get(item.label, []))
+    question = (item.label in departs or bool(conflicts.get(item.label))
+                or any(code not in review.SHIPPED_ALWAYS for code in origins.get("always", ())))
     warned = any(i.severity == "warning" for i in report.for_label(item.label))
-    return _Plan(item, risk, warned)
+    return _Plan(item, risk, warned, question)
 
 
 def _decide(plan: _Plan, status: str | None) -> None:
@@ -500,13 +532,21 @@ def _decide(plan: _Plan, status: str | None) -> None:
     if status == "verified" or by_person:
         plan.status, plan.pending = status, True        # статус остаётся прежним до решения человека
         return
-    if plan.warned or plan.risk:
-        plan.status = "needs_review"
-    else:
-        # что сверять по смыслу — только у записи с источником или основанием: запись без них (объект — проект,
-        # документ, …; шаблон object не требует ни того, ни другого) проходит автопроверку, как прежде сущность
-        payload = plan.item.payload
-        plan.status = "draft" if payload.get("sources") or payload.get("basis") else "auto_verified"
+    # что сверять по смыслу — только у записи с источником или основанием: запись без них (объект — проект,
+    # документ, …; шаблон object не требует ни того, ни другого) проходит автопроверку, как прежде сущность, если к ней
+    # нет замечаний. needs_review — только когда есть вопрос человеку: замечание и риск без него ждут сверки
+    payload = plan.item.payload
+    plan.status = ("needs_review" if plan.question else "draft" if plan.warned or plan.risk
+                   or payload.get("sources") or payload.get("basis") else "auto_verified")
+
+
+def _changed_citation(before: list, after: list) -> bool:
+    def quotes(sources):
+        return sorted((str(s.get("object")), str(s.get("object_version")),
+                       unicodedata.normalize("NFC", s["quote"]))
+                      for s in sources if s.get("quote"))
+
+    return bool(quotes(before)) and quotes(before) != quotes(after)
 
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
@@ -514,6 +554,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
            on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None,
            card_origin: str | None = None) -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
+    from .. import team
+
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
     existing = sorted((p for p in plans if p.item.record_id is not None), key=lambda p: p.item.record_id)
@@ -537,13 +579,19 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                 if on_stale != "diverge" or now is None:
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
-        p.owner = _owner(conn, t, p.item.record_id)
+        p.owner = authorship.text_owner(conn, p.item.record_id)
         if p.card:
             now_body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                                     (p.item.record_id,)).fetchone()
             p.was_card = now_body is not None and cards.is_card("document", now_body[0])
         p.before = row[0]
         _decide(p, row[0])
+        if p.person and not p.card and t == "atom":
+            current = conn.execute("SELECT payload->'sources' FROM atom_current WHERE atom_id = %s",
+                                   (p.item.record_id,)).fetchone()
+            if current and _changed_citation(current[0] or [], p.item.payload.get("sources") or []):
+                # Сверка прежних слов с прежней цитатой не проверяет новую версию записи.
+                p.status, p.kept = "draft", True
         if p.diverged is not None:
             # расхождение: текущей остаётся версия сервера, правка ждёт решения; статус записи прежний
             p.status, p.pending, p.kept = row[0], True, False
@@ -569,13 +617,15 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                           proposal=p.item.propose is not None,
                           parents=[uuid.UUID(p.branch["base_revision_id"])] if p.branch and p.same is None else None,
                           together=p.item.together if p.same is None else None,
-                          restore_revision=p.item.restore_revision) for p in plans]
+                          restore_revision=p.item.restore_revision, text_refs=p.item.text_refs) for p in plans]
     result = records.commit(conn, items, batch.links, agent=agent, activity=activity, reason=reason,
                             check_report=body, crystal=crystal)
     cs = result.changeset_id
     at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (cs,)).fetchone()[0]
     queued: list[dict] = []
     out: list[dict] = []
+    there = team.initialised(conn)              # на сервере команды повторов никто не ищет: пару называет проверка
+    texts: dict = {}                            # тексты новейших версий файлов: одно чтение на пачку
     # метка записи пачки (@имя или items[i] у правки без имени) → её ссылка: кандидаты уровней 3–4 внутри пачки
     # названы меткой, а в пункте очереди человеку нужна запись, которую можно открыть
     named = {p.item.label: f"{records.PREFIX[rev.target]}:{rev.record_id}" for p, rev in zip(plans, result.revisions)}
@@ -587,8 +637,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         _verdicts(conn, t, rev.revision_id, checks.get(label, []), at)
         if rev.created and t == "atom":
             page_text.remember_quotes(conn, rev.revision_id, agent)   # новая цитата человека снимает «Забыть текст»
+            if p.item.base_revision is not None:
+                _keep_author(conn, rev, p.item.base_revision, agent)
         if rev.created:
-            reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named))
+            reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named) if there else None, texts)
             if p.item.record_id is not None:
                 review.close_stale(conn, t, rev.record_id, at=at)
             details = _details(p, report, named)
@@ -612,9 +664,22 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         for p, rec in zip(plans, out):
             if rec["target"] == "atom" and rec["status"] == "verified" and p.before != "verified":
                 team_kinds.supersede(conn, rec["record_id"], agent=agent, at=at)
-    semantic = any(q["reason"] == "semantic" for q in queued)
+    # сверка смысла впереди у черновика: и у того, к которому есть замечание или риск без вопроса человеку
+    drafts = {r["record_id"] for r in out if r["status"] == "draft"}
+    compared = any(q["reason"] in ("semantic", "warning", "high_risk") and q["record_id"] in drafts for q in queued)
     return Submitted("approved", cs, body, out, queued,
-                     {**levels, "5": "queued" if semantic else "not_applicable"}, not queued)
+                     {**levels, "5": "queued" if compared else "not_applicable"}, not queued)
+
+
+def _keep_author(conn, rev, base: int, agent: str) -> None:
+    """Каталист участника сменил на сервере только вид или теги записи: автор текста прежний, как и в своём кристалле
+    (enrichment._apply_classify)."""
+    if (agent == authorship.KEEPER_AGENT or agent.startswith(authorship.KEEPER_THERE)) and conn.execute(
+            "SELECT 1 FROM atom_revision now JOIN atom_revision was ON was.atom_id = now.atom_id AND was.n = %s "
+            "WHERE now.id = %s AND was.payload - '{kind,tags}'::text[] = now.payload - '{kind,tags}'::text[]",
+            (base, rev.revision_id)).fetchone():
+        from ..catalyst import credits
+        credits.keep_text(conn, rev, base)
 
 
 def _proposal(conn, p: _Plan, *, agent: str, status: str | None = None) -> None:
@@ -698,15 +763,6 @@ def validate(conn, target: str, record_id: uuid.UUID, payload: dict, *, agent: s
     return [{"code": i.code, "where": i.where, "message": i.message} for i in report.violations()]
 
 
-def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
-    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится); ревизию переименования тега
-    он не видит — агент ревизии текста (authorship.text_agent_sql)."""
-    row = conn.execute(f"SELECT coalesce({authorship.text_agent_sql(f'r.{target}_id', 'r.n')}, c.agent) "
-                       f"FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
-                       f"WHERE r.{target}_id = %s", (record_id,)).fetchone()
-    return None if row is None else row[0]
-
-
 def _verdicts(conn, target: str, revision_id: uuid.UUID, checks: list[SourceCheck], at) -> None:
     """Итоги сверки уровня 2 — в строки source ревизии (разд. 4.7); и у ревизии с тем же телом (created = false)."""
     for c in checks:
@@ -740,33 +796,37 @@ def _distinct_pairs(conn, plans: list[_Plan], revisions, named: dict[str, str], 
                          (uuid7(), a, b, entry["reason"], agent, cs, at))
 
 
-def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = None) -> list[tuple[str, dict]]:
+def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = None,
+             texts: dict | None = None) -> list[tuple[str, dict]]:
     """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов.
-    duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning."""
+    duplicate — пара предупреждения same_thing на сервере команды: пункт duplicate вместо warning. Кому пункт — человеку
+    или Каталисту на сверку, решает не причина, а дорожка (review.lane_sql). texts — прочитанные тексты файлов."""
     out: list[tuple[str, dict]] = []
     if plan.card and plan.diverged is None and not plan.pending:
         return out                 # карточка не получает пункта ни по одной причине (5.7)
     if plan.diverged is not None:
         out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1],
+                                   # its text holds also what a card never sends (review._whole)
+                                   **({"card_whole": True} if plan.card and plan.branch is None else {}),
                                    **(plan.branch or {})}))
     elif plan.person and not plan.kept:
         pass                       # запись человека проверена им самим; остаётся только вопрос о файле — source_changed
     elif plan.pending:
         out.append(("edit", {}))
-    elif plan.status == "needs_review":
+    elif plan.status in ("needs_review", "draft"):
         if plan.risk:
             out.append(("high_risk", {}))
         elif duplicate is not None:
             out.append(("duplicate", duplicate))
-        else:
+        elif plan.warned or plan.status == "needs_review":
             out.append(("warning", {}))
-    elif plan.status == "draft":
-        out.append(("semantic", {}))
-    elif plan.status == "auto_verified" and review.in_audit(rev.revision_id, review.AUDIT_RATE):
+        else:
+            out.append(("semantic", {}))
+    elif plan.status == "auto_verified" and review.audited(conn, rev.revision_id):
         out.append(("audit", {}))
     # под разделяемой блокировкой объектов новых версий не появится: что старое сейчас — старое и при фиксации
     # details — в форме review.source_changed_details, общей с пересмотром при новой версии (разд. 8.8)
-    stale = review._stale_sources(conn, rev.target, rev.revision_id)
+    stale = review._stale_sources(conn, rev.target, rev.revision_id, texts)
     if stale:
         out.append(("source_changed", review.source_changed_details(stale)))
     return out

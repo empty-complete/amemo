@@ -179,6 +179,8 @@ def test_a_bundle_with_a_gap_in_versions_keeps_the_file_readable_on_a_team_serve
     kept, outside, missing = backup._split_versions(kb, store, backup._file_versions(kb))
     assert [(v["object"], v["n"]) for v in missing if v["object"] == oid] == [(oid, 1)]
     assert (oid, 2) in {(v["object"], v["n"]) for v in kept}
+    # the autobackup asks nobody where the files are: the same two lists, the third stays empty
+    assert backup._split_versions(kb, store, backup._file_versions(kb), look=False) == (kept, outside, [])
     backup._check_store(store.root, [v for v in kept if v["object"] == oid], "snapshot")
 
 
@@ -300,7 +302,7 @@ def test_a_version_known_only_by_its_place_stays_outside_the_snapshot(pgdb, tmp_
 def _sent_with_its_file(a, server, http, world, record_id, text: str) -> None:
     """Запись ушла вместе с файлом: PUT сделан, единица принята, копии нет, сервер отдаёт байты."""
     [(oid, n, digest)] = _cited(a.conn, record_id)
-    # the tick «Отправить файл» (lit-31): without it a document stays here (read-7 files-lists-0)
+    # the tick «Отправить» (lit-31): without it a document stays here (read-7 files-lists-0)
     a.conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT id, %s, true FROM remote WHERE name = %s "
                    "ON CONFLICT (remote, digest) DO UPDATE SET send = true", (digest, a.name))
     a.exchange()

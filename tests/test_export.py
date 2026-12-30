@@ -1,4 +1,4 @@
-"""Экспорт карточек и запомненные файлы (литература 8.1, lit-26): П8.4 (без «С путями» путей нет), П8.7 (файл пишется
+"""Экспорт карточек и запомненные файлы (литература 8.1, lit-26): П8.4 (без paths путей нет), П8.7 (файл пишется
 только по «Обновить»; другие концы строк — не изменение; правленный руками не переписан), П6.4 (папка запомненного
 файла — билет окна один раз). Тесты идут только в CI."""
 import json
@@ -7,10 +7,10 @@ from datetime import datetime, timezone
 
 from psycopg.types.json import Jsonb
 
-from amemo import exchange, places
+from amemo import exchange, objects, places
 from amemo.service import tickets
-from test_references_api import setup
-from test_service_write import MD, PERSON, written
+from test_references_api import note_without_a_card, setup
+from test_service_write import MD, PERSON, ref_of, written
 
 pytest_plugins = ["test_service_write", "test_cli"]
 
@@ -35,6 +35,34 @@ def test_p8_4_without_the_choice_no_path_is_in_any_format(kb, store, docs):
     assert path in exchange.export(kb, {"refs": [card]}, "ris", with_paths=True)["text"]
     folder = exchange.export(kb, {"folder": "Статья"}, "csl")
     assert folder["name"] == "Статья.json" and folder["count"] == 1
+
+
+def test_an_export_names_the_cited_files_left_out_and_counts_the_cards_without_a_path(kb, store, docs, tmp_path):
+    """The file went out without a word about a cited file that has no card and about a file that has no place now."""
+    _, card, standard, _ = card_with_file(kb, store, docs)
+    lone = note_without_a_card(kb, store, docs)
+    folder = tmp_path / "article"
+    folder.mkdir()
+    source = {"refs": [card, lone]}
+    got = exchange.export(kb, source, "bibtex")
+    assert (got["count"], got["left"]) == (1, ["other.md"]) and "missing" not in got and "no_path" not in got
+    made = exchange.remember(kb, folder, source, "bibtex", with_paths=True)
+    assert made["left"] == ["other.md"] and "no_path" not in made
+    assert exchange.export(kb, {"text": "[@nobody2020]"}, "ris")["missing"] == ["nobody2020"]
+
+    page = objects.web(kb, "https://example.org/study")          # a page has no path to lose, a standard has no file
+    site = ref_of(written(kb, store, docs, {"ref": "@w", "kind": "document", "label": {"ru": "x"},
+                                            "bib": {"type": "webpage", "title": "A study"},
+                                            "sources": [{"object": page.ref, "object_version": page.n}]}, agent=PERSON))
+    every = {"refs": [card, standard, site]}
+    assert "no_path" not in exchange.export(kb, every, "bibtex", with_paths=True)
+    kb.execute("UPDATE object_place SET gone_at = now() WHERE kind = 'path'")
+    got = exchange.export(kb, every, "ris", with_paths=True)
+    assert (got["count"], got["no_path"]) == (3, 1) and "left" not in got
+    assert "no_path" not in exchange.export(kb, every, "bibtex")
+    assert "no_path" not in exchange.export(kb, every, "csl", with_paths=True)       # CSL-JSON has no field for it
+    assert exchange.refresh(kb, made["id"])["no_path"] == 1
+    assert not {"left", "no_path"} & set(exchange.files(kb)[0])
 
 
 def test_p8_7_a_remembered_file_is_written_only_by_refresh_and_never_over_a_hand_edit(kb, store, docs, tmp_path):

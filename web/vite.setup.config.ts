@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { ourLocales } from "./vite.locales";
 
 // пережатые анимации карусели (tools/carousel.py) — тогда в сборку идут они, а не GIF из README
 const webp = existsSync(fileURLToPath(new URL("./src/setup/media/manifest.json", import.meta.url)));
@@ -16,7 +17,7 @@ export default defineConfig({
   // свой кэш предсборки: dev-сервер веб-интерфейса (Playwright запускает оба) иначе затирал бы общий node_modules/.vite
   cacheDir: "node_modules/.vite-setup",
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), ourLocales],
   server: {
     host: "127.0.0.1",
     port: 5175,

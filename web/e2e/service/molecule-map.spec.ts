@@ -5,15 +5,8 @@ import {
   request as pwRequest,
   test,
 } from "@playwright/test";
-
-/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
-async function pickAuthor(page: Page, name: string) {
-  await page
-    .locator("main")
-    .getByRole("button", { name: /Чьи записи/ })
-    .click();
-  await page.getByRole("option", { name, exact: true }).click();
-}
+import { pickAuthor } from "../select";
+import { ofParts } from "./parts";
 
 // A named group highlighted on the ordinary map (?center=…&molecule=…) against the real service. Needs the e2e
 // handle (VITE_E2E_HANDLE build): window.__amemoMap.group() reports the highlighted members and links.
@@ -63,10 +56,13 @@ async function seed(page: Page, tag: string) {
         atom("question", `Вопрос о покрытии ${tag}`, "author"),
         atom("answer", `Ответ про покрытие ${tag}`, "author"),
         atom("other", `Посторонняя заметка ${tag}`, "author"),
+        atom("part", `Площадь покрытия ${tag}`, "author"),
       ],
       links: [
         { rel: "answers", src: "@answer", dst: "@question" },
         { rel: "see_also", src: "@other", dst: "@question" },
+        // a record with parts has the menu with its groups
+        { rel: "part_of", src: "@part", dst: "@question" },
       ],
     },
   });
@@ -102,6 +98,15 @@ async function seed(page: Page, tag: string) {
   return { question, answer, other, ai: aiRef, id: (await made.json()).id as string };
 }
 
+/** The page of a record → its group → the map. */
+async function openOnMap(page: Page, map: string) {
+  await ofParts(page, /^Покрытие /);
+  await page
+    .getByRole("dialog", { name: /^Покрытие / })
+    .getByRole("link", { name: map })
+    .click();
+}
+
 /** Places of ids once the renderer has them all, compared with the plain map's places. */
 async function same(page: Page, b: Record<string, Point>, ids: string[]) {
   await expect.poll(async () => Object.keys(await places(page, ids)).length).toBe(ids.length);
@@ -125,13 +130,10 @@ test("the group on the ordinary map: only visible members and real links, stable
   const plain = await places(page, ids);
   expect(await group(page)).toEqual({ members: [], links: [] });
 
-  // ordinary path: the record card → «Показать на карте»
+  // ordinary path: the page of the record → its group → «Показать на карте»
   await page.goto(`./atom/${s.question}`);
   const card = page.url();
-  await page
-    .getByRole("region", { name: "Части и группы" })
-    .getByRole("link", { name: "Показать на карте" })
-    .click();
+  await openOnMap(page, "Показать на карте");
   await expect(page).toHaveURL(/molecule=/);
   expect(new URL(page.url()).searchParams.get("center")).toBe(s.question);
   await ready(page);
@@ -188,10 +190,7 @@ test("narrow English: the badge fits, Back from the highlighted map returns to t
   const s = await seed(page, `n${Date.now()}`);
   await page.goto(`./atom/${s.question}`);
   const card = page.url();
-  await page
-    .getByRole("region", { name: "Parts and groups" })
-    .getByRole("link", { name: "Show on map" })
-    .click();
+  await openOnMap(page, "Show on map");
   await ready(page);
   const badge = page.getByRole("application").getByRole("status").filter({ hasText: "3 of 3 on this map" });
   await expect(badge).toBeVisible();

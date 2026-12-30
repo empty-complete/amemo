@@ -20,6 +20,7 @@ folder = p OR starts_with(folder, p || '/'), без LIKE: «_» и «%» в им
    проходом конвейера (records._lock_many), а перенос записей и журнал — пакетными запросами;
 4. время — после блокировок и не раньше последнего изменения записи: журнал папки идёт по порядку, даже если
    часы ушли назад.
+Возвращение записи из облачного кристалла (come_home) — в транзакции вызывающего: блокировки 1–3 берёт он.
 Соединение — только в режиме autocommit (db.connect). Ответы — словари, совместимые с JSON.
 """
 from __future__ import annotations
@@ -200,6 +201,30 @@ def move_many(conn: psycopg.Connection, refs: list[str], folder: str | None, *, 
              "moved": before[record_id] != path} for target, record_id in dict.fromkeys(resolved)]
 
 
+def come_home(conn: psycopg.Connection, atoms: Iterable[uuid.UUID], cloud: uuid.UUID, *, agent: str,
+              at: datetime | None = None) -> None:
+    """Записи, которые вернулись из облачного кристалла cloud в личный, — снова в своих папках; в транзакции
+    вызывающего, после переноса, записи им заблокированы. at — время переноса (None — своё у каждой записи).
+
+    Своя папка — та, где запись лежала при публикации: её хранит строка переноса в cloud (crystal_log.detail,
+    crystals.move), а у опубликованных версией 0.1.0a19 — последняя строка folder_log до неё. Своей не было —
+    остаётся папка, полученная в облачном кристалле. В бывшей копии, уже без подключения, папку мог дать и человек:
+    если она есть, она остаётся. Папка, которой больше нет, появляется снова — от имени того, кто публиковал."""
+    found = conn.execute(
+        "SELECT h.id, h.folder, h.publisher, h.own FROM (SELECT a.id, a.folder, m.agent AS publisher, "
+        "CASE WHEN m.detail ? 'folder' THEN m.detail->>'folder' ELSE (SELECT l.folder_to FROM folder_log l "
+        "WHERE l.record_id = a.id AND l.changed_at <= m.at ORDER BY l.changed_at DESC, l.id DESC LIMIT 1) END AS own "
+        "FROM atom a CROSS JOIN LATERAL (SELECT c.agent, c.at, c.detail FROM crystal_log c WHERE c.atom_id = a.id "
+        "AND c.action = 'move' AND c.crystal = %(cloud)s ORDER BY c.at DESC, c.id DESC LIMIT 1) m "
+        "WHERE a.id = ANY(%(atoms)s::uuid[])) h WHERE h.own IS NOT NULL AND h.own IS DISTINCT FROM h.folder "
+        "AND (h.folder IS NULL OR EXISTS (SELECT 1 FROM remote r WHERE r.crystal = %(cloud)s)) ORDER BY h.id",
+        {"atoms": list(atoms), "cloud": cloud}).fetchall()
+    for publisher in sorted({row[2] for row in found}):
+        _register(conn, {own for _, _, who, own in found if who == publisher}, publisher, at or _now())
+    for record_id, before, _, own in found:
+        _log(conn, "atom", record_id, before, own, agent, at or max(_now(), records._lock(conn, "atom", record_id)))
+
+
 def create(conn: psycopg.Connection, path: str, *, agent: str) -> dict:
     """Папка в реестре (с родителями). Уже есть — FolderError с кодом exists."""
     records._require_autocommit(conn)
@@ -286,59 +311,75 @@ def _order(path: str) -> tuple:
     return tuple((segment.casefold().replace("ё", "е"), segment) for segment in path.split("/"))
 
 
+def count_conditions(conn: psycopg.Connection, *, crystal: uuid.UUID | None, scope: str, owner: str | None,
+                     params: dict) -> tuple[str, str, str]:
+    """SQL для видимых строк atom a: отбор, учёт в общем числе и учёт в папке. Общий итог нужен и в api.base."""
+    from . import authorship
+    from .versions import view as versions_view
+
+    chosen = [records.in_use_sql("a"), records.library_row_sql("a")]
+    authorship.scope_condition(conn, "atom", "a.id", scope, owner, chosen, params)
+    if crystal is not None:
+        return " AND ".join(chosen), "TRUE", "TRUE"
+    # Облачная версия уступает своей, если та попала в тот же отбор, а для числа у папки — и в ту же папку.
+    own = [records.library_row_sql("vpo")]
+    authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
+    whole = versions_view.folded_sql("a", " AND ".join(own))
+    once = f"CASE WHEN {versions_view.has_versions_sql('a')} THEN {whole} ELSE TRUE END"
+    counted = versions_view.folded_sql("a", " AND ".join([*own, "vpo.folder IS NOT DISTINCT FROM a.folder"]))
+    return " AND ".join(chosen), once, counted
+
+
 def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: str | None = None,
          owner: str | None = None) -> dict:
-    """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a).
+    """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a); убранные,
+    отклонённые и объединённые записи и карточки документов не считаются, но их папка остаётся в дереве
+    (records.in_use_sql, records.library_row_sql).
 
     Ответ: folders (path, name, count, children — по имени), unfiled — записи без папки, total — все записи,
     keeper — заметки Каталиста (у них свой узел в библиотеке).
 
     crystal — дерево одного кристалла (amemo.crystals): папки с его записями; папки, где нет записей ни одного
-    кристалла, — у основного. author — all / library / mine / agents / keeper / ai (amemo.authorship): счётчики
+    кристалла, — у основного. author — один или несколько авторов (amemo.authorship.check_scope): счётчики
     по автору текущей ревизии; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
     from . import authorship, visibility
+    from .versions import view as versions_view
 
     scope = authorship.check_scope(author)
     where, params = [], {}
     if crystal is not None:
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
-    counted = list(where)
-    authorship.scope_condition(conn, "atom", "a.id", scope, owner, counted, params)
-    whole = list(counted)                   # the total: every record once, wherever its versions lie
-    if crystal is None:
-        # all crystals: a cloud row steps back when its own version is counted under the same filter — the author
-        # and, for a folder, the same folder (versions.view.steps_back_sql); else it is the record's only row
-        from .versions import view as versions_view
-        own: list[str] = []
-        authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
-        own_all = " AND ".join(own) or "TRUE"
-        counted.append(versions_view.folded_sql("a", " AND ".join([*own, "vpo.folder IS NOT DISTINCT FROM a.folder"])))
-        whole.append(versions_view.folded_sql("a", own_all))
+    chosen, once, counted = count_conditions(conn, crystal=crystal, scope=scope, owner=owner, params=params)
     keeper = authorship.memory_sql("a.id", owner=owner, active=True, params=params)
     visible = visibility.sql("a")
     paths = "SELECT path, 0::bigint, false, false FROM folder UNION ALL " if visibility.current() is None else ""
     on = " AND ".join(where) or "true"
     # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром
-    # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла
+    # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла. Кто написал текст, спрошено
+    # у каждой записи один раз (chosen, OFFSET 0), хотя счётчиков два
+    # В «Все кристаллы» запись без пары и без семьи всегда своя единственная строка (once); показанная во всей базе
+    # показана и в своей папке: правило папки спрашивает только у остальных
     rows = conn.execute(
         f"{paths.replace('false, false', 'false, false, 0::bigint')}"
-        f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(counted) or 'true'}), bool_or({on}), true, "
-        f"count(*) FILTER (WHERE {' AND '.join(whole) or 'true'}) "
-        f"FROM atom a WHERE {visible} GROUP BY a.folder",
+        f"SELECT a.folder, count(*) FILTER (WHERE a.chosen AND (a.once OR ({counted}))), "
+        f"bool_or({on}), true, count(*) FILTER (WHERE a.chosen AND a.once) "
+        f"FROM (SELECT a.id, a.folder, a.crystal, a.chosen, CASE WHEN a.chosen THEN {once} END AS once "
+        f"FROM (SELECT a.id, a.folder, a.crystal, CASE WHEN {on} THEN {chosen} END AS chosen "
+        f"FROM atom a WHERE {visible} OFFSET 0) a OFFSET 0) a GROUP BY a.folder",
         params,
     ).fetchall()
     # all crystals: versions of one record counted in two subfolders of a folder are one record there
     # (view-r4-folder-parent-twice): the counted rows of paired records, by the id they are shown as
     twice: dict[str, int] = {}
-    if crystal is None:
-        from .versions import view as versions_view
+    if crystal is None and (scope != "all" or sum(row[1] for row in rows) != sum(row[4] for row in rows)):
         spread: dict = {}
         for shown_id, path in conn.execute(
                 f"SELECT {versions_view.shown_as_sql('a')}, a.folder FROM atom a WHERE {visible} "
-                f"AND {' AND '.join(counted)} AND a.folder IS NOT NULL AND (EXISTS (SELECT 1 FROM version_pair p "
-                "WHERE p.cloud = a.id AND p.different IS NULL) OR EXISTS (SELECT 1 FROM version_pair p "
-                "WHERE p.mine = a.id AND p.different IS NULL AND p.cloud IS NOT NULL))", params):
+                f"AND {chosen} AND {counted} AND a.folder IS NOT NULL "
+                "AND (EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = a.id AND p.different IS NULL) "
+                "OR EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.different IS NULL "
+                "AND p.cloud IS NOT NULL))", params):
             spread.setdefault(shown_id, []).append(path)
         for paths in spread.values():
             if len(set(paths)) < 2:
@@ -350,7 +391,8 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
             for p, n in under.items():
                 if n > 1:
                     twice[p] = twice.get(p, 0) + n - 1
-    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {visible} AND {on} AND {keeper}", params).fetchone()[0]
+    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {visible} AND {on} AND {records.in_use_sql('a')} "
+                           f"AND {keeper}", params).fetchone()[0]
     main = crystal is None or conn.execute("SELECT %s = amemo_main_crystal()", (crystal,)).fetchone()[0]
     counts: dict[str, int] = {}
     here: set[str] = set()          # папки с записями этого кристалла (и их родители)

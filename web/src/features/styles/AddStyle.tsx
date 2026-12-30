@@ -2,11 +2,12 @@
 // есть.»; another file with the same name — «Заменить стиль?» and «Заменить»; a dependent style without its parent —
 // «Нужен стиль: Nature.» and «Скачать», which brings the parent and adds the file again.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
 import { FileButton } from "../../ui/FileButton";
+import { Fault, Row } from "../settings/Row";
 
 type Ask = { kind: "replace"; body: string } | { kind: "parent"; body: string; parent: string; name: string };
 
@@ -18,6 +19,12 @@ export function AddStyle({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
+  const [fileName, setFileName] = useState("");
+  const [bad, setBad] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (bad) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [bad]);
   const [line, setLine] = useState("");
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +46,24 @@ export function AddStyle({
           parent: String(extra.parent ?? ""),
           name: String(extra.name ?? extra.parent),
         });
-      else setLine(t("styles.bad"));
+      else if (code === "style_broken") setBad(true);
+      else setLine(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function read(file: File) {
+    setBusy(true);
+    setFileName(file.name);
+    setBad(false);
+    setLine("");
+    setAsk(null);
+    try {
+      const body = await file.text();
+      if (body.trim()) await send(body);
+      else setBad(true);
+    } catch {
+      setBad(true);
     } finally {
       setBusy(false);
     }
@@ -47,7 +71,7 @@ export function AddStyle({
   async function parentThenFile(a: Extract<Ask, { kind: "parent" }>) {
     setBusy(true);
     try {
-      onAdded(await styleApi.fetch(a.parent));
+      await styleApi.fetch(a.parent);
     } catch (e) {
       setLine(
         e instanceof ApiError && e.code === "style_offline" ? t("styles.offline") : t("styles.nothing"),
@@ -59,13 +83,26 @@ export function AddStyle({
   }
   return (
     <>
-      <FileButton
-        accept={[".csl", ".xml"]}
-        disabled={disabled || busy}
-        onFiles={([file]) => file && void file.text().then((text) => send(text))}
+      <Row
+        ref={row}
+        label={t("styles.file")}
+        info={t("styles.file_info")}
+        value={
+          bad ? (
+            <span className="styles-set__fault">
+              <Fault role="alert">{t("styles.bad", { file: fileName })}</Fault>
+            </span>
+          ) : undefined
+        }
       >
-        {t("styles.do.file")}
-      </FileButton>
+        <FileButton
+          accept={[".csl"]}
+          disabled={disabled || busy}
+          onFiles={([file]) => file && void read(file)}
+        >
+          {t("styles.do.file")}
+        </FileButton>
+      </Row>
       {(line || ask) && (
         <p className="styles-set__line" role="status">
           {line}

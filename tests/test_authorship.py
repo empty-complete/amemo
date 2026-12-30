@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, authorship, bundle, db, ids, records
+from amemo import api, authorship, bundle, db, folders, identity, ids, records
 from amemo.catalyst import credits
 from amemo.records import Item
 
@@ -249,7 +249,81 @@ def test_ai_scope_and_all_scope_keep_unknown_and_other_people(kb):
 
 def test_unknown_scope_value_is_refused(kb):
     with pytest.raises(api.BadRequest, match="author"):
-        api.search(kb, "покрытие", agent=OWNER, author="others", owner=OWNER)
+        api.search(kb, "покрытие", agent=OWNER, author="strangers", owner=OWNER)
+
+
+@pytest.mark.parametrize("given, written", [
+    (None, "all"), ("", "all"), ([], "all"), ("mine", "mine"), ("ai", "ai"), (["agents", "mine"], "mine,agents"),
+    ("agents, mine,agents", "mine,agents"), (["ai", "mine"], "mine,agents,keeper"),
+    ("others,library", "library,others"), (["person:bob", "mine", MODEL], "mine,model:writer,person:bob"),
+    ("mine,agents,keeper,others", "all"), ("library,others,mine,keeper,agents", "library"),
+])
+def test_the_author_filter_has_one_written_form(given, written):
+    assert authorship.check_scope(given) == written
+
+
+@pytest.mark.parametrize("given", ["strangers", "person:", ["mine", 1], 7, "all,mine", ["memory", "mine"]])
+def test_an_author_filter_without_a_meaning_is_refused(given):
+    with pytest.raises(ValueError, match="author"):
+        authorship.check_scope(given)
+
+
+def test_several_authors_mean_the_same_in_lists_search_folders_and_the_map(kb):
+    """The chosen authors add up, «others» are other people and unknown writers, an id names one writer, and library
+    beside them leaves out only Catalyst's memory: its node of the library shows that once."""
+    from amemo.agents import memory
+    from amemo.catalyst import destinations, scope
+
+    mine, ai = write(kb, "Мысль о покрытии", OWNER), write(kb, "Вывод о покрытии", MODEL)
+    shared = write(kb, "Каталист о покрытии", authorship.KEEPER_AGENT)
+    other, old = write(kb, "Коллега о покрытии", OTHER), migrated(kb, "Старое о покрытии")
+    destinations.ensure(kb, OWNER)
+    with scope.operation(kb, OWNER, service=True):
+        kept = memory.write(kb, None, None, "Память о покрытии", owner=OWNER, purpose="agreement", sources=())["ref"]
+    every = {mine, ai, shared, other, old, kept}
+
+    for who, expected in (
+            ("mine", {mine}), ("agents", {ai}), ("keeper", {shared, kept}), ("others", {other, old}),
+            ("memory", {kept}), (["mine", "agents"], {mine, ai}), ("ai", {ai, shared, kept}),
+            (["ai", "others"], every - {mine}),
+            (["mine", "agents", "keeper", "others"], every), (["library", "keeper"], {shared}),
+            (["library", "mine", "keeper"], {mine, shared}), ("library", every - {kept}),
+            (OTHER, {other}), ([MODEL, "mine"], {mine, ai})):
+        listed = api.record_list(kb, author=who, owner=OWNER)
+        assert (set(refs(listed)), listed["total"]) == (expected, len(expected)), who
+        assert folders.tree(kb, author=who, owner=OWNER)["total"] == len(expected), who
+        assert {n["ref"] for n in api.graph(kb, limit="all", author=who, owner=OWNER)["nodes"]} == expected, who
+        # Catalyst's memory has a search of its own (search.index)
+        found = set(refs(api.search(kb, "покрытии", agent=OWNER, author=who, owner=OWNER)))
+        assert found - {kept} == expected - {kept}, who
+
+    # the SQL condition and the class shown at a record are one rule
+    for ref, author_class in authorship.classes(kb, every, OWNER).items():
+        assert ref in refs(api.record_list(kb, author=authorship.AUTHOR_OF[author_class], owner=OWNER))
+
+
+def test_a_program_of_several_members_is_one_writer(kb):
+    """On a server its name carries the member (identity.on_server); the whole name is the program of that member."""
+    anna, bella = (write(kb, f"Вывод о покрытии: {who}", f"{MODEL}.{who}") for who in ("anna", "bella"))
+    write(kb, "Другая программа о покрытии", f"{MODEL}-2")
+    for who, expected in ((MODEL, {anna, bella}), (f"{MODEL}.anna", {anna})):
+        assert set(refs(api.record_list(kb, author=who, owner=OWNER))) == expected
+        assert set(refs(api.record_list(kb, writer=who, owner=OWNER))) == expected
+    counts = api.record_counts(kb, by="author", owner=OWNER)
+    assert counts["author"]["items"] == [{"id": MODEL, "n": 2}, {"id": f"{MODEL}-2", "n": 1}]
+    assert refs(api.record_list(kb, author=f"{MODEL}.anna", writer=MODEL, owner=OWNER)) == [anna]
+
+
+def test_groups_of_authors_and_names_add_up_in_the_writer_filter(kb):
+    """The list of all records gets the authors chosen in the search window: groups and names together."""
+    mine, agent, other = (write(kb, f"Запись о покрытии: {who}", who) for who in (OWNER, MODEL, OTHER))
+    for chosen, expected in ((["mine", "agents"], {mine, agent}), (["others"], {other}),
+                             (["agents", OTHER], {agent, other}), (["keeper", OWNER], {mine}),
+                             (["keeper", "unknown"], set())):
+        assert set(refs(api.record_list(kb, writer=chosen, owner=OWNER))) == expected, chosen
+    assert refs(api.record_list(kb, author="agents", writer=["mine", "agents"], owner=OWNER)) == [agent]
+    with pytest.raises(api.BadRequest, match="writer"):
+        api.record_list(kb, writer=["everybody"], owner=OWNER)
 
 
 def test_exact_original_phrase_is_found_without_a_model(kb):
@@ -398,12 +472,19 @@ def test_http_search_and_records_take_the_scope(serve, pg):
     assert recent.status_code == 200, recent.text
     assert [item["ref"] for item in recent.json()["items"]] == [ai]
 
-    bad = client.get(f"{V1}/search", params={"q": "кровле", "author": "others"})
+    bad = client.get(f"{V1}/search", params={"q": "кровле", "author": "strangers"})
     assert bad.status_code == 400
 
     graph = client.get(f"{V1}/graph", params={"limit": "all"})
     assert graph.status_code == 200, graph.text
     assert {n["ref"]: n["author"] for n in graph.json()["nodes"]} == {mine: "owner", ai: "agent"}
+
+    other = write(pg, "Заметка коллеги о кровле", OTHER)           # several authors: the key repeated or commas
+    for chosen in (["mine", "others"], ["others,mine"]):
+        both = client.get(f"{V1}/records", params={"author": chosen})
+        assert {item["ref"] for item in both.json()["items"]} == {mine, other}, both.text
+        assert client.get(f"{V1}/folders", params={"author": chosen}).json()["total"] == 2
+        assert client.get(f"{V1}/graph/roles", params={"scope": chosen}).json()["scope"] == "mine,others"
 
 
 # --- structured import marker (not the free-text reason) ---
@@ -471,6 +552,7 @@ def test_legacy_import_without_history_leaves_atom_and_entity_unknown(kb):
     nothing — the shared revision-1 changeset proves both are imported; the importer is not their author."""
     _, made = _legacy_import(kb)
     assert authorship.origins(kb, made.values()) == {made["atom"]: None, made["entity"]: None}
+    assert api.record_counts(kb, by="author")["author"]["items"] == [{"id": "unknown", "n": 2}]
     page = api.record_list(kb, author="mine", owner=OWNER)
     assert not set(made.values()) & {item["ref"] for item in page["items"]}
     assert set(refs(api.search(kb, "Чужой журнал", agent=OWNER, author="mine", owner=OWNER))) == set()
@@ -481,6 +563,8 @@ def test_legacy_import_with_history_credits_only_its_own_revision_one(kb):
     _history_row(kb, cs, made["atom"], OTHER, payload={"kind": "note"})
     _history_row(kb, cs, made["entity"], MODEL)
     assert authorship.origins(kb, made.values()) == {made["atom"]: OTHER, made["entity"]: MODEL}
+    counts = api.record_counts(kb, by="author")
+    assert {row["id"]: row["n"] for row in counts["author"]["items"]} == {OTHER: 1, MODEL: 1}
 
 
 def test_legacy_history_of_a_record_the_source_itself_imported_is_not_an_author(kb):
@@ -542,3 +626,37 @@ def test_reimport_with_history_of_present_records_keeps_the_original_author(pg, 
     assert pg.execute("SELECT count(*) FROM import_history").fetchone()[0] > 0
     assert authorship.origins(pg, [thing, obs]) == {thing: OTHER, obs: OTHER}
     assert {item["ref"] for item in api.record_list(pg, author="mine", owner=OTHER)["items"]} == {thing, obs}
+
+
+# --- the format of a report in a column of its own (0082) ---
+
+def test_the_kind_of_a_package_is_asked_of_its_column_and_not_of_the_report():
+    """A check report takes hundreds of kilobytes: opened for each record of a page, it was the time of the page."""
+    asked = (authorship.renamed_sql("c"), authorship.origin_sql("atom", "a.id"),
+             authorship.origin_person_sql("atom", "a.id"), credits.writer_sql("a.id"))
+    assert all("report_format" in sql and "check_report->>" not in sql for sql in asked)
+
+
+def test_the_writer_and_the_person_of_every_way_a_text_is_written(kb):
+    uids = {agent: str(identity.ensure(kb, agent)) for agent in (OWNER, OTHER)}
+    plain, edited, renamed = (write(kb, text, OWNER) for text in ("Своя", "Правленая", "С тегом"))
+    edit(kb, edited, "Правленая другим", OTHER)
+    records.commit(kb, [Item("atom", note("С тегом").payload | {"tags": ["b"]}, uuid.UUID(renamed[4:]))], agent=OTHER,
+                   check_report=authorship.tag_report("a", "b"))
+    marked = ids.uuid7()
+    report = authorship.import_report(FOREIGN_BASE, {f"atm:{marked}": OTHER}, {f"atm:{marked}": uids[OTHER]})
+    records.commit(kb, [Item("atom", note("Из подборки").payload, marked)], agent=OWNER, keep_ids=True,
+                   check_report=report)
+    brought = write(kb, "Своя, правку принесла подборка", OWNER)
+    records.commit(kb, [Item("atom", note("Правка из подборки").payload, uuid.UUID(brought[4:]))], agent=OWNER,
+                   check_report=authorship.import_report(FOREIGN_BASE, {}))
+    old = _legacy_import(kb, entity=False)[1]["atom"]
+    unknown = migrated(kb, "Перенесённая")
+    expected = {plain: OWNER, edited: OTHER, renamed: OTHER, f"atm:{marked}": OTHER, brought: None, old: None,
+                unknown: None}
+    found = credits.current(kb, expected)
+    assert {ref: credit["writer"] for ref, credit in found.items()} == expected
+    assert {ref: (credit["person"] or {}).get("uid") for ref, credit in found.items()} == {
+        ref: uids.get(writer) for ref, writer in expected.items()}
+    assert authorship.text_head(kb, renamed[4:])[1:] == (1, OWNER)       # the text is looked for through a rename
+    assert authorship.text_head(kb, edited[4:])[1:] == (2, OTHER)

@@ -1,7 +1,7 @@
 // Crystals in the mocks (spec 2026-12-13-amemo-crystals-design): list, create, rename, move, merge, the crystal
 // filter of reading requests, and migrations from Obsidian, Notion or Evernote with a run that can be stopped.
 import { HttpResponse, http } from "msw";
-import { db, MAIN_CRYSTAL, newId } from "./db";
+import { card, db, live, MAIN_CRYSTAL, newId } from "./db";
 
 const problem = (status: number, code: string, detail: string) =>
   HttpResponse.json(
@@ -18,24 +18,28 @@ export function crystalOf(ref: string) {
   const c = db.crystals.find((x) => x.id === id);
   return { id, name: c?.name ?? "Основной" };
 }
-/** Rows with their crystal, narrowed by ?crystal= like the service (before the limit). */
-export function byCrystal<T extends { ref: string }>(items: T[], crystal: string | null | undefined) {
+/** Rows with their crystal, narrowed by ?crystal= (one or several) like the service (before the limit). */
+export function byCrystal<T extends { ref: string }>(items: T[], crystal?: string | string[] | null) {
   const placed = items.map((i) => ({ ...i, crystal: crystalOf(i.ref) }));
-  return crystal ? placed.filter((i) => i.crystal.id === crystal) : placed;
+  const named = [crystal ?? []].flat().filter(Boolean);
+  return named.length ? placed.filter((i) => named.includes(i.crystal.id)) : placed;
 }
 /** An unknown crystal in a reading request: 404 crystal_not_found, as the service answers. */
 export function unknownCrystal(url: URL) {
-  const id = url.searchParams.get("crystal");
-  return id && !db.crystals.some((c) => c.id === id)
-    ? problem(404, "crystal_not_found", `no crystal ${id}`)
-    : undefined;
+  const named = url.searchParams.getAll("crystal");
+  const id = named.find((one) => one && !db.crystals.some((c) => c.id === one));
+  return id ? problem(404, "crystal_not_found", `no crystal ${id}`) : undefined;
 }
+const countAtoms = (id: string) =>
+  db.records.filter(
+    (r) => r.target === "atom" && crystalIdOf(r.ref) === id && (!db.show || (live(r) && !card(r))),
+  ).length;
 const view = (c: (typeof db.crystals)[number]) => ({
   id: c.id,
   name: c.name,
   main: c.main,
   ...(c.purpose ? { purpose: c.purpose } : {}),
-  atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id).length,
+  atoms: countAtoms(c.id),
   created_at: c.created_at,
   ...(c.remote !== undefined ? { remote: c.remote } : {}),
 });
@@ -48,7 +52,7 @@ type Run = {
   source: string;
   state: "running" | "done" | "failed" | "interrupted";
   crystal: { id: string; name: string };
-  progress: { phase: "files" | "notes" | "links"; done: number; total: number };
+  progress: { phase: "files" | "notes" | "links"; done: number; total: number; brought?: number };
   started_at: string;
   finished_at: string | null;
   polls: number;
@@ -62,7 +66,7 @@ const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
 
 const PURPOSES = ["inbox", "agent_inbox", "catalyst"] as const;
-const NAMES = { inbox: "Входящие", agent_inbox: "От AI", catalyst: "Каталист" } as const;
+const NAMES = { inbox: "Входящие", agent_inbox: "От агентов", catalyst: "Каталист" } as const;
 // like destinations.ensure: the first read creates every missing destination crystal, so all three are listed
 const destinations = () => {
   for (const purpose of PURPOSES)
@@ -170,8 +174,8 @@ export const handlersCrystals = [
   http.post("/api/v1/crystals/defaults", async ({ request }) => {
     const { lang } = (await request.json()) as { lang?: string };
     const names: Record<string, Record<string, string>> = {
-      ru: { Main: "Основной", Inbox: "Входящие", "From AI": "От AI", Catalyst: "Каталист" },
-      en: { Основной: "Main", Входящие: "Inbox", "От AI": "From AI", Каталист: "Catalyst" },
+      ru: { Main: "Основной", Inbox: "Входящие", "From agents": "От агентов", Catalyst: "Каталист" },
+      en: { Основной: "Main", Входящие: "Inbox", "От агентов": "From agents", Каталист: "Catalyst" },
     };
     const table = names[lang ?? ""];
     if (!table) return problem(400, "bad_request", "lang: ru or en");
@@ -393,7 +397,12 @@ export const handlersCrystals = [
       source: body.source ?? "obsidian",
       state: "running",
       crystal: { id: crystal.id, name: crystal.name },
-      progress: { phase: "notes", done: 0, total: VAULT.notes },
+      progress: {
+        phase: "notes",
+        done: 0,
+        total: VAULT.notes,
+        brought: before?.progress.brought ?? 0,
+      },
       started_at: new Date().toISOString(),
       finished_at: null,
       polls: 0,
@@ -412,6 +421,9 @@ export const handlersCrystals = [
     if (run.state === "running") {
       run.polls++;
       run.progress.done = Math.min(run.progress.total, run.progress.done + 71);
+      const writes = run.again ? (run.overwrite ? 9 : 8) : VAULT.atoms;
+      const fraction = run.progress.done / run.progress.total;
+      run.progress.brought = Math.max(run.progress.brought ?? 0, Math.floor(fraction * writes));
       if (run.error && run.polls > 1) {
         run.state = "failed";
         run.finished_at = new Date().toISOString();

@@ -1,40 +1,38 @@
 import { expect, test } from "@playwright/test";
+import { closeSettings, openPlace } from "./settings";
 
 for (const ui of [
   {
     locale: "ru",
-    title: "Версия и обновления",
-    auto: "Обновляться автоматически",
-    available: "Доступна 0.1.0a2",
-    install: "Обновить сейчас",
-    ready: "Обновление установлено",
-    installed: "Версия 0.1.0a2 установлена, служба перезапустится сама",
+    auto: "Обновлять автоматически",
+    available: "Есть 0.1.0a2",
+    install: "Обновить",
+    offer: "Обновить до 0.1.0a2",
+    installed: "amemo перезапустится",
+    restart: "Перезапустить",
   },
   {
     locale: "en",
-    title: "Version and updates",
-    auto: "Update automatically",
-    available: "0.1.0a2 is available",
-    install: "Update now",
-    ready: "Update installed",
-    installed: "Version 0.1.0a2 installed; the service restarts by itself",
+    auto: "Update by itself",
+    available: "0.1.0a2 is out",
+    install: "Update",
+    offer: "Update to 0.1.0a2",
+    installed: "amemo will restart",
+    restart: "Restart",
   },
 ]) {
-  test(`Settings and badge show the installed update in ${ui.locale}`, async ({ page, isMobile }) => {
+  test(`Settings show the installed update and the offer leaves in ${ui.locale}`, async ({ page }) => {
     await page.addInitScript((locale) => localStorage.setItem("amemo.locale", locale), ui.locale);
-    await page.goto("./settings");
-    const section = page.getByRole("region", { name: ui.title });
-    await expect(section.getByText("amemo 0.1.0a1")).toBeVisible();
-    await expect(section.getByRole("switch", { name: ui.auto })).toBeChecked();
-    await expect(section.getByRole("link", { name: ui.available })).toBeVisible();
-    await section.getByRole("button", { name: ui.install }).click();
-    await expect(section.getByRole("status")).toHaveText(ui.ready);
+    const place = await openPlace(page, "updates");
+    // the person came for the version: its row is in view, not the top of the place
+    await expect(place.getByRole("link", { name: ui.available })).toBeInViewport();
+    await expect(place.getByRole("switch", { name: ui.auto })).toBeChecked();
+    await place.getByRole("button", { name: ui.install, exact: true }).click();
     // the service's English message is shown translated, not raw
-    await expect(section.getByText(ui.installed)).toBeVisible();
-    if (!isMobile) {
-      const badge = page.getByRole("link", { name: ui.ready });
-      await expect(badge).toBeVisible();
-      await expect(badge).toHaveAttribute("href", /\/settings$/);
-    }
+    await expect(place.getByText(ui.installed, { exact: true })).toBeVisible();
+    await place.getByRole("button", { name: ui.restart, exact: true }).click();
+    await expect(place.getByText("0.1.0a2", { exact: true })).toBeVisible();
+    await closeSettings(page);
+    await expect(page.getByRole("button", { name: ui.offer, exact: true })).toHaveCount(0);
   });
 }

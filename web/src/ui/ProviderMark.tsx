@@ -2,7 +2,7 @@
 // (выбор агента, автор записи). Рисунок — собственный файл провайдера web/src/assets/providers/<id>.svg (там README и
 // NOTICE.md); провайдер без файла получает нейтральный знак агента того же размера, что рисунок провайдера (20 и
 // 12 px). <id>.dark.svg заменяет его в тёмной теме.
-import { agentName, KEEPER_AGENT } from "./format";
+import { agentName, isKeeper, programOf } from "./format";
 import { Icon } from "./icons";
 import "./ui.css";
 
@@ -66,7 +66,7 @@ export function ProviderMark({
 /** Провайдер модели-автора по имени агента (model:claude-code → claude); не определить — null, и значка нет. */
 export function providerOfAgent(agent: string | null | undefined): string | null {
   if (!agent?.startsWith("model:")) return null;
-  const name = agent.slice("model:".length).toLowerCase();
+  const name = programOf(agent).slice("model:".length).toLowerCase();
   if (name.startsWith("claude")) return "claude";
   // один провайдер на компанию: Codex по входу и по ключу API — это OpenAI
   if (/^(codex|openai|chatgpt|gpt-|o[0-9])/.test(name)) return "openai";
@@ -78,13 +78,13 @@ export function providerOfAgent(agent: string | null | undefined): string | null
 /** Значок перед именем автора: у Каталиста — его кристалл, у модели — знак провайдера, если он известен; у
  * человека и неизвестной модели — ничего. Подпись — имя (agentName), для подсказки. */
 export function AuthorMark({ agent, lang = "ru" }: { agent: string | null | undefined; lang?: string }) {
-  if (agent === KEEPER_AGENT)
+  if (isKeeper(agent))
     return (
       <span
         className="provmark provmark--inline provmark--catalyst"
         data-size="20"
         data-provider="catalyst"
-        title={agentName(agent, lang)}
+        data-tip={agentName(agent, lang)}
         aria-hidden="true"
       >
         <Icon name="crystal" size={14} />

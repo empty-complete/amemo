@@ -1,55 +1,39 @@
-// «Опубликовать в кристалл…» (spec 2026-12-14-amemo-crystal-sync-design, «Связи между кристаллами и публикация»):
-// choose the team crystal → the service's answer about what the record refers to → only this record, the whole chain,
-// or by hand → a confirmation that names how many records go and that this cannot be taken back, only copied.
+// Publish the full chain the service previews. Only the press under the list sends its digest and file choices.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Check } from "../../ui/Check";
-import { Icon } from "../../ui/icons";
-import { RegionState } from "../../ui/RegionState";
+import { Sign } from "../../ui/InfoTip";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
+import { Fault, Row } from "../settings/Row";
+import { landOwnSaves } from "../write/afterOwnSaves";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
 import { PublishFiles } from "./PublishFiles";
-import { PublishThere, thereOf } from "./PublishThere";
+import { PublishThere, thereOf, useVersions } from "./PublishThere";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
-
-type Mode = "only" | "chain" | "hand";
 
 export function PublishDialog({
   refs,
   label,
   held,
+  into: first = "",
   onClose,
   onDone,
 }: {
   refs: string[];
-  /** The record's title, for the heading. */
+  /** The record's title while the list loads. */
   label: string;
   /** The cloud crystals that hold a version of the record already (net-2): not offered. */
   held?: readonly string[];
-  onClose: () => void;
-  onDone?: (status: string) => void;
-}) {
-  return <Publish refs={refs} label={label} held={held} onClose={onClose} onDone={onDone} />;
-}
-
-function Publish({
-  refs,
-  label,
-  held,
-  onClose,
-  onDone,
-}: {
-  refs: string[];
-  label: string;
-  held?: readonly string[];
+  /** The crystal chosen before the window opened; another one can be chosen in it. */
+  into?: string;
   onClose: () => void;
   onDone?: (status: string) => void;
 }) {
@@ -57,109 +41,64 @@ function Publish({
   const qc = useQueryClient();
   const ids = useId();
   const targets = publishTargets(useCrystalList(), held);
-  const [picked, setInto] = useState("");
+  const [picked, setInto] = useState(first);
   // the list of crystals may still be loading: the first team crystal until the person picks one
   const into = picked || targets[0]?.id || "";
-  const [mode, setMode] = useState<Mode | null>(null);
-  const [hand, setHand] = useState<Set<string>>(new Set());
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   // the mark (net-2): ticked; unticked, the records leave without same
   const [mark, setMark] = useState(true);
-  // the ticks «Отправить файл» (lit-31): a document goes only with its own tick, off; the preview and the click
-  // carry the same map, so the digest is the one of what was shown
+  // The file ticks (lit-31): the preview and the click carry the same choices.
   const [send, setSend] = useState<Record<string, boolean>>({});
   const files = Object.keys(send).length ? send : undefined;
   const crystal = targets.find((c) => c.id === into);
   const seen = useQuery({
     ...teamQ.publishPreview(into, refs, files),
     enabled: !!into,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, query) => (query?.queryKey[1] === into ? prev : undefined),
   });
-  const chosen = useMemo(() => [...refs, ...hand], [refs, hand]);
-  // by hand: ask the service again what the chosen set still refers to
-  const check = useQuery({
-    ...teamQ.publishPreview(into, chosen, files),
-    enabled: !!into && mode === "hand" && hand.size > 0,
-  });
-  const p = seen.data;
-  // net-2: records whose version is there already go by «Отправить версию», the others are published
+  const p = seen.isError ? undefined : seen.data;
   const there = thereOf(p, seen.error);
-  const going = refs.filter((r) => !there.some((x) => x.ref === r));
+  const previewFailed = !seen.isPending && !p && !there.length;
+  // A chosen card can match the same work without having a paired version yet (lit-32).
+  const cards = (p?.already_there ?? []).filter((c) => refs.includes(c.ref));
+  const heldRefs = new Set([...there, ...cards].map((r) => r.ref));
+  const going = refs.filter((r) => !heldRefs.has(r));
+  const outgoing = p?.outgoing ?? [];
+  const hasOutgoing = outgoing.length > 0 && going.length > 0;
+  // the record is there and nothing else leaves: to send its version is all there is to do
+  const version = hasOutgoing || there.length !== 1 ? undefined : there[0];
+  const toVersions = useVersions(onClose);
+  const ticks = !!p?.server_files;
+  const homeLinks = p?.home_links ?? [];
   const chain = p?.chain ?? [];
+  const records = [...(p?.records ?? []), ...chain];
   const person = chain.some((r) => r.person);
-  // nothing personal is chosen without a press: with personal references neither choice is taken at first
-  const effective: Mode | null = mode ?? (p ? (p.missing.length ? null : "only") : null);
-  const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
-  const count =
-    effective === "only" ? going.length : effective === "chain" ? going.length + chain.length : chosen.length;
-  // the click carries the digest of the preview that was shown: a text changed since then is refused
-  const digest =
-    effective === "hand"
-      ? hand.size
-        ? check.data?.digest
-        : p?.digest
-      : effective === "chain"
-        ? p?.digest_with_links
-        : p?.digest;
-  // exactly what leaves, as the preview of the records that will go built it
-  const outgoing =
-    effective === "hand"
-      ? hand.size
-        ? (check.data?.outgoing ?? [])
-        : (p?.outgoing ?? []).filter((o) => refs.includes(o.record))
-      : effective === "chain"
-        ? (p?.outgoing ?? []).filter((o) => !o.document)
-        : (p?.outgoing ?? []).filter((o) => refs.includes(o.record));
-  // cited cards leave as copies: the same choice of preview as the digest
-  const documents =
-    effective === "hand" && hand.size
-      ? (check.data?.documents ?? [])
-      : effective === "chain"
-        ? (p?.documents ?? [])
-        : (p?.documents ?? []).filter((d) => !d.chain);
-  // links whose other end stays where it is: they stay at home for good, the window names them
-  const homeLinks =
-    effective === "hand" && hand.size
-      ? (check.data?.home_links ?? [])
-      : effective === "chain"
-        ? (p?.home_links ?? [])
-        : (p?.home_links ?? []).filter((l) => !l.chain);
-  const refused = outgoing.some((o) => o.refused.length > 0);
+  const digest = p?.digest_with_links;
+  const listed = new Set(outgoing.map((o) => o.record));
   const ready =
-    going.length > 0 &&
+    hasOutgoing &&
     !!crystal &&
-    !!p &&
-    !!effective &&
     !!digest &&
     !seen.isFetching &&
-    !refused &&
-    !(effective === "chain" && person) &&
-    !(
-      effective === "hand" &&
-      (missing.length > 0 ||
-        check.isFetching ||
-        [...hand].some((r) => chain.find((c) => c.ref === r)?.person))
-    );
+    !seen.isPlaceholderData &&
+    !person &&
+    !outgoing.some((o) => o.refused.length) &&
+    going.every((ref) => listed.has(ref)) &&
+    chain.every((r) => listed.has(r.ref));
 
-  const marked = [...new Set((p?.records ?? []).flatMap((r) => r.same ?? []))];
-  // a record carries a mark whenever the field is there, also with no crystal name: the box is shown then too
-  const marking = (p?.records ?? []).some((r) => r.same !== undefined);
+  // A record can carry a mark even if the previous crystal has no name.
+  const marked = [...new Set(records.flatMap((r) => r.same ?? []))];
+  const marking = records.some((r) => r.same !== undefined);
 
   const publish = async () => {
-    if (!crystal || !effective || !digest) return;
+    if (!ready || !crystal || !digest || busy) return;
     setBusy(true);
     setFailure("");
     try {
-      const done = await remoteApi.publish(
-        crystal.id,
-        (effective === "hand" ? chosen : refs).filter((r) => !there.some((x) => x.ref === r)),
-        effective === "chain",
-        digest,
-        mark,
-        files,
-      );
+      // A pending edit changes the digest. The service then refuses the press and we show the new list.
+      for (const ref of [...going, ...chain.map((r) => r.ref)]) await landOwnSaves(ref);
+      const done = await remoteApi.publish(crystal.id, going, true, digest, mark, files);
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length + (done.documents?.length ?? 0) }));
       onClose();
@@ -168,215 +107,123 @@ function Publish({
         // a text changed since the preview: nothing left; read what would leave now and show it again
         setFailure(t("team.publish.out.moved"));
         void seen.refetch();
-        if (effective === "hand" && hand.size) void check.refetch();
       } else setFailure(errorText(e, t("region.offline")));
       setBusy(false);
     }
   };
 
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
-      isDismissable
-      className="modal-overlay"
+    <Window
+      title={crystal ? t("team.publish.title", { crystal: crystal.name }) : t("team.publish.do")}
+      describedBy={seen.isPending || hasOutgoing ? `${ids}-text` : undefined}
+      busy={busy}
+      onOpenChange={(open) => !open && onClose()}
     >
-      <Modal className="modal teamdlg teamdlg--wide">
-        <Dialog className="modal__in" aria-describedby={`${ids}-text`}>
-          <Heading slot="title">{t("team.publish.title")}</Heading>
-          {/* the confirmation names each record that leaves: the title is not said twice */}
-          {!(confirming && outgoing.length > 0) && <p className="teamdlg__muted teamdlg__record">{label}</p>}
-          {targets.length > 1 && (
-            <div className="crymerge__target">
-              <span>{t("team.publish.crystal")}</span>
-              <Select
-                look="pill"
-                label={t("team.publish.crystal")}
-                value={into}
-                onChange={(v) => {
-                  setInto(v);
-                  setMode(null);
-                  setHand(new Set());
-                  setConfirming(false);
-                }}
-              >
-                {targets.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
+      {!outgoing.length && !heldRefs.size && <p className="teamdlg__muted teamdlg__record">{label}</p>}
+      {targets.length > 1 && (
+        <Row label={t("team.publish.crystal")}>
+          <Select
+            label={t("team.publish.crystal")}
+            value={into}
+            disabled={busy}
+            onChange={(v) => {
+              setInto(v);
+              setSend({});
+              setFailure("");
+            }}
+          >
+            {targets.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </Row>
+      )}
+      {seen.isPending ? (
+        <p className="teamdlg__note" id={`${ids}-text`}>
+          {t("team.publish.loading")}
+        </p>
+      ) : previewFailed ? (
+        <Fault role="alert">{errorText(seen.error, t("region.offline"))}</Fault>
+      ) : p && (hasOutgoing || homeLinks.length > 0) ? (
+        <div className="teamdlg__confirm">
+          {hasOutgoing && (
+            <p id={`${ids}-text`} className="modal__lead">
+              <Sign tone="warning" />
+              <span>{t("team.publish.seen")}</span>
+            </p>
+          )}
+          {outgoing.length > 0 && (
+            <div>
+              <Outgoing items={outgoing.filter((o) => !o.document)} records={records} ticks={ticks} />
+              <PublishDocuments
+                documents={p.documents ?? []}
+                server={p.server_cards}
+                items={outgoing.filter((o) => o.document)}
+                ticks={ticks}
+              />
             </div>
           )}
-          {seen.isPending ? (
-            <p className="teamdlg__note" id={`${ids}-text`}>
-              {t("team.publish.loading")}
-            </p>
-          ) : seen.isError && there.length ? (
-            <PublishThere items={there} onLeave={onClose} />
-          ) : seen.isError || !p ? (
-            <RegionState
-              state="error"
-              message={errorText(seen.error, t("region.offline"))}
-              retry={() => seen.refetch()}
-            />
-          ) : confirming ? (
-            <div id={`${ids}-text`} className="teamdlg__confirm">
-              <p>{t("team.publish.confirm", { count, crystal: crystal?.name ?? "" })}</p>
-              <p className="crymerge__warn">
-                <Icon name="warn" />
-                <span>{t("team.publish.final")}</span>
-              </p>
-              <Outgoing items={outgoing.filter((o) => !o.document)} />
-              {homeLinks.length > 0 && (
-                <>
-                  <p className="teamdlg__note">{t("team.publish.home_links", { count: homeLinks.length })}</p>
-                  <ul
-                    className="teampub__chain"
-                    aria-label={t("team.publish.home_links", { count: homeLinks.length })}
-                  >
-                    {homeLinks.map((l) => (
-                      <li key={`${l.ref} ${l.target}`}>{l.label || l.target}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              <PublishFiles
-                shown={!!p.server_files}
-                items={
-                  effective === "hand" && hand.size
-                    ? (check.data?.outgoing ?? [])
-                    : effective === "chain"
-                      ? (p.outgoing ?? [])
-                      : (p.outgoing ?? []).filter(
-                          (o) =>
-                            refs.includes(o.record) ||
-                            (o.document && documents.some((d) => d.ref === o.record)),
-                        )
-                }
-                busy={seen.isFetching || check.isFetching}
-                onChange={(digests, on) =>
-                  setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
-                }
-              />
-              <PublishDocuments
-                documents={documents}
-                already={(effective === "hand" && hand.size ? check.data : p)?.already_there?.length ?? 0}
-                server={p.server_cards}
-                items={(effective === "hand" && hand.size
-                  ? (check.data?.outgoing ?? [])
-                  : (p.outgoing ?? [])
-                ).filter((o) => o.document)}
-              />
-            </div>
-          ) : p.missing.length === 0 ? (
-            <p id={`${ids}-text`} className="teamdlg__muted">
-              {t("team.publish.none")}
-            </p>
-          ) : (
+          {homeLinks.length > 0 && (
             <>
-              <p id={`${ids}-text`} className="teamdlg__muted">
-                {t("team.publish.refers", { count: p.missing.length })}
-              </p>
-              <RadioGroup
-                aria-label={t("team.publish.title")}
-                className="crymove__list"
-                value={mode ?? ""}
-                onChange={(v) => setMode(v as Mode)}
+              <p className="teamdlg__note">{t("team.publish.home_links", { count: homeLinks.length })}</p>
+              <ul
+                className="teampub__chain"
+                aria-label={t("team.publish.home_links", { count: homeLinks.length })}
               >
-                <Radio value="chain" className="crymove__opt" isDisabled={person}>
-                  {({ isSelected }) => (
-                    <>
-                      <span className="crymove__name">
-                        {t("team.publish.chain")} ({refs.length + chain.length})
-                      </span>
-                      {isSelected && <Icon name="check" />}
-                    </>
-                  )}
-                </Radio>
-                <Radio value="hand" className="crymove__opt">
-                  {({ isSelected }) => (
-                    <>
-                      <span className="crymove__name">{t("team.publish.hand")}</span>
-                      {isSelected && <Icon name="check" />}
-                    </>
-                  )}
-                </Radio>
-              </RadioGroup>
-              <ul className="teampub__chain" aria-label={t("team.publish.chain")}>
-                {chain.map((r) => (
-                  <li key={r.ref}>
-                    {mode === "hand" ? (
-                      <Check
-                        className="teampub__pick"
-                        disabled={r.person}
-                        checked={hand.has(r.ref)}
-                        onChange={(on) =>
-                          setHand((x) => {
-                            const next = new Set(x);
-                            if (on) next.add(r.ref);
-                            else next.delete(r.ref);
-                            return next;
-                          })
-                        }
-                      >
-                        {r.label || r.ref}
-                      </Check>
-                    ) : (
-                      <span>{r.label || r.ref}</span>
-                    )}
-                    {r.person && <span className="teampub__person">{t("team.publish.person")}</span>}
-                  </li>
+                {homeLinks.map((l) => (
+                  <li key={`${l.ref} ${l.target}`}>{l.label || l.target}</li>
                 ))}
               </ul>
-              {person && (
-                <p className="crymerge__warn">
-                  <Icon name="warn" />
-                  <span>{t("team.publish.person_block")}</span>
-                </p>
-              )}
-              {mode === "hand" && missing.length > 0 && (
-                <p className="crymerge__warn" role="status">
-                  <Icon name="warn" />
-                  <span>{t("team.publish.missing", { count: missing.length })}</span>
-                </p>
-              )}
             </>
           )}
-          {p && <PublishThere items={there} onLeave={onClose} />}
-          {p?.mark && marking && (
-            <Check className="teampub__pick" checked={mark} onChange={setMark}>
-              {t("team.publish.mark", { crystal: marked.join(", ") })}
-            </Check>
-          )}
-          {/* a record that may not leave says why before anything is confirmed */}
-          {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
-          {failure && (
-            <p className="crymerge__error" role="alert">
-              {failure}
-            </p>
-          )}
-          <div className="crymerge__actions">
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={confirming ? () => setConfirming(false) : onClose}
-              isDisabled={busy}
-            >
-              {t("team.cancel")}
-            </Button>
-            {confirming ? (
-              <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
-                {t("team.publish.do")} ({count})
-              </Button>
-            ) : (
-              <Button size="sm" isDisabled={!ready} onPress={() => setConfirming(true)}>
-                {t("team.publish.do")}…
-              </Button>
-            )}
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          <PublishFiles
+            shown={ticks}
+            items={outgoing}
+            busy={busy || seen.isFetching}
+            onChange={(digests, on) =>
+              setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
+            }
+          />
+        </div>
+      ) : null}
+      <PublishThere items={there} cards={cards} alone={!!version} busy={busy} onVersions={toVersions} />
+      {hasOutgoing && p?.mark && marking && (
+        <Check checked={mark} disabled={busy} onChange={setMark}>
+          {t("team.publish.mark", { crystal: marked.join(", ") })}
+        </Check>
+      )}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <WindowFoot>
+        {person && (
+          <p className="teamdlg__why" role="status">
+            {t("team.publish.person_block")}
+          </p>
+        )}
+        <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+          {t(p && !hasOutgoing && !version ? "window.close" : "team.cancel")}
+        </Button>
+        {previewFailed && (
+          <Button size="sm" isPending={seen.isFetching} onPress={() => void seen.refetch()}>
+            {t("region.retry")}
+          </Button>
+        )}
+        {version && (
+          <Button size="sm" isDisabled={busy} onPress={() => toVersions(version.ref)}>
+            {t("team.publish.send_version")}
+          </Button>
+        )}
+        {hasOutgoing && (
+          <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
+            {outgoing.length > 1 ? t("team.publish.count", { count: outgoing.length }) : t("team.publish.do")}
+          </Button>
+        )}
+      </WindowFoot>
+    </Window>
   );
 }

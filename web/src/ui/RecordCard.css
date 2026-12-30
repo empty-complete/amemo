@@ -17,8 +17,10 @@
   color: var(--foreground);
   text-decoration: none;
 }
-a.reccard:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  a.reccard:hover {
+    background: var(--surface-secondary);
+  }
 }
 a.reccard:focus-visible {
   outline: 2px solid var(--focus);

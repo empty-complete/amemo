@@ -16,7 +16,9 @@ their own typing, by the app. Lines are merged only for a revision written outsi
 (The brief of line L4 chose Yjs and pycrdt over the spec's @codemirror/collab: the version count below is only a
 count of accepted changes, for freezing, not an order the editors depend on.)
 
-Other fields of the body are whole values (`set`), each held by one person at a time (`hold`).
+Other fields of the body are whole values (`set`), each held by one person at a time (`hold`). The words an older
+record has in `description` are its text: a room begins with them in the live text (opened) and reads every revision so
+(Room._as_here), and the revision written from it has them in the body, as an edit by one person does.
 
 Whose letters: one mark per character of the text: 0 — the base revision, n — the person with that number, 255 — an
 earlier typing whose author the server does not know (a text that came back after a break). The marks follow the
@@ -49,7 +51,8 @@ from typing import Any
 
 import pycrdt
 
-from . import limits, private
+from . import lang as lang_
+from . import limits, merges, private, search
 from .versions import merge as merge_
 
 TEXT = "body"                                   # the root Text of the document
@@ -251,6 +254,17 @@ class Old:
     client: Any                                   # the Yjs client id of the editor that brought it
 
 
+@dataclass
+class Copy:
+    """A copy that came back: the one a room was made again from, or the last one that brought its fields. The id of
+    the room it is of, the last step of that room it has, its fields and the revision they are based on."""
+    room: str
+    step: int
+    fields: dict
+    n: int | None
+    payload: dict
+
+
 class Room:
     """One shared text of one record. base: {"id", "n", "payload"} of the current main revision on the server.
     origin — the lineage of the document: a room made again keeps it, a room made from a revision has a new one."""
@@ -276,21 +290,23 @@ class Room:
         self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None, "name", "value"}
         self.changed: dict[str, tuple[int, str | None]] = {}   # field → the step of its last change, whose conn
         self.variants = 0                         # text places of the last merge where both variants stand
+        self.first_variant: int | None = None
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
         self.numbers = 0
         self.saving = 0                           # saves of this text under way: its own revision is not a foreign one
         self.old: Old | None = None               # the document before renew
-        # the copy this room was made again from: the id and the step of the room it was of, and its fields
-        self.copy: tuple[str, int, dict] | None = None
+        self.copy: Copy | None = None             # see later
 
     @classmethod
     def again(cls, record: str, base: dict, state: bytes, fields, slot: str, now: float, *, key: str,
               origin: str) -> "Room":
         """A room that is gone, made again from the document of one who was in it: the same key and lineage, a new id.
         base — the revision that document is based on. Letters and fields it does not have are of people this server
-        no longer knows (UNKNOWN)."""
-        room = cls(record, base, base["payload"], slot, now, key=key, origin=origin)
+        no longer knows (UNKNOWN). A copy of a room of 0.1.0a19 has `description` among its fields: it stays there."""
+        apart = isinstance(fields, dict) and lang_.texts(fields.get("description"))
+        room = cls(record, base, base["payload"] if apart else search.one_text(base["payload"]), slot, now, key=key,
+                   origin=origin)
         old = str(room.text)
         room.doc, room.text = _document()
         new, _, part = room._try(state)
@@ -313,30 +329,51 @@ class Room:
         self.doc, self.text = _document()
         self.text += text
 
-    def later(self, share: dict) -> dict:
+    def later(self, share: dict, since=None, held: dict | None = None) -> tuple[dict, list[str]]:
         """The fields of a copy that went further in the room this one was made again from: what was set there after
-        the copy it was made from. Such a value goes in where nobody changed the field since or is in it now: the
-        later copy of one room is the right one. {field: value} of those that went in, None — taken away."""
-        room, step, fields = self.copy or (None, 0, {})
-        version = share.get("version")
-        if room is None or share.get("room") != room or not isinstance(version, int) or version <= step:
-            return {}
+        the copy it was made from is joined with what the room has now, as a revision is (merge_in). since, held — the
+        number and the body of the last revision that copy holds: one that the first copy lacked is joined with its
+        fields before, and the changes are counted from there. Where both sides changed one place, or somebody is in
+        the field, the room keeps its value and the other one is listed (left), of nobody in particular.
+        ({field: value} of those that went in, None — taken away; the names of the fields listed, to say it again)."""
+        copy, version = self.copy, share.get("version")
+        if copy is None or share.get("room") != copy.room or not isinstance(version, int) or version <= copy.step:
+            return {}, []
         try:
             given = self._given(share.get("fields"))
         except Refused:
-            return {}
-        out = {}
-        for name in sorted({*fields, *given} - NOT_SET):
-            value = given.get(name)
-            if fields.get(name) == value or self.fields.get(name) != fields.get(name) or name in self.held:
-                continue
-            self.fields = {k: v for k, v in self.fields.items() if k != name} | ({} if value is None else {name: value})
+            return {}, []
+        was = copy.fields
+        if held is not None and isinstance(since, int) and isinstance(copy.n, int) and since > copy.n:
+            held = self._as_here(held)
+            was = _merged(*(_without_slot(p, self.slot) for p in (self._as_here(copy.payload), was, held))).body
+        else:
+            since, held = copy.n, copy.payload
+        names = {k for k in {*was, *given} - NOT_SET if was.get(k) != given.get(k)}
+        if names & set(merges.BIB):
+            names |= set(merges.BIB)                       # one card: its three fields are chosen together
+        was, own, came = ({k: v for k, v in fields.items() if k in names} for fields in (was, self.fields, given))
+        result = _merged(was, own, came)
+        theirs = _theirs(was, own, came, result, self.slot)
+        disputed = {p.path.split(".")[0].split("~")[0] for p in result.places} | self.held.keys()
+        went = {k: result.body.get(k) for k in sorted(names - self.held.keys()) if result.body.get(k) != own.get(k)}
+        fields = {k: v for k, v in (self.fields | went).items() if v is not None}
+        if len(json.dumps(fields, ensure_ascii=False).encode("utf-8")) > limits.LIVE_FIELDS:
+            return {}, []
+        out = [k for k in sorted(names & disputed) if theirs.get(k) != fields.get(k)]
+        for name in {*went, *out}:                         # the copy had what was left out by then, and went on
+            n = self.left[name]["revision"] if name in self.left else None
+            if n is None or (since is not None and n <= since):
+                self.left.pop(name, None)
+        self.fields = fields
+        for name in went:
             self._field(name, UNKNOWN)
             self.version += 1
             self.changed[name] = (self.version, None)
-            out[name] = value
-        self.copy = (room, version, given)
-        return out
+        for name in out:
+            self.left.setdefault(name, {"revision": None, "by": None, "name": None, "value": theirs.get(name)})
+        self.copy = Copy(copy.room, version, given, since, held)
+        return went, sorted({*went, *out} & self.left.keys())
 
     def _given(self, fields) -> dict:
         """The fields of a document that comes back, checked as room.set checks them; the ones a room never takes
@@ -446,7 +483,7 @@ class Room:
         if new != before:
             now = self.payload()
             was, came = ({**now, "body": {**(now.get("body") or {}), self.slot: text}} for text in (before, new))
-            update, _ = self.merge_in(came, was, UNKNOWN if mark is None else mark)
+            update, _ = self.merge_in(came, was, UNKNOWN if mark is None else mark, keep_variants=True)
             self.variants += both
         doc.apply_update(part)
         return update
@@ -552,6 +589,12 @@ class Room:
 
     def _follow(self, old: str, new: str, mark: int) -> None:
         """Letters of `mark` from old to new: in the room and in every frozen version since."""
+        if self.first_variant is not None:
+            for start, end, text in reversed(_segments(old, new)):
+                if end <= self.first_variant:
+                    self.first_variant += len(text) - (end - start)
+                elif start < self.first_variant:
+                    self.first_variant = start
         self.marks = follow(self.marks, old, new, mark)
         for snap in self.snapshots.values():
             snap.marks = follow(snap.marks, old, new, mark)
@@ -595,19 +638,20 @@ class Room:
         self.snapshots.clear()
         self.left.clear()
         self.variants = 0
+        self.first_variant = None
 
     # --- a revision written outside the room ---
 
     def merge_in(self, body: dict, ancestor: dict | None, mark: int, *, revision: int | None = None,
-                 by: str | None = None, name: str | None = None) -> tuple[bytes, list[str]]:
+                 by: str | None = None, name: str | None = None,
+                 keep_variants: bool = False) -> tuple[bytes, list[str]]:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
         keeps the room's value and is listed (left) with the value the incoming one has there. The update that brings
         the room's text to the result. revision — the number of the incoming one; by, name — who wrote it."""
-        body, ancestor = _lined(body, self.slot), _lined(ancestor, self.slot)
+        body, ancestor = (_lined(self._as_here(p), self.slot) for p in (body, ancestor))
         result = _merged(ancestor, self.payload(), body)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
         theirs = _theirs(ancestor, self.payload(), body, result, self.slot) if left else {}
-        self.variants = _variants(result)
         merged = result.body
         body_ = merged.get("body") if isinstance(merged.get("body"), dict) else {}
         new = body_.get(self.slot) if isinstance(body_.get(self.slot), str) else ""
@@ -618,7 +662,13 @@ class Room:
         before, old = self.fields, str(self.text)
         update = _written(self.doc, new)
         self.doc.apply_update(update)
+        if not keep_variants:
+            self.first_variant = None
         self._follow(old, new, mark)
+        self.variants = _variants(result)
+        first = result.first_both.get(f"body.{self.slot}")
+        if first is not None:
+            self.first_variant = first if self.first_variant is None else min(first, self.first_variant)
         self.fields = _without_slot(merged, self.slot)
         for key in {*before, *self.fields}:              # a field the incoming text changed is of its person
             if before.get(key) != self.fields.get(key):
@@ -631,7 +681,19 @@ class Room:
         self.version += 1
         return update, left
 
+    def _as_here(self, payload: dict | None) -> dict | None:
+        """A revision as this room reads it: with one text, unless the room itself has a `description`."""
+        if payload is None or lang_.texts(self.fields.get("description")):
+            return payload
+        return search.one_text(payload)
+
     # --- what a stream receives ---
+
+    def variant_info(self) -> dict:
+        info = {"variants": self.variants}
+        if self.first_variant is not None:
+            info["variant_line"] = str(self.text).count("\n", 0, self.first_variant) + 1
+        return info
 
     def state(self, conn: str | None = None) -> dict:
         me = None
@@ -641,7 +703,7 @@ class Room:
             except Refused:
                 me = None
         return {"room": self.id, "origin": self.origin, "record": self.record, "version": self.version,
-                "slot": self.slot, "variants": self.variants,
+                "slot": self.slot, **self.variant_info(),
                 "base": self.base.get("n"), "base_id": id_of(self.base), "update": b64(self.doc.get_update()),
                 "fields": self.fields,
                 "people": [{"uid": p.uid, "name": p.name, "n": p.n, "color": p.color} for p in self.people.values()
@@ -675,7 +737,7 @@ def _theirs(ancestor: dict | None, own: dict, incoming: dict, result, slot: str)
 
 
 def _variants(result) -> int:
-    """«Два варианта: N»: the text points where both sides wrote and both stand."""
+    """The text points where both sides wrote and both stand."""
     return len(result.both_added) + sum(1 for path in result.chosen if path.split(".")[0] == "body")
 
 
@@ -723,6 +785,14 @@ def _without_slot(payload: dict, slot: str) -> dict:
 def text_of(state: bytes) -> str:
     """The text of a whole Yjs state (a draft, a test)."""
     return str(_document(state)[1])
+
+
+def opened(payload: dict, lang: Any) -> tuple[dict, str]:
+    """The record as a new room begins with it, and the language of its live text. lang — see slot_of: an app of
+    0.1.0a19 names the one of its empty text field, whatever the language of the words in `description`."""
+    whole = search.one_text(payload)
+    slot = slot_of(whole, lang)
+    return whole, slot if whole is payload or slot in whole["body"] else slot_of(whole, None)
 
 
 def slot_of(payload: dict, lang: Any) -> str:

@@ -1,0 +1,24 @@
+{
+  "grid": {
+    "away": "Put away",
+    "merged": "Merged"
+  },
+  "panel": {
+    "fold": "Collapse panel",
+    "fold_named": "Collapse panel: {{name}}",
+    "open": "Expand panel",
+    "open_named": "Expand panel: {{name}}"
+  },
+  "chips": {
+    "added": "Added: {{name}}",
+    "removed": "Removed: {{name}}",
+    "remove": "Remove",
+    "more": "{{count}} more",
+    "none": "No match",
+    "all": "All chosen",
+    "failed": "Could not load"
+  },
+  "menu": {
+    "back": "Back"
+  }
+}

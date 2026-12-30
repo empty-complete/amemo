@@ -1,8 +1,10 @@
-// The block bib of a document card (literature, design 5.2–5.5): which of the seventeen types it is, the fields the
-// form shows at once and under «Ещё поля», how a date and a list of names are edited as text, and the link that opens
-// the work when its file is not here (DOI or address; nothing is asked before the press, П6.32).
+// The block bib of a document card (literature, design 5.2–5.5): which of the seventeen types it is, the order of its
+// fields, how a date and a list of names are edited as text, and the link that opens the work (DOI or address; nothing
+// is asked before the press, П6.32).
 
-export type Bib = Record<string, unknown>;
+import type { Bib } from "../../write/card";
+
+export type { Bib };
 export type Name = { family?: string; given?: string; literal?: string };
 export type CardType = {
   code: string;
@@ -50,6 +52,8 @@ export const ALL = [
   "note",
   "keyword",
 ];
+/** What one seldom looks for: behind «Ещё» in reading, under «Все поля» in writing. */
+export const SELDOM = new Set(["language", "title-short", "abstract", "accessed", "keyword", "citation-key"]);
 /** The fields that go to a cloud crystal (cards.WIRE_FIELDS and an open URL); the rest stays at home (design 10.3). */
 export const WIRE = new Set([
   "type",
@@ -99,7 +103,7 @@ const LATIN = [
   "event-title",
   "event-place",
 ];
-/** Kept by the form but never shown as a field: the type is the list «Тип», the label is «Метка» below the form. */
+/** No rows of the list itself: the type is the list «Тип», the label is «Метка» after the rest. */
 const OWN = new Set(["type", "language", "citation-key"]);
 const DATE = /^(\d{1,4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/;
 
@@ -124,7 +128,7 @@ export function withType(bib: Bib, code: string, types: CardType[]): Bib {
   return next;
 }
 
-/** The fields shown at once (the type's own, then language) and the rest under «Ещё поля». */
+/** The fields the type has of its own, then the language; and every other one. */
 export function fieldsOf(bib: Bib, code: string, types: CardType[]): { first: string[]; more: string[] } {
   const own = types.find((t) => t.code === code)?.fields ??
     types.find((t) => t.code === "document")?.fields ?? ["title"];
@@ -213,44 +217,9 @@ export function languageName(value: unknown, ui: string): string {
   return text;
 }
 
-/** The year of the card or "" (the mark «Неполная: нет года»). */
+/** The year of the card or "". */
 export function yearOf(bib: Bib): string {
   return dateText(bib.issued).slice(0, 4).trim();
-}
-
-/** Only the file name is known: no field of the work beside type, language and genre. The label (citation-key) is
- * not a field of the work: the service gives one to every card. */
-export function nameOnly(bib: Bib): boolean {
-  return !Object.entries(bib).some(
-    ([k, v]) =>
-      !["type", "language", "genre", "citation-key"].includes(k) &&
-      v != null &&
-      v !== "" &&
-      !(Array.isArray(v) && !v.length),
-  );
-}
-
-/** A short reference to read in the header: authors, title, where, year, pages. The styles of lit-23 replace it. */
-export function referenceText(bib: Bib): string {
-  const who = names(bib.author).length ? names(bib.author) : names(bib.editor);
-  const authors = who
-    .map(
-      (n) => n.literal ?? [n.family, n.given ? `${n.given.trim().charAt(0)}.` : ""].filter(Boolean).join(" "),
-    )
-    .filter(Boolean)
-    .join(", ");
-  const parts = [
-    authors,
-    [bib.number, bib.title].map(plainText).filter(Boolean).join(" "),
-    plainText(bib["container-title"]),
-    [plainText(bib.publisher), yearOf(bib)].filter(Boolean).join(", "),
-    plainText(bib.page),
-  ];
-  // a part that ends with its own full stop (an initial: «Smith A.») does not get a second one
-  return parts
-    .map((p) => p.trim().replace(/\.+$/, ""))
-    .filter(Boolean)
-    .join(". ");
 }
 
 /** The address that opens the work in a browser: the DOI at doi.org, else an http(s) address of the card. */

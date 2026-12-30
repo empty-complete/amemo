@@ -60,13 +60,14 @@ def test_an_ordinary_divergence_opens_as_a_proposal_with_its_base(diverged, worl
     client, rid, item = diverged["client"], diverged["id"], diverged["item"]
     shown = versions(client, rid, auth(world, "member"))
     [waiting] = [n for n in shown["nodes"] if n["proposal"]]
-    assert waiting["proposal"] == item and waiting["can"] == ["accept", "branch"]
+    # the member's edit stands there since: the two texts are merged, not accepted one over the other
+    assert waiting["proposal"] == item and waiting["can"] == ["merge", "branch"]
     got = preview(client, rid, item, auth(world, "member"))
     assert got.status_code == 200, got.text
     assert got.json()["base"] is not None and got.json()["base"]["n"] == 1
     # only a proposal can be withdrawn: the author of an ordinary divergence is not offered it
     admin = versions(client, rid, auth(world, "admin"))
-    assert [n for n in admin["nodes"] if n["proposal"]][0]["can"] == ["accept", "branch"]
+    assert [n for n in admin["nodes"] if n["proposal"]][0]["can"] == ["merge", "branch"]
 
 
 # --- decision 5: the preview takes choices; accept writes only the previewed text ---
@@ -139,7 +140,7 @@ def test_an_own_version_of_a_deviation_says_its_kind_changed(local, two):
     assert made.json()["created"] is True and made.json()["kind_changed"] == "note"
     # the cloud text is a member's draft: the own version waits for review (it was 400, person_status 'draft')
     assert made.json()["status"] == "needs_review"
-    # and waiting for review means an item in the queue, where the person can check it (as the personal copy)
+    # and waiting for review means an item in the queue, a quiet one (as the personal copy)
     assert a.conn.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
                           (made.json()["ref"][4:],)).fetchone()[0] == "audit"
 

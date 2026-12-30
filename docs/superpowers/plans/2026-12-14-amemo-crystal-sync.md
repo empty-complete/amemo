@@ -248,7 +248,7 @@ FOR EACH ROW`) на `atom`, `atom_revision`, `link`, `review_item`, `person`, `o
 | `status_log` | **синхр.** (строки с id сервера) | `record.status_log` |
 | `folder_log` | **синхр.** | `record.folder_log` |
 | `folder` | path, created_at — **синхр.**; created_by — локальный агент службы синхронизации | `folder` |
-| `changeset` | id, agent (сопоставленный), person, reason, state, created_at, check_report — **синхр.**; activity — **не покидает** | `changeset` |
+| `changeset` | id, agent (сопоставленный), person, reason, state, created_at, check_report — **синхр.**; activity — **не покидает**; report_format — **выводится** из check_report (0082) | `changeset` |
 | `person` | uid, name — **синхр.**; agent — **не покидает** (локальное имя) | `person` |
 | `agent` | **выводится** (создаётся по сопоставлению) | — |
 | `review_item` | все колонки — **синхр.** | `review` |

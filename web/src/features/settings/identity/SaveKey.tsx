@@ -2,11 +2,12 @@
 // password from «Ещё раз». Cancel of the save window changes nothing: the key stays «не сохранён». A saved key has no
 // fields: «Сохранить» gives the same file again (spec 2026-12-24-amemo-person-keys-design, «Окно «Сохранить ключ»»).
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
 import { InfoTip } from "../../../ui/InfoTip";
+import { Row } from "../Row";
 import {
   fileName,
   type Identity,
@@ -31,6 +32,7 @@ export function SaveKey({
   onSaved: (next: Identity | null, line: string) => void;
 }) {
   const { t } = useTranslation();
+  const field = useId();
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [failure, setFailure] = useState("");
@@ -52,7 +54,7 @@ export function SaveKey({
         return data(await api.POST("/identity/saved", { body: { window: win, password: again } }));
       });
       if (next === undefined) return; // the save window was cancelled: nothing changed
-      onSaved(next, t("identity.file_saved", { file: fileName(shown) }));
+      onSaved(next, t("identity.file_saved"));
     } catch (e) {
       if (isStale(e))
         onSaved(null, ""); // the Profile was out of date: read it again, say nothing
@@ -68,20 +70,21 @@ export function SaveKey({
   return (
     <KeyDialog
       title={t("identity.save_key")}
+      guard={password || again ? t("identity.lose_text") : undefined}
       busy={busy}
       onClose={onClose}
-      actions={
+      actions={(cancel) => (
         <>
-          <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+          <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
             {t("identity.cancel")}
           </Button>
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void save()}>
             {t("identity.save")}
           </Button>
         </>
-      }
+      )}
     >
-      <p>{t("identity.only_you")}</p>
+      <Row label={t("identity.file")} value={fileName(shown)} info={t("identity.only_you")} />
       {!locked && (
         <form
           onSubmit={(e) => {
@@ -89,12 +92,13 @@ export function SaveKey({
             void save();
           }}
         >
-          <label>
-            <span className="settings__label">
-              {t("identity.password")}
-              <InfoTip>{t("identity.forgotten")}</InfoTip>
-            </span>
+          <div className="keydlg__line">
+            <label htmlFor={field}>{t("identity.password")}</label>
+            <InfoTip tone="warning">{t("identity.forgotten")}</InfoTip>
+          </div>
+          <div className="keydlg__field">
             <input
+              id={field}
               className="fld"
               type="password"
               autoComplete="new-password"
@@ -112,7 +116,7 @@ export function SaveKey({
                 {tooShort}
               </span>
             )}
-          </label>
+          </div>
           <label>
             {t("identity.again")}
             <input

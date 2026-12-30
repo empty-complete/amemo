@@ -211,12 +211,30 @@ def test_accept_and_decline(kb, world):
     assert person_keys.waiting_count(kb, crystal)["waiting"] == 1
     person_keys.decide(kb, crystal, uid, b.id, True, actor=admin)
     assert state_of(kb, uid, b.id) == "bound" and state_of(kb, uid, a.id) == "barred"
-    present(kb, uid, c, "put")
-    kb.execute("UPDATE access_token SET key = %s WHERE id = %s", (c.computer(0).id(), world["member"]["token_id"]))
+
+    put(kb, world["member"], b)
+    original = uuid.UUID(world["member"]["token_id"])
+
+    def join_device(label, issuer):
+        invitation = team.invite(kb, member=uid, actor=uid, token=issuer)
+        device = team.join(kb, invitation["code"], uid=str(uid), device=label)
+        return uuid.UUID(device["token_id"])
+
+    first, second = join_device("phone", original), join_device("laptop", original)
+    for n, token in enumerate((first, second), 1):
+        put(kb, {**world["member"], "token_id": str(token)}, c, n=n)
+    child = join_device("tablet", first)
+    agent = uuid.UUID(team.agent_token(kb, uid, "helper", token=child)["token_id"])
+    unused = team.invite(kb, member=uid, actor=uid, token=second)
+    waiting = person_keys.waiting(kb, crystal)["waiting"]
+    assert [(r["id"], r["shown"]) for r in waiting] == [(c.id, keys.shown(c.id))]
     person_keys.decide(kb, crystal, uid, c.id, False, actor=admin)
-    assert state_of(kb, uid, c.id) == "barred"
-    assert kb.execute("SELECT closed FROM access_token WHERE id = %s",
-                      (world["member"]["token_id"],)).fetchone()[0] is True
+    assert state_of(kb, uid, c.id) == "barred" and state_of(kb, uid, b.id) == "bound"
+    for token in (first, second, child, agent, original):
+        state = kb.execute("SELECT revoked_at IS NOT NULL, closed FROM access_token WHERE id = %s",
+                           (token,)).fetchone()
+        assert state == ((False, False) if token == original else (True, True))
+    assert kb.execute("SELECT 1 FROM invitation WHERE id = %s", (unused["id"],)).fetchone() is None
 
 
 def test_the_person_document_carries_keys_when_the_row_is_the_person(kb, world):
@@ -254,17 +272,28 @@ class _Conn:
 
     def __init__(self):
         self.sql: list[str] = []
+        self.uid = uuid.uuid4()
 
     def execute(self, sql, params=()):
         self.sql.append(sql)
         return self
 
     def fetchone(self):
-        return ("some-id",)
+        return (self.uid,)
 
     def transaction(self):
         import contextlib
         return contextlib.nullcontext()
+
+
+def team_token(person, device: str, **extra) -> dict:
+    return {"id": str(uuid.uuid4()), "person": str(person), "device": device, "created_at": AT,
+            "last_used_at": None, "revoked_at": None, **extra}
+
+
+def revoked_tokens(*tokens: dict) -> dict:
+    return {"tokens": [{**t, "revoked_at": "2026-12-26T10:01:00Z", "closed": True} for t in tokens],
+            "invitations_deleted": 0}
 
 
 def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
@@ -279,7 +308,7 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
     closed = []
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
-    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [remote])
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [remote])
     monkeypatch.setattr(person_keys, "_close_there", lambda conn, r, key, t=None: closed.append(key) or True)
     got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
     assert closed == [lost]
@@ -290,7 +319,7 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
 
 def test_retry_sends_the_signed_cancel_again_and_a_disconnected_crystal_does_not_wait(monkeypatch):
     """keys-access-1: «Повторить» — тот же вызов без секрета. Кристалл без связи ждёт дальше, подписанный раньше
-    cancel уходит снова; отключённый здесь не ждёт: повторить нечем, «закройте там»."""
+    cancel уходит снова; отключённый здесь не ждёт: повторить нечем, «закройте на его сервере»."""
     from types import SimpleNamespace
 
     from amemo import keyfile
@@ -305,35 +334,232 @@ def test_retry_sends_the_signed_cancel_again_and_a_disconnected_crystal_does_not
         raise OSError("no connection")
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
-    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [brief, gone])
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [brief, gone])
     monkeypatch.setattr(person_keys, "_close_there", silent)
-    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None: pushed.append(True))
+    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None, lost=(): pushed.append(True))
     got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
     assert [c["state"] for c in got["crystals"]] == ["waiting", "unknown"]
     assert asked == ["kitchen"] and pushed == [True] and got["signed"] is False
 
 
-def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
-    """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
-    «Отозвать» отвечает «закройте там», а не «закрыто»; свой токен (current) не закрывается."""
+@pytest.mark.parametrize("failure", ["offline", "GET", "POST"])
+def test_revoke_waits_for_a_silent_or_refusing_server_and_retries_in_brief(monkeypatch, failure):
+    """Без связи и при 403 на чтение или закрытие доступов результат один. Повтор возможен и без обмена."""
     from types import SimpleNamespace
 
-    class Transport:
+    from amemo import keyfile, sync
+
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4(), state=None, sync=False)
+    conn = _Conn()
+    laptop = team_token(conn.uid, "laptop", key=lost)
+    calls = []
+
+    def request(method, path, json_body=None):
+        calls.append((method, path, json_body))
+        if failure == "offline":
+            raise sync.TransportError("no answer")
+        if method == failure:
+            return sync.Answer(403, b"")
+        body = {"tokens": [laptop], "device_invitations": []} if method == "GET" else revoked_tokens(laptop)
+        return SimpleNamespace(status=200, json=lambda: body)
+
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [remote])
+    monkeypatch.setattr(person_keys, "_push_all", lambda *args: None)
+    transports = {remote.name: SimpleNamespace(request=request)}
+    get = ("GET", "/api/v1/team/tokens", None)
+    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": [laptop["id"]]})
+    result = person_keys.revoke(conn, None, conn.uid, lost, transports=transports)
+    assert result["crystals"][0]["state"] == "waiting"
+    assert calls == ([get, post] if failure == "POST" else [get])
+    assert not any("array_remove" in sql for sql in conn.sql)
+
+    calls.clear()
+    failure = None
+    result = person_keys.revoke(conn, None, conn.uid, lost, transports=transports)
+    assert result["crystals"][0]["state"] == "closed"
+    assert calls == [get, post]
+    assert any("array_remove" in sql for sql in conn.sql)
+
+
+def test_revoke_writes_what_waits_before_it_asks_a_server(monkeypatch):
+    """a20: список полон до первого запроса — amemo, закрытый посреди, закроет остальное следующим обменом. Уходит из
+    него только дошедшее; отключённый здесь кристалл не ждёт никогда."""
+    from types import SimpleNamespace
+
+    from amemo import keyfile, sync
+
+    class Row(_Conn):
+        closing: list = []
+
+        def execute(self, sql, params=()):
+            if "SET closing = %s" in sql:
+                self.closing = list(params[0])
+            elif "SET closing = array_remove" in sql:
+                self.closing.remove(params[0])
+            return super().execute(sql, params)
+
+    servers = [("kitchen", "offline"), ("lab", None), ("store", None), ("old", "detached")]
+    kitchen, lab, store, gone = (SimpleNamespace(name=n, crystal=uuid.uuid4(), state=s) for n, s in servers)
+    conn, seen, skipped = Row(), [], []
+
+    def close(conn, r, key, t=None):
+        seen.append((r.name, list(conn.closing)))
+        if r is kitchen:
+            raise sync.TransportError("no answer")
+        return "unknown" if r is store else True
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [kitchen, lab, store, gone])
+    monkeypatch.setattr(person_keys, "_close_there", close)
+    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports, lost: skipped.append(lost))
+    got = person_keys.revoke(conn, None, uuid.uuid4(), keys.derive(b"\x05" * 32, "computer").id())
+    person_keys.retry_closing(conn, gone, None)
+    connected = [kitchen.crystal, lab.crystal, store.crystal]
+    assert sorted(seen) == [(name, connected) for name in ("kitchen", "lab", "store")]
+    assert conn.closing == [kitchen.crystal, store.crystal] and skipped == [{"kitchen", "old"}]
+    assert [c["state"] for c in got["crystals"]] == ["waiting", "closed", "unknown", "unknown"]
+
+
+def test_another_computer_on_the_same_server_does_not_invalidate_a_confirmation(kb, tmp_path):
+    from types import SimpleNamespace
+
+    from amemo import sync
+    from test_rights import server_crystal
+
+    lab = server_crystal(kb, "lab")
+    uid, who = uuid.uuid4(), Who(57)
+    first, second = who.computer(0).id(), who.computer(1).id()
+    kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s), (%s, %s, %s, NULL)",
+               (who.id, first, uid, [lab], who.id, second, uid))
+    unknown = SimpleNamespace(request=lambda *args: sync.Answer(200, b'{"tokens":[{"id":"legacy"}]}'))
+    replies = []
+
+    def delayed(method, path):
+        replies.append(person_keys.revoke(kb, tmp_path, uid, second, transports={"lab": unknown}))
+        return sync.Answer(200, b'{"tokens":[]}')
+
+    person_keys.retry_closing(kb, sync.get(kb, "lab"), SimpleNamespace(request=delayed))
+    assert replies[0]["crystals"][0]["state"] == "unknown"
+    assert dict(kb.execute("SELECT key, closing FROM computer_key WHERE id = %s", (who.id,))) == {
+        first: [], second: [lab]}
+
+
+def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
+    """a20: «Отозвать» ждёт молчащий сервер KEYS_WAIT, а не минуту обмена, спрашивает остальные в то же время и второй
+    раз, с cancel, к молчащему не идёт. «Да» и «Повторить» шлют тем же коротким путём."""
+    import threading
+    from types import SimpleNamespace
+
+    from amemo import keyfile, limits, sync
+
+    class Silent:
         def __init__(self):
-            self.revoked = []
+            self.timeout, self.asked = 60.0, []
 
-        def request(self, method, path, json_body=None):
-            if method == "POST":
-                self.revoked.append(json_body["tokens"])
-                return SimpleNamespace(status=200, json=lambda: {})
-            tokens = [{"id": "lost", "person": "some-id", "revoked_at": None},
-                      {"id": "mine", "person": "some-id", "revoked_at": None, "current": True}]
-            return SimpleNamespace(status=200, json=lambda: {"tokens": tokens})
+        def request(self, method, path, **kw):
+            both.wait(5)                                           # по очереди второй сервер сюда не придёт
+            self.asked.append((path, self.timeout))
+            raise sync.TransportError("no answer", sent=True)
 
-    t = Transport()
+    both = threading.Barrier(2)
+    ways = {"kitchen": Silent(), "lab": Silent()}
+    remotes = [SimpleNamespace(name=n, crystal=uuid.uuid4(), state=None) for n in ways]
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: remotes)
+    got = person_keys.revoke(_Conn(), None, uuid.uuid4(), keys.derive(b"\x05" * 32, "computer").id())
+    assert [c["state"] for c in got["crystals"]] == ["waiting", "waiting"]
+    assert [w.asked for w in ways.values()] == [[("/api/v1/team/tokens", limits.KEYS_WAIT)]] * 2
+    person_keys._push_all(_Conn())
+    assert [w.asked[1:] for w in ways.values()] == [[("/api/v1/sync/state", limits.KEYS_WAIT)]] * 2
+    bare = object()                                                # у транспорта теста срока может не быть
+    assert sync.within(bare, 1.0) is bare
+
+
+@pytest.mark.parametrize("body", [{}, {"tokens": None}, {"tokens": {}}, {"tokens": ""}, {"tokens": []}])
+def test_only_an_actual_empty_list_confirms_that_no_token_is_left(body):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def request(method, path, **kwargs):
+        calls.append((method, path))
+        return SimpleNamespace(status=200, json=lambda: body)
+
+    result = person_keys._close_there(_Conn(), SimpleNamespace(id=uuid.uuid4()), "K" * 43,
+                                      SimpleNamespace(request=request))
+    assert result is (body == {"tokens": []})
+    assert calls == [("GET", "/api/v1/team/tokens")]
+
+
+def test_revoke_needs_confirmation_for_every_token_of_the_lost_computer():
+    from types import SimpleNamespace
+
+    import contract
+
+    conn, remote = _Conn(), SimpleNamespace(id=uuid.uuid4())
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    laptop = team_token(conn.uid, "laptop", key=lost)
+    child = team_token(conn.uid, "child", via=laptop["id"])
+    here = team_token(conn.uid, "here", key=lost, current=True)
+    old = team_token(conn.uid, "old", key=lost, revoked_at=AT)
+    listed = {"tokens": [child, here, laptop, old], "device_invitations": []}
+    contract.component("TeamTokenList", listed)
+    ids = sorted([laptop["id"], child["id"]])
+
+    def close(reply):
+        calls = []
+
+        def request(method, path, json_body=None):
+            calls.append((method, path, json_body))
+            return SimpleNamespace(status=200, json=lambda: listed if method == "GET" else reply)
+
+        result = person_keys._close_there(conn, remote, lost, SimpleNamespace(request=request))
+        assert calls == [("GET", "/api/v1/team/tokens", None),
+                         ("POST", "/api/v1/team/tokens/revoke", {"tokens": ids})]
+        return result
+
+    full = revoked_tokens(laptop, child)
+    full["tokens"].sort(key=lambda t: t["id"], reverse=True)
+    first, second = full["tokens"]
+    first.pop("closed")
+    second["closed"] = False              # the token was already revoked when the POST arrived
+    schema = contract.response_ref("/team/tokens/revoke", "post", 200, "application/json")
+    assert schema is not None
+    contract.validate(full, schema)
+    assert close(full) is True
+    for bad in (None, [], {}, {"tokens": full["tokens"]}, {**full, "invitations_deleted": False}):
+        assert close(bad) is False, bad
+    for invalid in (None, {}, "", [], [first], [first, first], [first, None], [first, second, first],
+                    [first, {**second, "id": old["id"]}]):
+        assert close({**full, "tokens": invalid}) is False, invalid
+    for field in ("id", "person", "device", "created_at", "last_used_at", "revoked_at"):
+        partial = {k: v for k, v in second.items() if k != field}
+        assert close({**full, "tokens": [first, partial]}) is False, field
+    for change in ({"revoked_at": None, "closed": True}, {"revoked_at": "bad"}, {"revoked_at": True},
+                   {"person": "bad"}, {"last_used_at": "bad"}):
+        assert close({**full, "tokens": [first, {**second, **change}]}) is False, change
+
+
+def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
+    """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
+    «Отозвать» отвечает «закройте на его сервере», а не «закрыто»; свой токен (current) не закрывается."""
+    from types import SimpleNamespace
+
+    conn = _Conn()
+    tokens = [team_token(conn.uid, "lost"), team_token(conn.uid, "mine", current=True)]
+
+    def request(method, path, **kwargs):
+        assert (method, path) == ("GET", "/api/v1/team/tokens")
+        return SimpleNamespace(status=200, json=lambda: {"tokens": tokens, "device_invitations": []})
+
+    t = SimpleNamespace(request=request)
     remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4())
-    assert person_keys._close_there(_Conn(), remote, "K" * 43, t) == "unknown"
-    assert t.revoked == []
+    assert person_keys._close_there(conn, remote, "K" * 43, t) == "unknown"
 
 
 def test_a_forged_computer_statement_beside_a_genuine_one_is_not_stored(kb, world):

@@ -7,6 +7,9 @@
 попутно закрыло, — отмена (undo) возвращает статус и ставит пункты заново на ту же ревизию, с той же рекомендацией.
 Вердикты не удаляются: в истории видно и решение, и отмену.
 
+Так же лежит и порция прохода Каталиста (maintenance.verify, run_id): её составляет он сам, а отменяет человек тем же
+undo.
+
 Не принимаются группой: semantic (его проверяет Каталист), high_risk (ошибка дорого стоит — спецификация), edit,
 imported, divergence (решают ревизию, а не статус; их отмена небезопасна), audit и calibration (они проверяют
 вердикты, в том числе вердикты самого Каталиста: только по одному, человеком) и пункты ждущей ревизии.
@@ -14,6 +17,7 @@ imported, divergence (решают ревизию, а не статус; их о
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from . import api, authorship, lang, private, records, review
@@ -33,7 +37,7 @@ _ELIGIBLE = (
     "WHERE ri.state = 'queued' AND ri.reason <> ALL(%(not_batch)s) AND ar.review_state <> 'pending' "
     "AND a.status <> ALL(%(retired)s) AND rec.sure "
     # пункты, поставленные проходом Каталиста (его сомнения и опровержения), решает человек по одному
-    "AND ri.created_by <> 'model:keeper' "
+    f"AND NOT {authorship.keeper_sql('ri.created_by')} "
     # копия командного кристалла: решения о ней идут через сервер команды, не групповым действием здесь
     "AND NOT EXISTS (SELECT 1 FROM remote tr WHERE tr.crystal = a.crystal) "
     "AND (%(crystal)s::uuid IS NULL OR a.crystal = %(crystal)s) "
@@ -94,10 +98,12 @@ def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
     recommendation_changed — человек решает по тому, что видел, и «принять» не становится «отклонить». Каждый пункт
     проверяется заново; не подходящий — в skipped с кодом. Ответ: {batch, applied: [{item, ref, status}], skipped}."""
     _person(agent)
-    if (not isinstance(items, list) or not items or len(items) > 500
+    if (not isinstance(items, list) or not items
             or not all(isinstance(i, dict) and isinstance(i.get("item"), str)
                        and isinstance(i.get("recommendation"), str) for i in items)):
         raise api.BadRequest("items: a list of 1-500 {item, recommendation} pairs from the preview")
+    if len(items) > 500:
+        raise api.BadRequest("items: at most 500 pairs at once", code="too_many_chosen")
     try:
         shown = {str(uuid.UUID(i["item"])): str(uuid.UUID(i["recommendation"])) for i in items}
     except ValueError:
@@ -137,9 +143,117 @@ def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
     return {"batch": str(batch), "applied": applied, "skipped": skipped}
 
 
+def changed_since(conn, record_id, status: str, revision_id, at: datetime | None) -> bool:
+    """Менялась ли запись после решения: статус не тот, что оно оставило (status), сменился позже at или текст уже не
+    тот, что в ревизии revision_id (authorship.text_stands)."""
+    now, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
+                                   (record_id,)).fetchone()
+    n = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (revision_id,)).fetchone()[0]
+    return now != status or bool(changed_at and at and changed_at > at) \
+        or not authorship.text_stands(conn, record_id, n)
+
+
+@dataclass(frozen=True)
+class Decided:
+    """Решение, которое отменяют: вердикт, когда он поставлен, его пункт и статус записи до и после него."""
+    verification: uuid.UUID
+    at: datetime
+    item: uuid.UUID
+    revision: uuid.UUID
+    before: str
+    after: str
+    closed: list
+
+
+def decided(conn, batch, record=None) -> dict[uuid.UUID, list[Decided]]:
+    """Решения пакета по записям, у каждой — по порядку времени; снятое раньше по одному сюда не попадает."""
+    out: dict[uuid.UUID, list[Decided]] = {}
+    for record_id, *one in conn.execute(
+            "SELECT b.record_id, v.id, v.created_at, b.review_item_id, ri.atom_revision_id, b.status_before, "
+            "b.status_after, b.closed_items FROM review_batch_item b JOIN review_item ri ON ri.id = b.review_item_id "
+            "JOIN verification v ON v.id = b.verification_id WHERE b.batch_id = %s "
+            "AND (%s::uuid IS NULL OR b.record_id = %s) AND NOT EXISTS (SELECT 1 FROM review_item u "
+            "WHERE u.record_id = b.record_id AND u.details->>'undo_of' = v.id::text) ORDER BY v.created_at, v.id",
+            (batch, record, record)).fetchall():
+        out.setdefault(record_id, []).append(Decided(*one))
+    return out
+
+
+def _confirmed_since(conn, record_id, those: list[Decided]) -> bool:
+    """Запись подтвердили ещё раз позже этих решений («Перепроверить», другая порция), и то решение не снято: статус
+    стоит уже на нём."""
+    return conn.execute(
+        "SELECT 1 FROM verification v JOIN review_item ri ON ri.id = v.review_item_id WHERE ri.record_id = %s "
+        f"AND v.outcome = 'confirmed' AND {review.sure_sql('v')} AND v.created_at > %s AND v.id <> ALL(%s::uuid[]) "
+        "AND NOT EXISTS "
+        "(SELECT 1 FROM review_item u WHERE u.record_id = ri.record_id AND u.details->>'undo_of' = v.id::text) LIMIT 1",
+        (record_id, those[-1].at, [d.verification for d in those])).fetchone() is not None
+
+
+def _make_room(conn, revision_id, reason: str, at: datetime) -> None:
+    """Закрыть открытый пункт о том же, на его место встанет тихий (undo_of): второй открытый с той же причиной база не
+    примет, и решение осталось бы неснятым. Он там после «Перепроверить» без ответа или после отмены другого вердикта;
+    закрытый помнит свой undo_of. Вопрос человеку остаётся."""
+    row = conn.execute("SELECT id FROM review_item WHERE atom_revision_id = %s AND reason = %s AND state = ANY(%s)",
+                       (revision_id, reason, list(review.OPEN))).fetchone()
+    if row is not None and review.lane(conn, row[0]) != "person":
+        review._close(conn, row[0], "obsolete", at)
+
+
+def take_back(conn, record_id, those: list[Decided], *, agent: str) -> dict[uuid.UUID, uuid.UUID] | None:
+    """Снять решения с одной записи, в транзакции вызывающего: статус — какой был до первого, вопросы, которые решения
+    задали сами, закрыты, решённое и попутно закрытое спрашивается заново (undo_of) о нынешнем тексте. Решения одной
+    записи снимаются вместе: второе застало статус, который оставило первое. Ответ — прежний пункт → новый; None —
+    запись с тех пор меняли, подтвердили ещё раз или на вопрос решения уже ответил человек: она остаётся, как есть."""
+    records._ensure_agent(conn, agent)
+    last = records._lock(conn, "atom", record_id)
+    ids, end = [str(d.verification) for d in those], those[-1]
+    answered = conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND state = 'done' "
+                            "AND details->>'verification' = ANY(%s) LIMIT 1", (record_id, ids)).fetchone()
+    if (answered or changed_since(conn, record_id, end.after, end.revision, end.at)
+            or _confirmed_since(conn, record_id, those)):
+        return None
+    at = max(datetime.now(timezone.utc), last)
+    conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE record_id = %s AND state = ANY(%s) "
+                 "AND details->>'verification' = ANY(%s)", (at, record_id, list(review.OPEN), ids))
+    records.set_status_locked(conn, "atom", record_id, those[0].before, agent=agent, reason="review:undo", at=at)
+    # пункты ставятся на нынешнюю ревизию: переименование тега правкой не считается
+    text = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    again: dict[uuid.UUID, uuid.UUID] = {}
+    for one in those:
+        old = [one.item, *(one.closed or [])]
+        asked = {r[0]: r[1:] for r in conn.execute("SELECT id, reason, details, changeset_id FROM review_item "
+                                                   "WHERE id = ANY(%s::uuid[])", (old,)).fetchall()}
+        for item in old:
+            if item not in asked:
+                continue
+            reason, details, changeset = asked[item]
+            if item == one.item:
+                _make_room(conn, text, reason, at)
+            made = review.insert_item(conn, "atom", record_id, text, reason, changeset_id=changeset,
+                                      details={**(details or {}), "undo_of": str(one.verification)}, agent=agent, at=at)
+            if made:
+                again[item] = made["id"]
+        if one.item in again:
+            conn.execute("UPDATE review_batch_item SET reopened_item = %s WHERE verification_id = %s",
+                         (again[one.item], one.verification))
+    return again
+
+
+def _advise_again(conn, item, again) -> None:
+    """Та же рекомендация на новом пункте: человек видит её снова."""
+    conn.execute(
+        "INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason, place, "
+        "state, decided_at) SELECT %s, v.run_id, n.id, n.atom_revision_id, v.kind, v.recommend, v.sure, v.reason, "
+        "v.place, 'published', now() FROM catalyst_verdict v JOIN review_item n ON n.id = %s "
+        "WHERE v.review_item_id = %s AND v.kind = 'recommendation' AND v.state = 'published' "
+        "ORDER BY v.created_at DESC LIMIT 1", (uuid7(), again, item))
+
+
 def undo(conn, batch_id, *, agent: str) -> dict:
-    """Отменить групповое решение: вернуть статусы записей, которые с тех пор не менялись, и поставить их пункты
-    заново. Ответ: {batch, undone: [{item, ref, reopened}], skipped: [{item, code}]}."""
+    """Отменить групповое решение человека или порцию прохода Каталиста (maintenance.verify): вернуть статусы записей,
+    которые с тех пор не менялись, и поставить их пункты заново. Изменённая остаётся, как есть, и названа.
+    Ответ: {batch, undone: [{item, ref, reopened}], skipped: [{item, ref, code}]}."""
     _person(agent)
     try:
         batch = uuid.UUID(str(batch_id))
@@ -150,55 +264,22 @@ def undo(conn, batch_id, *, agent: str) -> dict:
         raise api.Missing(f"no group decision {batch}")
     if row[0] is not None:
         raise api.Conflict(f"the group decision {batch} is already undone", code="already_undone")
-    rows = conn.execute(
-        "SELECT b.review_item_id, b.verification_id, b.record_id, b.status_before, b.status_after, b.closed_items, "
-        "ri.reason, ri.atom_revision_id, ri.details, ri.changeset_id, v.created_at "
-        "FROM review_batch_item b JOIN review_item ri ON ri.id = b.review_item_id "
-        "JOIN verification v ON v.id = b.verification_id WHERE b.batch_id = %s ORDER BY ri.created_at, ri.id",
-        (batch,)).fetchall()
     undone, skipped = [], []
-    for item, verification, record_id, before, after, closed, reason, revision_id, details, changeset, at in rows:
-        with conn.transaction():
-            records._ensure_agent(conn, agent)
-            last = records._lock(conn, "atom", record_id)
-            now = max(datetime.now(timezone.utc), last)
-            status, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
-                                              (record_id,)).fetchone()
-            current = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
-            # a tag rename, before the decision or after it, is not a change of the record: the text revision under
-            # the current head must be the text revision under the item's revision
-            text = authorship.text_head(conn, record_id)
-            decided = conn.execute(
-                f"SELECT {authorship.text_revision_sql('r.atom_id', 'r.n')} FROM atom_revision r WHERE r.id = %s",
-                (revision_id,)).fetchone()
-            if status != after or (changed_at and changed_at > at) or current is None or text is None \
-                    or decided is None or text[0] != decided[0]:
-                skipped.append({"item": str(item), "code": "changed_since"})
-                continue
-            revision_id = current[0]                        # the items come back on the current revision
-            records.set_status_locked(conn, "atom", record_id, before, agent=agent, reason="review:undo", at=now)
-            again = review.insert_item(conn, "atom", record_id, revision_id, reason, changeset_id=changeset,
-                                       details={**(details or {}), "undo_of": str(verification)}, agent=agent, at=now)
-            reopened = [again["id"]] if again else []
-            for old in closed or []:
-                o = conn.execute("SELECT reason, details, changeset_id FROM review_item WHERE id = %s",
-                                 (old,)).fetchone()
-                extra = review.insert_item(conn, "atom", record_id, revision_id, o[0], changeset_id=o[2],
-                                           details={**(o[1] or {}), "undo_of": str(verification)}, agent=agent, at=now)
-                if extra:
-                    reopened.append(extra["id"])
-            if again:
-                # та же рекомендация на новом пункте: человек видит её снова
-                conn.execute(
-                    "INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, "
-                    "reason, place, state, decided_at) SELECT %s, run_id, %s, revision_id, kind, recommend, sure, "
-                    "reason, place, 'published', now() FROM catalyst_verdict WHERE review_item_id = %s "
-                    "AND kind = 'recommendation' AND state = 'published' ORDER BY created_at DESC LIMIT 1",
-                    (uuid7(), again["id"], item))
-                conn.execute("UPDATE catalyst_verdict SET revision_id = %s WHERE review_item_id = %s",
-                             (revision_id, again["id"]))
-                conn.execute("UPDATE review_batch_item SET reopened_item = %s WHERE batch_id = %s "
-                             "AND review_item_id = %s", (again["id"], batch, item))
-            undone.append({"item": str(item), "ref": f"atm:{record_id}", "reopened": [str(i) for i in reopened]})
+    for record_id, those in decided(conn, batch).items():
+        try:
+            with conn.transaction():
+                again = take_back(conn, record_id, those, agent=agent)
+                for one in those if again else ():
+                    if one.item in again:
+                        _advise_again(conn, one.item, again[one.item])
+        except records.RecordError:            # прежний статус записи больше не подходит
+            again = None
+        for one in those:
+            who = {"item": str(one.item), "ref": f"atm:{record_id}"}
+            if again is None:
+                skipped.append({**who, "code": "changed_since"})
+            else:
+                made = [again[i] for i in (one.item, *(one.closed or [])) if i in again]
+                undone.append({**who, "reopened": [str(i) for i in made]})
     conn.execute("UPDATE review_batch SET undone_at = now() WHERE id = %s", (batch,))
     return {"batch": str(batch), "undone": undone, "skipped": skipped}

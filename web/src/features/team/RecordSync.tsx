@@ -1,18 +1,19 @@
-// A record of a team crystal on its page: its state when it is not ordinary (not sent, waits for the server, not
-// accepted with the server's reason, went apart — compared on the screen «Версии» —, not on the server) with what the person can do, and what writing it
-// allows now (a reader writes nothing; without the server, records the server knows do not change).
+// A record of a team crystal on its page: what its server refused, with the reason, or does not have any more, and what
+// the person can do about it; and what writing it allows now (a reader writes nothing; without the server, records the
+// server knows do not change). Every other state of the exchange passes by itself and is told in the lists.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
-import { Icon } from "../../ui/icons";
+import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
+import { Leaving } from "../../ui/Leaving";
+import { More } from "../../ui/More";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
-import { RecordMark, recordTip } from "./marks";
+import { RecordMark, recordTip, refusal } from "./marks";
 import { RawDetails } from "./RawDetails";
-import { type Remote, useRemoteOf, writeGate } from "./state";
-import { readable, teamError } from "./words";
+import { useRemoteOf, writeGate } from "./state";
+import { teamError } from "./words";
 import "./team.css";
 
 /** The team side of a record: its crystal's remote, its own state, and what writing allows now. */
@@ -27,31 +28,16 @@ export function useRecordTeam(ref: string, crystalId: string | null | undefined)
   return { remote, rec, read: gate.read, change };
 }
 
-/** The sentence that says why a change cannot be made now. */
-export function gateText(t: (k: string) => string, why: string | null): string {
-  return why && why !== "reader" ? t(`team.record.${why}`) : "";
-}
-
 export function RecordSyncBanner({
   recordRef,
-  label,
   crystal,
-  remote,
   rec,
-  why,
   onEdit,
-  onCompare,
 }: {
   recordRef: string;
-  label: string;
   crystal: { id: string; name: string };
-  remote: Remote | null;
   rec: ReturnType<typeof useRecordTeam>["rec"];
-  /** Why changes cannot be made now (gate), or null. */
-  why: string | null;
   onEdit: () => void;
-  /** «Сравнить» of a record that went apart: the screen «Версии». */
-  onCompare: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -59,14 +45,20 @@ export function RecordSyncBanner({
   const [failure, setFailure] = useState("");
   const [moving, setMoving] = useState(false);
   const [status, setStatus] = useState("");
-  if (!remote || (!rec && !why) || why === "reader") return null;
+  if (rec?.state !== "rejected" && rec?.state !== "lost") return null;
+  const refused = rec.state === "rejected";
 
-  const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
+  const resend = async () => {
     setBusy(true);
     setFailure("");
     try {
-      await remoteApi.sync(crystal.id, body);
-      setStatus(done);
+      if (refused) {
+        await remoteApi.sync(crystal.id, { action: "resend", refs: [recordRef] });
+        setStatus(t("team.synced"));
+      } else {
+        const answer = await remoteApi.sync(crystal.id, { action: "resend_lost" });
+        setStatus(t(stayed(answer).includes(recordRef) ? "team.do.stayed" : "team.do.resent"));
+      }
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {
@@ -76,71 +68,36 @@ export function RecordSyncBanner({
   };
 
   return (
-    <div className="recsync" data-state={rec?.state ?? why ?? undefined}>
-      {rec && (
-        <p className="recsync__line">
-          {/* rejected: the red icon only, the sentence after it says what happened */}
-          <RecordMark rec={rec} compact={rec.state === "rejected"} />
-          <span className="recsync__text">
-            {rec.state !== "rejected"
-              ? recordTip(t, rec)
-              : rec.reason && !readable(rec.reason)
-                ? t("team.record.rejected_plain")
-                : t("team.record.rejected_text", {
-                    reason: rec.reason || t("team.record.rejected_no_reason"),
-                  })}
-          </span>
-          {rec.state === "rejected" && <RawDetails text={rec.reason} />}
-        </p>
-      )}
-      {why && why !== "reader" && (
-        <p className="recsync__line recsync__why">
-          <Icon name={why === "revoked" ? "lock" : why === "detached" ? "unlink" : "cloudOff"} />
-          <span className="recsync__text">{gateText(t, why)}</span>
-        </p>
-      )}
-      {rec && (
-        <div className="recsync__acts">
-          {rec.state === "rejected" && (
-            <>
-              <Button size="sm" variant="ghost" onPress={onEdit}>
-                <Icon name="pencil" />
-                {t("team.record.edit_resend")}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                isPending={busy}
-                onPress={() => void run({ action: "resend", refs: [recordRef] }, t("team.synced"))}
-              >
-                <Icon name="upload" />
-                {t("team.record.resend")}
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => setMoving(true)}>
-                <Icon name="moveTo" />
-                {t("team.record.move_personal")}
-              </Button>
-            </>
-          )}
-          {rec.state === "diverged" && (
-            <Button size="sm" variant="ghost" onPress={onCompare}>
-              <Icon name="merge" />
-              {t("team.record.compare")}
+    <div className="recsync" data-state={rec.state}>
+      <p className="recsync__line">
+        <RecordMark rec={rec} />
+        <span className="recsync__text">{recordTip(t, rec)}</span>
+      </p>
+      {refused && <RawDetails text={refusal(t, rec).raw} />}
+      <div className="recsync__acts">
+        {refused ? (
+          <>
+            <Button size="sm" isDisabled={busy} onPress={onEdit}>
+              {t("team.record.fix")}
             </Button>
-          )}
-          {rec.state === "lost" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              isPending={busy}
-              onPress={() => void run({ action: "resend_lost" }, t("team.do.resent"))}
-            >
-              <Icon name="upload" />
-              {t("team.record.resend")}
-            </Button>
-          )}
-        </div>
-      )}
+            <More
+              deeds={[
+                { id: "resend", label: t("team.record.resend"), disabled: busy, run: () => void resend() },
+                {
+                  id: "move",
+                  label: t("team.record.move_personal"),
+                  disabled: busy,
+                  run: () => setMoving(true),
+                },
+              ]}
+            />
+          </>
+        ) : (
+          <Button size="sm" isPending={busy} onPress={() => void resend()}>
+            {t("team.record.resend")}
+          </Button>
+        )}
+      </div>
       {failure && (
         <p className="crymerge__error" role="alert">
           {failure}
@@ -149,17 +106,19 @@ export function RecordSyncBanner({
       <span role="status" className={status ? "recsync__status" : "sr-only"}>
         {status}
       </span>
-      {moving && (
-        <MoveCrystalDialog
-          records={[{ ref: recordRef, label, crystal }]}
-          count={1}
-          refs={[recordRef]}
-          onClose={() => {
-            setMoving(false);
-            refreshTeam(qc);
-          }}
-        />
-      )}
+      <Leaving>
+        {moving && (
+          <MoveCrystalDialog
+            records={[{ crystal }]}
+            count={1}
+            refs={[recordRef]}
+            onClose={() => {
+              setMoving(false);
+              refreshTeam(qc);
+            }}
+          />
+        )}
+      </Leaving>
     </div>
   );
 }

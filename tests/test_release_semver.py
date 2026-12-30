@@ -2,6 +2,7 @@
 манифест его обновлений latest.json."""
 import importlib.util
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -62,3 +63,10 @@ def test_team_docs_name_the_version_of_this_amemo_and_take_a_new_one():
     compose = release.TEAM_COMPOSE.read_text(encoding="utf-8")
     assert release.team_image_version(compose) == version
     assert release.team_image_version(release.team_image(compose, "9.8.7rc6")) == "9.8.7rc6"
+
+
+def test_team_docs_do_not_rewrite_what_is_said_about_an_older_release():
+    """team-docs меняет прежнюю версию везде. Сравнение выпусков пишется словами («0.1.0 alpha 19»), а не как в
+    командах: иначе после смены версии «сервер 0.1.0a19 этого не умеет» говорило бы о новом сервере."""
+    text = release.TEAM_DOCS.read_text(encoding="utf-8")
+    assert re.findall(r".*(?<![\w.:`])(?<!`amemo )\d+\.\d+\.\d+(?:a|b|rc)\d+.*", text) == []

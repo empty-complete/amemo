@@ -1,12 +1,13 @@
 """HTTP списка литературы (литература 8.4, lit-23b).
 
 POST /references/list — список из выбранных записей (refs), папки (folder), тега (tag), меток (keys) или текста
-статьи (text, «Из текста») или всех карточек (all: true, «Список» в «Ещё»): style, order (cited, alpha), language
+статьи (text) или всех карточек (all: true, «Список» в «Ещё»): style, order (cited, alpha), language
 (en, ru), latin («Латиницей»). Ответ — строки с текстом, HTML, LaTeX и пометками, весь список текстом и HTML и блок
-thebibliography (latex). Карточек больше
-reference_list.SYNC_MAX — 202 с работой {job}: её счёт и готовый список отдаёт GET /references/list/{id}, «Стоп» —
-POST /documents/jobs/{id}/stop (lit-7). GET /references/styles — стили для меню окна и стиль, с которым оно открывается. На сервере команды
-литература выключена (access.LOC): список — вещь своего amemo.
+thebibliography (latex). refs и keys — не больше reference_list.MAX_ASKED (413 too_large); папка и тег идут целиком.
+Карточек больше reference_list.SYNC_MAX — 202 с работой {job}: её счёт и готовый список отдаёт
+GET /references/list/{id}, «Стоп» — POST /documents/jobs/{id}/stop (lit-7). GET /references/styles — стили для меню
+окна и стиль, с которым оно открывается. На сервере команды литература выключена (access.LOC): список — вещь своего
+amemo.
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ def _refuse(e: Exception):
     if isinstance(e, styles.StyleBroken):
         return problems.Problem(422, "style_broken", str(e))
     if isinstance(e, reference_list.ListError):
-        return problems.Problem(404 if e.code == "not_found" else 400, e.code, str(e), **e.details)
+        return problems.Problem({"not_found": 404, "too_large": 413}.get(e.code, 400), e.code, str(e), **e.details)
     return None
 
 
@@ -35,11 +36,13 @@ def run(conn, body: dict, *, use: bool = True, state=None) -> dict:
     source = {k: body.get(k) for k in ("refs", "folder", "tag", "keys", "text", "all")
               if body.get(k) not in (None, [], "")}
     for name in ("refs", "keys"):
-        if name in source and (not isinstance(source[name], list) or len(source[name]) > reference_list.MAX_RECORDS):
-            raise reference_list.ListError("bad_request", f"{name}: a list of at most "
-                                           f"{reference_list.MAX_RECORDS} strings is required")
+        if name in source and not isinstance(source[name], list):
+            raise reference_list.ListError("bad_request", f"{name}: a list of strings is required")
+        if len(source.get(name, ())) > reference_list.MAX_ASKED:
+            raise reference_list.ListError("too_large", f"{name}: at most {reference_list.MAX_ASKED} strings")
     if "text" in source and (not isinstance(source["text"], str) or len(source["text"]) > TEXT_MAX):
-        raise reference_list.ListError("bad_request", f"text: at most {TEXT_MAX} characters")
+        raise reference_list.ListError("too_long" if isinstance(source["text"], str) else "bad_request",
+                                       f"text: at most {TEXT_MAX} characters")
     if source.get("all", True) is not True:
         raise reference_list.ListError("bad_request", "all: true")
     style = body.get("style")
@@ -52,7 +55,7 @@ def run(conn, body: dict, *, use: bool = True, state=None) -> dict:
                                state=state, **source)
 
 
-TEXT_MAX = 2_000_000            # знаков статьи для «Из текста»
+TEXT_MAX = 2_000_000            # знаков вставленной статьи
 
 
 def _refusing(fn):
@@ -70,7 +73,10 @@ def _refusing(fn):
 async def make_list(request: Request) -> JSONResponse:
     body = await _body(request)
     state = request.app.state.settings.state
-    out = await _call(request, _refusing(lambda conn: run(conn, body, state=state)))
+    remember = body.get("remember", True)
+    if not isinstance(remember, bool):
+        raise problems.Problem(400, "bad_request", "remember: true or false")
+    out = await _call(request, _refusing(lambda conn: run(conn, body, state=state, use=remember)))
     return JSONResponse(out, status_code=202 if "job" in out else 200)
 
 
@@ -88,8 +94,15 @@ async def list_job(request: Request) -> JSONResponse:
 
 async def list_styles(request: Request) -> JSONResponse:
     from ..cite import styles
-    return JSONResponse(await _call(request, lambda conn: {"styles": styles.choices(conn),
-                                                           "last": styles.last(conn)}))
+    language = request.query_params.get("examples")
+
+    def table(conn):
+        choices = styles.choices(conn)
+        if language in ("ru", "en"):
+            for choice in choices:
+                choice["example"] = styles.example(conn, choice, language)
+        return {"styles": choices, "last": styles.last(conn)}
+    return JSONResponse(await _call(request, table))
 
 
 ROUTES = [

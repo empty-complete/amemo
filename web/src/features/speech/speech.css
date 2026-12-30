@@ -21,21 +21,21 @@
   min-height: 2.5rem;
   border-radius: 50%;
 }
-.dictation__mic:hover,
 .dictation__mic[aria-pressed="true"] {
   background: var(--surface-secondary);
   color: var(--accent);
 }
+@media (hover: hover) {
+  .dictation__mic:hover {
+    background: var(--surface-secondary);
+    color: var(--accent);
+  }
+}
 .dictation__stop {
-  width: 0.75rem;
-  height: 0.75rem;
+  width: 10px;
+  height: 10px;
   border-radius: 0.15rem;
   background: currentColor;
-}
-/* the microphone shown while the dictation scene is up (motion.css) */
-.dictation__live {
-  display: none;
-  place-items: center;
 }
 .dictation__mic:disabled {
   opacity: 0.6;
@@ -47,50 +47,49 @@
 .dictation__notice {
   max-width: 27em;
 }
-.speech-settings {
+.speech__line {
+  margin: 0;
+  padding: var(--s-xs) 0;
   font-size: var(--t-label);
-  display: grid;
-  gap: 0.85rem;
-}
-.speech-settings p {
-  margin: 0;
-}
-.speech-settings__language,
-.speech-settings__custom,
-.speech-settings__models li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-.speech-settings__models {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.speech-settings__models li {
-  padding: 0.5rem 0;
-  border-top: 1px solid var(--border);
-}
-.speech-settings__models small {
-  display: block;
-}
-.speech-settings__custom label {
-  display: grid;
-  gap: 0.3rem;
-  flex: 1;
-  min-width: min(100%, 14rem);
-}
-.speech-settings__custom input {
-  width: 100%;
-}
-.speech-settings__name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-3xs);
 }
 .dictation__micwrap {
   position: relative;
   display: inline-grid;
+}
+
+.speech-facts {
+  display: grid;
+  gap: var(--s-xs);
+  padding-block: var(--s-sm);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+}
+.speech-facts strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.speech-facts .infotip {
+  margin-inline-start: var(--s-2xs);
+}
+.speech-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-xs);
+  font-variant-numeric: tabular-nums;
+}
+@container settings (max-width: 29.99rem) {
+  .setitem:has(.speech-progress) :is(.setitem__text, .setitem__sub) {
+    display: contents;
+  }
+  .setitem:has(.speech-progress) .setitem__name {
+    flex: 1;
+  }
+  .setitem .speech-progress {
+    order: 2;
+    flex-basis: 100%;
+    grid-template-columns: 1fr;
+    gap: var(--s-2xs);
+  }
 }

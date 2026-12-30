@@ -6,11 +6,13 @@
 // the link is made where the key is.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { q } from "../../../api/queries";
+import { Leaving } from "../../../ui/Leaving";
 import { useCopy } from "../../../ui/useCopy";
+import { Fault, Row } from "../Row";
 import { type KeyState, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 import "./i18n/load";
@@ -34,14 +36,17 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
   const copy = useCopy(t("identity.copy_failed"));
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (copy.message === t("identity.link_copied")) setCopied(true);
+  }, [copy.message, t]);
   // no cloud crystal here — no button: the link would be empty
-  if (keyState === "absent" || !list.data?.crystals.some((c) => c.remote)) return null;
-  const locked = keyState === "locked";
+  if (keyState !== "locked" || !list.data?.crystals.some((c) => c.remote)) return null;
   const make = async () => {
     setFailure("");
     setBusy(true);
     try {
-      setMade(await fetchLink(locked ? password : ""));
+      setMade(await fetchLink(password));
       setPassword("");
     } catch (e) {
       setFailure(keyError(e, t));
@@ -53,7 +58,7 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
     setOpen(true);
     setMade(null);
     setFailure("");
-    if (!locked) void make();
+    setCopied(false);
   };
   const close = () => {
     setOpen(false);
@@ -65,80 +70,89 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
       <Button size="sm" variant="ghost" onPress={start}>
         {t("identity.add")}
       </Button>
-      {open && (
-        <KeyDialog
-          title={t("identity.add_title")}
-          busy={busy}
-          onClose={close}
-          actions={
-            locked && !made ? (
+      <Leaving>
+        {open && (
+          <KeyDialog
+            title={t("identity.add_title")}
+            busy={busy}
+            guard={made && !copied ? t("identity.lose_link") : password ? t("identity.lose_text") : undefined}
+            onClose={close}
+            actions={(cancel) =>
+              !made ? (
+                <>
+                  <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
+                    {t("identity.cancel")}
+                  </Button>
+                  <Button size="sm" isPending={busy} isDisabled={!password} onPress={() => void make()}>
+                    {t("identity.next")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button size="sm" variant="ghost" onPress={cancel}>
+                    {t("identity.done")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    isDisabled={!made}
+                    onPress={() => made && void copy.copy(made.link, t("identity.link_copied"))}
+                  >
+                    {t("identity.copy")}
+                  </Button>
+                </>
+              )
+            }
+          >
+            {!made && (
+              <label>
+                <span className="settings__label">{t("identity.password")}</span>
+                <input
+                  className="fld"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  disabled={busy}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+            )}
+            {failure && <Fault role="alert">{failure}</Fault>}
+            {made && (
               <>
-                <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                  {t("identity.cancel")}
-                </Button>
-                <Button size="sm" isPending={busy} isDisabled={!password} onPress={() => void make()}>
-                  {t("identity.next")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant="ghost" onPress={close}>
-                  {t("identity.done")}
-                </Button>
-                <Button
-                  size="sm"
-                  isDisabled={!made}
-                  onPress={() => made && void copy.copy(made.link, t("identity.link_copied"))}
+                <Row
+                  label={t("identity.link")}
+                  tone="warning"
+                  info={t("identity.link_line", {
+                    warning: t("identity.link_warning"),
+                    page: t("identity.enter_have"),
+                    tab: t("identity.link"),
+                  })}
                 >
-                  {t("identity.copy")}
-                </Button>
+                  <input
+                    className="fld"
+                    readOnly
+                    aria-label={t("identity.add_title")}
+                    value={made.link}
+                    onFocus={(e) => e.target.select()}
+                  />
+                </Row>
+                <ul className="keydlg__list">
+                  {made.crystals.map((c) => (
+                    <li key={c.crystal}>
+                      {t(c.state === "ready" ? "identity.opens" : "identity.no_link", {
+                        crystal: c.name ?? "",
+                      })}
+                    </li>
+                  ))}
+                </ul>
+                <span role="status" className="muted">
+                  {copy.message}
+                </span>
               </>
-            )
-          }
-        >
-          {locked && !made && (
-            <label>
-              <span className="settings__label">{t("identity.password")}</span>
-              <input
-                className="fld"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                disabled={busy}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-          )}
-          {busy && !locked && <p className="muted">…</p>}
-          {failure && (
-            <p className="fielderr" role="alert">
-              {failure}
-            </p>
-          )}
-          {made && (
-            <>
-              <input
-                className="fld"
-                readOnly
-                aria-label={t("identity.add_title")}
-                value={made.link}
-                onFocus={(e) => e.target.select()}
-              />
-              <p>{t("identity.link_line")}</p>
-              <ul className="keydlg__list">
-                {made.crystals.map((c) => (
-                  <li key={c.crystal}>
-                    {c.state === "ready" ? c.name : t("identity.no_link", { crystal: c.name ?? "" })}
-                  </li>
-                ))}
-              </ul>
-              <span role="status" className="muted">
-                {copy.message}
-              </span>
-            </>
-          )}
-        </KeyDialog>
-      )}
+            )}
+          </KeyDialog>
+        )}
+      </Leaving>
     </>
   );
 }

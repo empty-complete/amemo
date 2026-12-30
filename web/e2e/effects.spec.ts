@@ -33,8 +33,9 @@ function fakeServices() {
         language: "auto",
         runtime: true,
         downloading: null,
+        download: null,
         failure: null,
-        models: [{ id: "tiny", label: "Tiny", installed: true, size_mb: 78 }],
+        models: [{ id: "tiny", label: "Tiny", name: null, installed: true, size_mb: 78 }],
       });
     if (path.endsWith("/api/v1/speech/transcribe")) return json({ text: "Проверить мачту", language: "ru" });
     if (path.endsWith("/api/v1/chat/agents") && method === "GET")
@@ -85,22 +86,32 @@ test("dictation, saving and Catalyst work, with the effects or their static form
 
   // dictation: the card turns into the scene (the spectrum is 2D; voice-ring needs WebGL2, else a plain ring)
   const card = page.locator(".thought-composer");
+  await field.fill("Утром");
   const before = await card.boundingBox();
-  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await page.getByRole("button", { name: "Сказать" }).click();
   await expect(card).toHaveAttribute("data-scene", "");
   await expect(page.locator(".fx-scene__canvas")).toBeVisible();
   await expect(page.locator(".fx-scene__ring canvas")).toHaveCount(webgl ? 1 : 0);
   await expect(page.locator(".fx-voice")).toHaveAttribute("data-state", "speaking");
-  // the text so far appears under the ring while the person speaks
-  await expect(page.locator(".fx-scene__text")).toHaveText("Проверить мачту", { timeout: 8000 });
+  const words = card.locator(".fx-scene__text");
+  await expect(words).toHaveText("Утром Проверить мачту", { timeout: 8000 });
+  await expect(field).toHaveValue("Утром");
+  await expect(card.locator(".fx-meter")).toBeVisible();
+  const line = await words.boundingBox();
+  const mic = await card.locator(".dictation__mic").boundingBox();
+  const send = await card.locator(".field-row__send").boundingBox();
+  if (!line || !mic || !send || !before) throw new Error("no dictation field");
+  expect(line.y + line.height).toBeLessThan(mic.y);
+  expect(line.width).toBeGreaterThan(before.width - 48);
+  expect(mic.x - before.x).toBeCloseTo(before.x + before.width - send.x - send.width, 0);
   expect(await card.boundingBox()).toEqual(before);
-  await page.getByRole("button", { name: "Закончить диктовку" }).click();
-  await expect(field).toHaveValue(/Проверить мачту/);
+  await page.getByRole("button", { name: "Закончить" }).click();
+  await expect(field).toHaveValue("Утром Проверить мачту");
   await expect(page.locator(".fx-scene")).toHaveCount(0);
   await expect(card).not.toHaveAttribute("data-scene");
 
   // saving: the record is saved first; the wave only with WebGL2; the next thought types at once
-  await page.locator(".thought-submit").click();
+  await page.locator(".thought-composer .field-row__send").click();
   await expect(page.locator(".capture-receipt")).toBeVisible();
   if (webgl) await expect(page.locator("main > canvas")).toHaveCount(1);
   else {
@@ -112,22 +123,22 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   // the wave goes away on its own
   await expect(page.locator("main > canvas")).toHaveCount(0, { timeout: 15000 });
 
-  // Catalyst: the orbs are 2D canvas, they draw either way; the avatar is the still crystal glyph
+  // Catalyst: one figure under the question, it turns as an outline and needs no canvas
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
-  await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "orb");
-  await expect(panel.locator(".fx-orb canvas")).toBeVisible();
-  await expect(panel.getByRole("status").filter({ hasText: /./ }).first()).toBeAttached();
-  await expect(panel.locator(".chat-header .fx-avatar")).toHaveAttribute("data-state", "working");
+  await panel.getByRole("textbox").fill("Что с мачтой?");
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.getByText("Думает…")).toBeVisible();
+  await expect(panel.locator(".cr")).toHaveCount(1);
+  await expect(panel.locator(".cr")).toHaveAttribute("data-state", "thinking");
+  await expect(panel.locator("canvas")).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
 
 test("Esc stops dictation from the scene", async ({ page }) => {
   await page.goto("./");
-  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await page.getByRole("button", { name: "Сказать" }).click();
   await expect(page.locator(".fx-scene")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("textarea[data-home-input]")).toHaveValue(/Проверить мачту/);
@@ -135,19 +146,44 @@ test("Esc stops dictation from the scene", async ({ page }) => {
 
 test("«Выключены» leaves only the static forms", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("amemo.effects", "off"));
+  // a second own crystal: its name stands in the row, where the words of dictation go
+  await page.addInitScript(() => {
+    const before = window.fetch;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await before(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (!url.pathname.endsWith("/api/v1/crystals") || !answer.ok) return answer;
+      const body = await answer.json();
+      const second = {
+        ...body.crystals[0],
+        id: "00000000-0000-4000-8000-0000000000c2",
+        name: "Стройка",
+        purpose: null,
+      };
+      return new Response(JSON.stringify({ ...body, crystals: [...body.crystals, second] }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+  });
   await page.goto("./");
-  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  const card = page.locator(".thought-composer");
+  await expect(card.locator(".crystal-target")).toBeVisible();
+  const before = await card.boundingBox();
+  await page.getByRole("button", { name: "Сказать" }).click();
   await expect(page.locator(".fx-voice")).toHaveAttribute("data-fx", "meter");
   await expect(page.locator(".fx-scene")).toHaveCount(0);
-  await page.getByRole("button", { name: "Закончить диктовку" }).click();
-  await page.locator(".thought-submit").click();
+  // nothing in the row changes its place
+  await expect(card.locator(".crystal-target")).toBeHidden();
+  expect((await card.boundingBox())?.height).toBe(before?.height);
+  await page.getByRole("button", { name: "Закончить" }).click();
+  await page.locator(".thought-composer .field-row__send").click();
   await expect(page.locator(".capture-receipt")).toBeVisible();
   await expect(page.locator("main > canvas")).toHaveCount(0);
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
-  await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "text");
-  await expect(panel.locator(".fx-avatar svg").first()).toBeVisible();
+  await panel.getByRole("textbox").fill("Что с мачтой?");
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.getByText("Думает…")).toBeVisible();
+  await expect(panel.locator(".cr svg")).toBeVisible();
   await expect(panel.locator("canvas")).toHaveCount(0);
 });

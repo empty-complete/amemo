@@ -47,6 +47,15 @@ def configure(conn, owner, body):
             ).fetchone()
         ):
             raise Refused("settings_changed", 409)
+        # A research that stands still was agreed to under the old rules and no press can move it: it ends now. One
+        # that runs or is queued ends at its next claim.
+        for (job,) in conn.execute(
+            "SELECT j.id FROM catalyst_job j JOIN catalyst_research_offer o ON o.id::text=j.context->>'offer' "
+            "WHERE j.owner=%s AND j.intent='research' AND j.state IN ('waiting_user','waiting_budget','paused') "
+            "AND o.spec->>'browser_generation' IS NOT NULL ORDER BY j.id FOR UPDATE OF j",
+            (owner,),
+        ).fetchall():
+            jobs.end(conn, job, "browser_policy_changed")
         return policy(conn, owner)
 
 
@@ -64,8 +73,29 @@ def resolve_finding(conn, registry, owner, login, origin):
     raise Refused("invalid_finding")
 
 
+def asked(conn, registry, owner, login, job):
+    """What went along with the question of a finished research: (its finding, None) or (None, its context with the
+    records as they are now)."""
+    row = jobs._row(conn, owner, job)
+    if row["intent"] != "research" or row["state"] not in jobs.TERMINAL:
+        raise Refused("invalid_transition", 409)
+    found = conn.execute(
+        "SELECT spec FROM catalyst_research_offer WHERE id=%s AND owner=%s AND login=%s",
+        (row["context"]["offer"], owner, login),
+    ).fetchone()
+    if not found:
+        raise Refused("not_found", 404)
+    origin, context = found[0]["origin"], found[0]["context"]
+    if origin:
+        return {k: v for k, v in origin.items() if k != "fingerprint"}, None
+    if not context["sources"] and context.get("documents"):
+        # the records that show the files are found again (prepare)
+        return None, {**context, "scope": {"atoms": [], "crystals": []}}
+    return None, jobs.renewed(conn, registry, owner, context) or context
+
+
 def prepare(conn, registry, owner, login, body):
-    if set(body) - {"thread", "context", "finding", "topic", "words", "cost", "action", "url", "dynamic"}:
+    if set(body) - {"thread", "context", "finding", "again", "topic", "words", "cost", "action", "url", "dynamic"}:
         raise Refused("invalid_research")
     topic, words, cost = (body.get(k) for k in ("topic", "words", "cost"))
     if (
@@ -85,10 +115,13 @@ def prepare(conn, registry, owner, login, body):
         thread = body.get("thread")
         if thread:
             chat._own_thread(conn, login, "linker", orchestrator.atom_ids([thread])[0])
-        origin = body.get("finding")
+        origin, given, again = body.get("finding"), body.get("context"), body.get("again")
+        if sum(v is not None for v in (origin, given, again)) > 1:
+            raise Refused("invalid_finding")
+        if again is not None:
+            again = orchestrator.atom_ids([again])[0]
+            origin, given = asked(conn, registry, owner, login, again)
         if origin is not None:
-            if "context" in body:
-                raise Refused("invalid_finding")
             selected = resolve_finding(conn, registry, owner, login, origin)
             src = selected["finding"]["evidence"]
             if not src:
@@ -100,7 +133,7 @@ def prepare(conn, registry, owner, login, body):
             }
             origin = {**origin, "fingerprint": selected["fingerprint"]}
         else:
-            context = jobs.normalized(body.get("context"))
+            context = jobs.normalized(given)
             context["message"] = topic
         if (
             not isinstance(context.get("sources"), list)
@@ -158,14 +191,14 @@ def prepare(conn, registry, owner, login, body):
             url=url,
             dynamic=dynamic,
             browser_generation=settings["generation"] if words or url else None,
+            **({"again": again} if again else {}),
         )
         grounds = jobs.digest(origin or [topic, context["scope"], spec["sources"]])
         spec["grounds"] = grounds
         fp = jobs.digest(spec)
         offer, status = conn.execute(
             "INSERT INTO catalyst_research_offer(id,owner,login,fingerprint,spec) VALUES (%s,%s,%s,%s,%s) "
-            "ON CONFLICT(owner,login,fingerprint) DO UPDATE SET expires_at=CASE WHEN catalyst_research_offer.status='offered' "
-            "THEN excluded.expires_at ELSE catalyst_research_offer.expires_at END RETURNING id,status",
+            "ON CONFLICT(owner,login,fingerprint) DO UPDATE SET expires_at=excluded.expires_at RETURNING id,status",
             (uuid7(), owner, login, fp, Jsonb(spec)),
         ).fetchone()
         if conn.execute(
@@ -255,17 +288,15 @@ def card_for(conn, store, docs, url: str, *, agent: str, crystal) -> str | None:
             "SELECT a.id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = %s AND k.value = %s "
             "AND k.trusted AND a.crystal = %s AND a.status <> ALL(%s) ORDER BY a.id LIMIT 1",
             (kind, key, crystal, list(cards.RETIRED))).fetchone()
+        there = row[0] if row is not None else None
     else:
-        row = conn.execute(
-            "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.kind = 'document' "
-            "AND a.crystal = %s AND a.status <> ALL(%s) AND r.payload -> 'bib' ->> 'URL' = %s ORDER BY a.id LIMIT 1",
-            (crystal, list(cards.RETIRED), value)).fetchone()
-    if row is not None:
-        return f"atm:{row[0]}"
+        there = cards_fill.by_address(conn, value, crystal)
+    if there is not None:
+        return f"atm:{there}"
     body = {"kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
     try:
         result = api.submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": body}],
-                            crystal=crystal, reason="A card for a source of a Catalyst research", routed=True)
+                            crystal=crystal, reason="A card for a source of a Catalyst research")
     except api.CheckRejected:
         return None                                # the source stays a plain address, as before
     return f"atm:{result['records'][0]['record_id']}"
@@ -306,13 +337,18 @@ def decide(conn, registry, owner, login, body):
             return {"status": "revoked"}
         selected(conn, registry, owner, login, spec)
         if status == "started":
-            if key != client:
+            if key == client:
+                jobs.inspect(conn, registry, owner, receipt["id"])
+                return receipt
+            job = conn.execute("SELECT state FROM catalyst_job WHERE id=%s", (receipt["id"],)).fetchone()
+            # a new press asks the same question again once its research is over
+            if action != "once" or (job and job[0] not in jobs.TERMINAL):
                 raise Refused("already_started", 409)
-            jobs.inspect(conn, registry, owner, receipt["id"])
-            return receipt
+        # «once» is a press of the person: an earlier skip holds back only what starts by itself
         if (
             not live
-            or conn.execute(
+            or action != "once"
+            and conn.execute(
                 "SELECT 1 FROM catalyst_research_offer WHERE owner=%s AND login=%s AND "
                 "status='skipped' AND spec->>'grounds'=%s",
                 (owner, login, spec["grounds"]),
@@ -347,7 +383,7 @@ def decide(conn, registry, owner, login, body):
             login,
             {
                 "intent": "research",
-                "client_key": client,
+                "client_key": dialogue.linked(spec["again"], client) if spec.get("again") else client,
                 "thread": spec["thread"],
                 "context": {**spec["context"], "offer": offer},
             },
@@ -414,8 +450,10 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         # whole records cut to the budget as in a question (orchestrator.fitted), after the consent check above, so
         # the consent still names the selection as chosen
         from . import resources
+        from .team import runtime
 
-        instructions = [registry.steps[k].instruction for k in ("dialectician", "research_review")]
+        own = runtime.room(conn, owner)
+        instructions = [registry.steps[k].instruction + own for k in ("dialectician", "research_review")]
         inputs, cut = orchestrator.fit(snap["inputs"], orchestrator.budget(resources.settings(conn, owner), chosen,
                                                                            instructions))
         if cut:
@@ -459,7 +497,8 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         if len(rows) != 1:
             raise Refused("one_review_required")
         sources = envelope.parents["verified"]["bibliography"]
-        refs = json.loads(raw)["findings"][0].get("citations", [])
+        original = json.loads(raw)["findings"][0]
+        refs = original.get("citations", [])
         if not isinstance(refs, list) or len(refs) > len(sources):
             raise Refused("invalid_citations")
         checked = []
@@ -481,8 +520,10 @@ def register(registry, *, connections=tariffs.candidates, store=None):
                 }
             )
         f = rows[0]
-        if checked and not json.loads(raw)["findings"][0]["evidence"]:
-            f.update(unverified=False, status="reviewed")
+        if checked and not original["evidence"]:
+            f.update(unverified=False, status=evidence.status(original["status"]))
+        if f["status"] == "reviewed":  # reserved for earlier answers checked by the service
+            f["status"] = "uncertain"
         references = [
             f"“{cite['quote']}” · atm:{cite['atom']} · v{cite['number']} [{cite['start']},{cite['end']})"
             for cite in f["evidence"]
@@ -525,7 +566,9 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         ),
     )
     instruction = files("amemo.catalyst").joinpath("roles", "researcher.md").read_text(encoding="utf-8")
-    registry.register_step("research_review", StepType("reviewer", instruction, frozenset(), review))
+    registry.register_step(
+        "research_review", StepType("reviewer", instruction + "\n" + evidence.STATUS, frozenset(), review)
+    )
     registry.dynamic_connections["research_review"] = connections
     registry.register_dialogue_intent(
         "research",

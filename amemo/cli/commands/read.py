@@ -20,12 +20,13 @@ def register(sub, options) -> None:
     p.add_argument("--class", dest="entity_class", action="append", help="deprecated: the same as --kind")
     p.add_argument("--status", action="append", help="filter by status (repeatable)")
     p.add_argument("--target", choices=("atom", "entity"),
-                   help="deprecated: entity returns only records of object kinds (project, document, …)")
+                   help="deprecated: entity returns only projects, documents, people and the like")
     p.add_argument("--limit", type=int, help="maximum results (1–100, default 10)")
     p.add_argument("--about", metavar="atm:…", help="find records about this record or its parts")
-    p.add_argument("--author", choices=("all", "mine", "agents", "keeper", "ai"),
-                   help="whose records: all (default), mine (the person of the crystal), agents (models and agents "
-                        "except Catalyst), keeper (Catalyst's own notes) or ai (agents and Catalyst)")
+    p.add_argument("--author", action="append", metavar="WHO",
+                   help="whose records (repeatable): mine (the person of the crystal), agents (models and agents "
+                        "except Catalyst), keeper (Catalyst), others (other people and unknown authors) "
+                        "or the id of a writer, such as person:anna; default: all")
 
     p = add(sub, options, "timeline", "Step 2: show recent events and links for a record.", run_timeline)
     p.add_argument("ref", metavar="REF", help="an atm: reference (ent: still resolves), or search text")
@@ -35,7 +36,7 @@ def register(sub, options) -> None:
     p.add_argument("refs", nargs="+", metavar="REF", help="atm: references (ent: still resolves), or search text")
 
     p = add(sub, options, "card", "Show the properties of a record by the profile of its kind.", run_card)
-    p.add_argument("ref", metavar="REF", help="an atm: reference or search text (searched among object kinds)")
+    p.add_argument("ref", metavar="REF", help="an atm: reference or search text")
     p.add_argument("--no-ancestors", action="store_true", help="omit ancestor information")
 
 
@@ -140,6 +141,8 @@ def _lang(value) -> str | None:
 
 
 def record_text(view: dict) -> str:
+    from ... import lang, search
+
     payload = view["payload"]
     label = _lang(payload.get("label")) or view["ref"]
     kind = payload.get("kind") or payload.get("entity_class")
@@ -150,11 +153,12 @@ def record_text(view: dict) -> str:
     if view["about"]:
         lines.append("About: " + "; ".join(f"{a['label']} ({a['ref']})" for a in view["about"]))
     summary = _lang(payload.get("summary_plain")) or _lang(payload.get("summary"))
-    body = _lang(payload.get("body"))
-    if summary and summary not in (label, body):
+    text = search.main_text(payload, lang.current())
+    said = (label, text, *(_lang(payload.get(field)) or "" for field in ("body", "description")))
+    if summary and not any(search.same_text(summary, words) for words in said):
         lines.append(summary)
-    if body:
-        lines.append(body)
+    if text:
+        lines.append(text)
     for source in view["sources"]:
         name = source.get("object_name") or source["object"]
         quote = _short(source.get("quote"), 120)
@@ -172,7 +176,7 @@ def run_card(ctx, args) -> int:
     from ... import api
 
     conn = ctx.connect()
-    card = api.card(conn, api.pick(conn, args.ref, target="entity"), ancestors=not args.no_ancestors)
+    card = api.card(conn, api.pick(conn, args.ref), ancestors=not args.no_ancestors)
     ctx.emit(card, card_text)
     return 0
 

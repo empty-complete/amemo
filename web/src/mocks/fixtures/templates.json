@@ -417,8 +417,8 @@
         "key": "codes",
         "path": "codes",
         "label": {
-          "ru": "Коды",
-          "en": "Codes"
+          "ru": "Шифр",
+          "en": "Code"
         },
         "type": "tags",
         "required": false,

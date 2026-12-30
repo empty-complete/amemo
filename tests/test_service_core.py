@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from starlette.routing import Route
 
-from amemo import __version__, bundle, db, embed, objects, private, records, review, service, settings, vocab
+from amemo import __version__, api, bundle, db, embed, objects, private, records, review, service, settings, vocab
 from amemo.canon import CanonError
 from amemo.check import CheckError
 from amemo.folders import FolderError
@@ -401,7 +401,7 @@ def test_session_without_cookie_is_the_model(serve, pg):
     assert "set-cookie" not in response.headers
     assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
                                "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False,
-                               "person": None, "role": None, "local": False, "off": []}
+                               "person": None, "role": None, "local": False, "run_port": 8767, "off": []}
 
 
 def test_session_cookie_from_own_page_makes_the_person(serve):
@@ -523,10 +523,14 @@ CLOSED_AT = datetime(2026, 11, 7, 12, 30, tzinfo=timezone.utc)
 PROBLEMS = [
     (records.RecordNotFound("atm:x: записи нет"), 404, "not_found"),
     (records.RecordError("ссылка: нужен atm:"), 400, "bad_request"),
+    (records.RecordError("ключ занят", code="key_taken"), 400, "key_taken"),
+    (api.BadRequest("refs: больше 100", code="too_many_chosen"), 400, "too_many_chosen"),
     (CheckError("пустая пачка"), 400, "bad_request"),
     (objects.ObjectError("объект: неверный путь"), 400, "bad_request"),
     (objects.ObjectError("неверный диапазон", code="invalid"), 400, "bad_request"),
     (objects.ObjectError("объекта нет", code="not_found"), 404, "not_found"),
+    (objects.ObjectError("имя файла длинное", code="too_long"), 400, "too_long"),
+    (objects.ObjectError("файл не прочитать", code="not_readable"), 422, "not_readable"),
     (objects.ObjectError("лист больше 10 000 ячеек", code="too_large"), 413, "too_large"),
     (review.ReviewError("пункт закрыт", code="closed", by="person:anna", at=CLOSED_AT), 409, "review_closed"),
     (review.ReviewError("нет права", code="forbidden"), 403, "review_forbidden"),
@@ -577,6 +581,19 @@ def test_problem_details(serve):
     issue = {"code": "x", "severity": "violation", "message": "m", "ref": "@a", "path": "label"}
     check = problems.Problem(422, "check_rejected", "пакет отклонён", issues=[issue])
     assert is_problem(serve(routes=[raising(check)]).get("/api/v1/boom"), 422, "check_rejected")["issues"] == [issue]
+
+
+def test_refusal_log_keeps_diagnostics_without_record_text(serve, caplog):
+    with caplog.at_level(logging.INFO, logger="amemo.service"):
+        missing = problems.Problem(409, "settings", "broken TOML at line 3", records=["record title"])
+        is_problem(serve(routes=[raising(missing)]).get("/api/v1/boom"), 409, "settings")
+        detail = "errors: 1; first: @a: body: record text"
+        rejected = problems.Problem(422, "check_rejected", detail)
+        reply = serve(routes=[raising(rejected)]).get("/api/v1/boom")
+        assert is_problem(reply, 422, "check_rejected")["detail"] == detail
+    assert "409 settings: broken TOML at line 3" in caplog.text
+    assert "422 check_rejected: errors: 1" in caplog.text
+    assert "record text" not in caplog.text and "record title" not in caplog.text
 
 
 def test_problem_extensions_do_not_replace_main_fields(serve):

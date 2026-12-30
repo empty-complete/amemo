@@ -1,12 +1,13 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
-import { facets, filterItems } from "../features/review/groups";
-import { db } from "./db";
+import { db, inLibrary } from "./db";
 import backups from "./fixtures/backups.json";
 import baseFx from "./fixtures/base.json";
 import objectsFx from "./fixtures/objects-b.json";
 import session from "./fixtures/session.json";
 import { problem } from "./handlers-b";
+import { facets, filterItems } from "./reviewGroups";
+import { handlersMerges, joinedText } from "./sampleMerges";
 
 const open = () => db.reviewItems.filter((i) => i.state === "queued" || i.state === "claimed");
 const ago = (iso: string) => {
@@ -46,7 +47,7 @@ const batches: Record<string, string[]> = {};
 const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у совета один id
 
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
-const documentSettings = {
+export const documentSettings = {
   docs: { path: null as string | null, exists: false, locked: false },
   search: {
     semantic: "used" as "used" | "unavailable",
@@ -101,8 +102,11 @@ export const handlersE = [
       ) as components["schemas"]["ReviewItem"][];
     const doc = p.get("object") || undefined;
     const about = p.get("about") || undefined;
+    // названная причина показывает человеку все её пункты (amemo/review_queue.py)
+    const forPerson = (it: components["schemas"]["ReviewItem"]) =>
+      it.reason !== "semantic" || Boolean(p.get("reason"));
     const visible = (it: components["schemas"]["ReviewItem"]) =>
-      who === "all" || (who === "model") === (it.reason === "semantic");
+      who === "all" || (who === "model" ? it.reason === "semantic" : forPerson(it));
     const scope = filterItems(rows, { object: doc, about });
     const filtered = scope.filter(visible);
     const offset = Number(p.get("cursor"));
@@ -113,7 +117,7 @@ export const handlersE = [
       next_cursor: offset + limit < filtered.length ? String(offset + limit) : null,
       counts: {
         total: filtered.length,
-        person: scope.filter((it) => it.reason !== "semantic").length,
+        person: scope.filter(forPerson).length,
         model: scope.filter((it) => it.reason === "semantic").length,
       },
       facets: {
@@ -232,8 +236,22 @@ export const handlersE = [
   }),
   // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
   http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
-  // «Документы и поиск» (G25): папка не задана, поиск включён, распознавание само по найденным языкам
-  http.get("/api/v1/settings/documents", () => HttpResponse.json(documentSettings)),
+  ...handlersMerges,
+  http.get("/api/v1/merges/preview", ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const survivor = q.get("survivor") ?? "";
+    const retired = q.get("retired") ?? "";
+    const view = db.views[survivor];
+    if (!view) return problem(404, "not_found");
+    const { revision, payload } = view;
+    const body = db.show ? joinedText(survivor, retired) : payload;
+    return HttpResponse.json({ survivor, retired, revision, body, same: [], differs: ["body"] });
+  }),
+  http.get("/api/v1/duplicates/candidates", () => HttpResponse.json({ items: [] })),
+  // «Документы» и «Поиск по смыслу» (G25): папка не задана, поиск включён, распознавание само по найденным языкам
+  http.get("/api/v1/settings/documents", () =>
+    HttpResponse.json(db.show ? { ...documentSettings, config: "D:\\amemo\\amemo.toml" } : documentSettings),
+  ),
   http.put("/api/v1/settings/documents", async ({ request }) => {
     const body = (await request.json()) as {
       docs?: string | null;
@@ -312,12 +330,13 @@ export const handlersE = [
   http.get("/api/v1/base", () =>
     HttpResponse.json({
       ...baseFx,
+      ...(db.show ? { amem_version: "0.1.0a20" } : {}),
       counts: {
-        atoms: db.records.length,
+        atoms: db.show ? db.records.filter((row) => inLibrary(row)).length : db.records.length,
         entities: 0,
         objects: Object.keys(db.objects).length,
         links:
-          baseFx.counts.links +
+          (db.show ? 0 : baseFx.counts.links) +
           db.graph.edges.filter((e) => e.rel !== "about" && e.rel !== "derived_from").length,
       },
       packs: [
@@ -326,10 +345,30 @@ export const handlersE = [
           ? [{ name: "mine", version: "1", digest: "sha256-c1:mine" }]
           : []),
       ],
-      review_open: open().length,
+      review_open: open().filter((i) => i.reason !== "semantic").length,
+      to_compare: open().filter((i) => i.reason === "semantic").length,
     }),
   ),
-  http.get("/api/v1/backups", () => HttpResponse.json(backups)),
+  http.get("/api/v1/backups", () => {
+    if (!db.show) return HttpResponse.json(backups);
+    return HttpResponse.json([
+      ...(db.show.snapshots ?? []),
+      ...backups.map(({ size }, i) => {
+        const created_at = new Date(Date.now() - (5 + i * 24) * 3_600_000).toISOString();
+        return { name: `amemo-${created_at.slice(0, 16).replace(":", "-")}.dump`, created_at, size };
+      }),
+    ]);
+  }),
+  http.post("/api/v1/backups/snapshot", () => {
+    if (!db.show) return;
+    const created_at = new Date().toISOString();
+    db.show.snapshots ??= [];
+    const snapshots: components["schemas"]["Backup"][] = db.show.snapshots;
+    const name = `amemo-${created_at.slice(0, 19).replaceAll(":", "-")}-${snapshots.length + 1}`;
+    snapshots.unshift({ name, created_at, kind: "snapshot" });
+    db.save();
+    return HttpResponse.json({ name, created_at, outside_files: 0, carried: 0, missing: 0 });
+  }),
   // files of the documents folder that no copy of the base holds (the page «Копии»)
   http.get("/api/v1/backups/outside", () => HttpResponse.json({ outside_files: 0 })),
 ];

@@ -1,19 +1,57 @@
 import recs from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
+import { draftText } from "./drafts";
 import {
   type Draft,
   emptyDraft,
   type FieldValue,
+  fieldsForKind,
   fromPayload,
   issuesToFields,
+  saysNothingNew,
+  storedBodies,
   type Template,
   toProposal,
   typedSlots,
+  upgraded,
+  withKind,
   withSummary,
 } from "./proposal";
 
 const T = (code: string) => (templates as Template[]).find((t) => t.code === code);
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
+
+test.each([
+  ["Новая", "Старая.\n\nЕщё абзац", "Ещё абзац"],
+  ["Новая", "Старая", "Старая"],
+  ["Старая", "Старая\n\nЕщё абзац", "Старая\n\nЕщё абзац"],
+  ["Новая", "Другое\n\nЕщё абзац", "Другое\n\nЕщё абзац"],
+])("переименование в «%s»: %s", (label, body, expected) => {
+  const base = { label: { ru: "Старая" }, kind: "note", body: { ru: body, en: "Other" } };
+  const draft = { ...fromPayload(base, T("note"), "atom", "ru"), label };
+  const { proposal } = toProposal(draft, T("note"), { base, lang: "ru" });
+  expect(proposal.payload.body).toEqual({ ru: expected, en: "Other" });
+});
+
+test("the short text that only repeated the title goes with it, in the edited language alone", () => {
+  const label = { ru: "Мачта", en: "Mast" };
+  const base = { kind: "note", label, summary_plain: { ru: "Мачта.", en: "Mast" }, body: { ru: "Отвес" } };
+  const opened = fromPayload(base, T("note"), "atom", "ru");
+  const gist = (d: Draft, over: Record<string, unknown> = base) =>
+    toProposal(d, T("note"), { recordId: "atm:x", base: over, lang: "ru" }).proposal.payload.summary_plain;
+  expect(gist({ ...opened, label: "Мачта М-2" })).toEqual({ ru: "Мачта М-2", en: "Mast" });
+  // a draft of an older amemo does not say that it repeated
+  expect(gist({ ...opened, label: "Мачта М-2", echo: undefined })).toEqual({ ru: "Мачта М-2", en: "Mast" });
+  expect(gist({ ...opened, body: "Отвес 2°" })).toEqual(base.summary_plain);
+  // one typed by hand stays, and so does one with words of its own
+  expect(gist({ ...opened, label: "Мачта М-2", summary: "Держит антенну" })).toMatchObject({
+    ru: "Держит антенну",
+  });
+  const own = { ...base, summary_plain: { ru: "Держит антенну" } };
+  const typed = { ...fromPayload(own, T("note"), "atom", "ru"), label: "Мачта М-2" };
+  expect(gist(typed, own)).toEqual(own.summary_plain);
+  expect(draftText(JSON.stringify({ ...opened, label: "Мачта М-2" })).text).toBe("# Мачта М-2\n\nОтвес");
+});
 
 test("заметка: заголовок, тело, о чём, слово автора", () => {
   const d = { ...emptyDraft("note"), label: "Проверить мачту", body: "после ветра", values: { about: [E3] } };
@@ -42,6 +80,19 @@ test("параметр: величина по пути content.values с еди�
   expect(p.content).toEqual({ values: [{ property: "relative_humidity", amount: 87, unit: "%" }] });
   expect(p.valid_from).toBe("2026-11-07");
   expect(p.body).toBeUndefined();
+});
+
+test("ссылка со словами и с частью даёт связь по названию, ссылка по адресу — нет", () => {
+  const body = "[[Мачта|верх]], [[Опора#Расчёт]], | [[Рея\\|низ]] | [[atm:0193|С-1]] |";
+  const refs = new Map([
+    ["Мачта", "atm:1"],
+    ["Опора#Расчёт", "atm:2"],
+    ["Рея", "atm:3"],
+    ["atm:0193", "atm:4"],
+  ]);
+  const d = { ...emptyDraft("note"), label: "Трос", body };
+  const { links } = toProposal(d, T("note"), { resolve: (to) => refs.get(to) });
+  expect(links.map((x) => x.dst)).toEqual(["atm:1", "atm:2", "atm:3"]);
 });
 
 test("ревизия: record_id, своё свойство в qualifiers, неизвестные поля тела сохраняются", () => {
@@ -370,4 +421,233 @@ test("an edit keeps the slot shown at opening after an interface switch; the oth
   const out2 = toProposal(e, T("note"), { recordId: "atm:y", base: ruOnly, lang: "en" }).proposal.payload;
   expect(out2.body).toEqual({ ru: "Тело\u0301 правка" });
   expect(out2.label).toEqual({ ru: "Мачта" });
+});
+
+const SOURCES = [
+  { object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1", object_version: 1, quote: "Отвес не больше 2°" },
+  { object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a2", object_version: 3 },
+];
+/** A record of before one text: its words stand in description. */
+const APART = {
+  kind: "note",
+  label: { ru: "Датчик" },
+  description: { ru: "Ёмкостный. #метео" },
+  tags: ["метео"],
+  basis: "author",
+};
+const saved = (d: Draft, base: Record<string, unknown>, code = "note") =>
+  toProposal(d, T(code), { recordId: "atm:1", base }).proposal.payload;
+
+test("a save moves the words of description into the body letter for letter and copies them nowhere", () => {
+  const { description, ...rest } = APART;
+  const d = fromPayload(APART, T("note"), "atom");
+  expect(d).toMatchObject({ summary: "", body: description.ru, slots: { label: "ru", body: "ru" } });
+  expect(saved(d, APART)).toEqual({ ...rest, body: description });
+  expect(storedBodies(APART)).toEqual([description.ru]); // its #tags are not new ones of this edit
+  const both = { ...APART, body: { ru: "Стоит на мачте.", en: "On the mast." } };
+  const e = fromPayload(both, T("note"), "atom");
+  expect(e.body).toBe("Стоит на мачте.\n\nЁмкостный. #метео");
+  const out = saved({ ...e, body: "Стоит на мачте. Ёмкостный." }, both);
+  expect(out.body).toEqual({ ru: "Стоит на мачте. Ёмкостный.", en: "On the mast.\n\nЁмкостный. #метео" });
+  expect(out).not.toHaveProperty("description");
+  // the whole text erased by the person is gone, from both places
+  const none = saved({ ...d, body: "" }, APART);
+  expect([none.body, none.description]).toEqual([undefined, undefined]);
+});
+
+test("a kind with a description of its own, and one without a text field, keep their words in place", () => {
+  const deviation = { ...APART, kind: "deviation", body: { ru: "Не прошёл." } };
+  const d = fromPayload(deviation, undefined, "atom");
+  expect(d).toMatchObject({ summary: "", body: "Не прошёл." });
+  expect(saved(d, deviation, "deviation")).toEqual(deviation);
+  const both = { ...deviation, description: { ...deviation.description, en: "Moved." } };
+  const edited = fromPayload(both, undefined, "atom", "en");
+  expect(saved({ ...edited, decided: "Replaced." }, both, "deviation")).toEqual({
+    ...both,
+    description: { ...both.description, en: "Replaced." },
+  });
+  expect(saved({ ...edited, decided: "" }, both, "deviation")).toEqual(deviation);
+  const reading = { ...APART, kind: "sensor_reading", body: { ru: "Замер вручную." } };
+  const e = fromPayload(reading, T("sensor_reading"), "atom");
+  expect(saved(e, reading, "sensor_reading")).toEqual(reading);
+});
+
+test("leaving a deviation joins the edited decision once and keeps the other language", () => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const d = fromPayload(base, undefined, "atom", "ru");
+  const note = withKind({ ...d, decided: "Заменили" }, "note", base);
+  expect(note.body).toBe("Течь\n\nЗаменили");
+  expect(note.decided).toBeUndefined();
+  for (const kind of ["note", "sensor_reading"]) {
+    const out = saved(withKind(note, kind, base), base, kind);
+    expect(out.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
+    expect(out).not.toHaveProperty("description");
+  }
+  expect(saved({ ...note, body: "Течь" }, base).body).toMatchObject({ ru: "Течь" });
+  // there and back: the words stand once, in the texts
+  const back = saved(withKind(note, "deviation", base), base, "deviation");
+  expect(back.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
+  expect(back).not.toHaveProperty("description");
+  const old = { ...d, kind: "note", decided: undefined };
+  expect(upgraded(old, base).body).toBe("Течь\n\nЗакрыли");
+  const mixed = { ...base, body: { ru: "Течь" } };
+  const english = fromPayload(mixed, undefined, "atom", "en");
+  // the text has one language: the decision in both stands at its end, where it is seen before the save
+  const changed = withKind({ ...english, decided: "Replaced" }, "note", mixed);
+  expect(changed.body).toBe("Течь\n\nЗакрыли\n\nReplaced");
+  expect(saved(changed, mixed).body).toEqual({ ru: changed.body });
+  // without the record at hand («Исходник» read anew) the words wait for it
+  const waits = withKind({ ...english, decided: "Replaced" }, "note");
+  expect(saved(waits, mixed)).toEqual(saved(changed, mixed));
+});
+
+test("a moved «Решили» goes into the texts of the revision it is saved over, and takes nothing of another", () => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const note = withKind(fromPayload(base, undefined, "atom"), "note", base);
+  const next = { ...base, body: { ru: "Течь", en: "Leak at the seam" } };
+  const out = saved(note, next);
+  expect(out.body).toEqual({ ru: "Течь\n\nЗакрыли", en: "Leak at the seam\n\nClosed" });
+  expect(out).not.toHaveProperty("description");
+  const theirs = { ...next, description: { ...base.description, ru: "Новое" } };
+  expect(saved(note, theirs).description).toEqual({ ru: "Новое" });
+});
+
+test.each([
+  ["changed", "Заменили", "Течь\n\nЗаменили"],
+  ["erased", "", "Течь"],
+])("a text joined with another's version is whole: «Решили» %s does not come back", (_, typed, ru) => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+    basis: "author",
+  };
+  const note = withKind({ ...fromPayload(base, undefined, "atom"), decided: typed }, "note", base);
+  // both changed the English text, and the own one was chosen
+  const theirs = { ...base, body: { ru: "Течь", en: "Leak at the seam" } };
+  const body = { ru, en: "Leak\n\nClosed" };
+  for (const kind of ["note", "deviation"]) {
+    const joined = { kind, body, basis: "author" };
+    const draft = fromPayload(joined, undefined, "atom", undefined, typedSlots(note), theirs);
+    expect(saved(draft, theirs, kind)).toEqual(joined);
+  }
+});
+
+test("a draft of 0.1.0a19 keeps what was typed, gets the words of description and loses their copy", () => {
+  const { ru } = APART.description;
+  const old = { ...emptyDraft("note"), label: "Датчик М-2", summary: ru, body: "Набрано", revision: 1 };
+  const out = saved(old, APART);
+  expect(out).toMatchObject({ label: { ru: "Датчик М-2" }, body: { ru: `Набрано\n\n${ru}` } });
+  expect(out).not.toHaveProperty("summary_plain");
+  expect(out).not.toHaveProperty("description");
+  expect(upgraded({ ...old, summary: "Своё" }, APART, "ru")).toMatchObject({ summary: "Своё", whole: true });
+  const now = fromPayload(APART, T("note"), "atom");
+  expect(upgraded(now, APART, "ru")).toBe(now);
+});
+
+test("the move alone is no news of a draft left behind, a letter is", () => {
+  const says = (d: Draft, now: Record<string, unknown>) =>
+    saysNothingNew(d, T("note") as Template, APART, now, () => false);
+  const d = fromPayload(APART, T("note"), "atom");
+  expect(says(d, APART)).toBe(true);
+  expect(says({ ...d, body: "Ёмкостный" }, APART)).toBe(false);
+  expect(says({ ...d, body: "Ёмкостный" }, { ...saved(d, APART), body: { ru: "Ёмкостный" } })).toBe(true);
+});
+
+/** The record a draft was begun from, the draft with its changes, and the record with all of them. */
+const WAS = {
+  kind: "note",
+  label: { ru: "Мачта" },
+  body: { ru: "Отвес #высота" },
+  tags: ["высота"],
+  sources: SOURCES,
+};
+const left = (changed: Partial<Draft> = {}): Draft => ({
+  ...fromPayload(WAS, T("note"), "atom"),
+  revision: 1,
+  label: "Мачта М-2",
+  body: "Отвес 2° #высота #Буря",
+  ...changed,
+});
+const NOW = {
+  ...WAS,
+  label: { ru: "Мачта М-2" },
+  summary_plain: { ru: "Мачта М-2" },
+  body: { ru: "Отвес 2° #высота #Буря" },
+  tags: ["высота", "буря"],
+};
+const nothingNew = (draft: Draft, now: Record<string, unknown> = NOW, there: string[] = []) => {
+  const linked = (ref: string, rel?: string) => there.includes(rel ? `${rel} ${ref}` : ref);
+  return saysNothingNew(draft, T("note") as Template, WAS, now, linked);
+};
+
+test("the bibliography of a document goes as one block, the first one with the title of the page", () => {
+  const send = (d: Draft, base: Record<string, unknown>) =>
+    toProposal(d, T("document"), { recordId: E3, base }).proposal.payload;
+  const book = { type: "book", title: "Ветер" };
+  const base = { kind: "document", label: { ru: "Ветер" }, bib: book, basis: "author" };
+  const card = { bib: { ...book, number: "14" }, en: {} };
+  const typed = { ...fromPayload(base, T("document"), "atom"), card };
+  expect(send(typed, base).bib).toEqual({ type: "book", title: "Ветер", number: "14" });
+  expect(send({ ...typed, kind: "note" }, base).bib).toEqual(book);
+  // an old document without one: its names in both languages, as they stand on the page now
+  const old = { kind: "document", label: { ru: "Акт", en: "Act" }, basis: "author" };
+  const first = { ...fromPayload(old, T("document"), "atom"), card: { bib: { type: "report" }, en: {} } };
+  expect(send({ ...first, label: "Акт 14" }, old)).toMatchObject({
+    label: { ru: "Акт 14", en: "Act" },
+    bib: { type: "report", title: "Акт 14", language: "ru" },
+    bib_en: { title: "Act" },
+  });
+  // joined with what another typed there; the same one is not named
+  const joined = { ...base, bib: { ...book, volume: "2" } };
+  expect(fromPayload(joined, T("document"), "atom", "ru", {}, base).card?.bib).toEqual(joined.bib);
+  expect(fromPayload(base, T("document"), "atom", "ru", {}, base).card).toBeUndefined();
+});
+
+test("a draft left behind says nothing new when the record has each of its changes", () => {
+  expect(nothingNew(left())).toBe(true); // with the summary and the #tag a save adds
+  // what another changed since, and the draft did not touch, is no news of the draft
+  expect(nothingNew(left(), { ...NOW, sources: [], about: [E3] })).toBe(true);
+  expect(nothingNew(left({ label: "Мачта", body: "Отвес #высота" }))).toBe(true);
+});
+
+test("a draft left behind stays for one letter, an order, a tag taken out, another kind or a link", () => {
+  expect(nothingNew(left({ label: "Мачта М-3" }))).toBe(false);
+  expect(nothingNew(left(), { ...NOW, body: { ru: "Отвес 2° #высота" } })).toBe(false);
+  expect(nothingNew(left(), { ...NOW, body: { en: NOW.body.ru } })).toBe(false);
+  expect(nothingNew(left({ sources: [...left().sources].reverse() }))).toBe(false);
+  expect(nothingNew(left({ values: { tags: [] } }))).toBe(false);
+  expect(nothingNew(left({ kind: "lesson" }))).toBe(false);
+  const picked = left({ body: "[[Отвес|О нём]]", wiki: { отвес: E3 } });
+  const now = { ...NOW, body: { ru: "[[Отвес|О нём]]" }, tags: ["высота"] };
+  expect(nothingNew(picked, now)).toBe(false);
+  expect(nothingNew(picked, now, [E3])).toBe(true);
+  expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [E3])).toBe(false);
+  expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [`answers ${E3}`])).toBe(true);
+  // a field that waits for its record
+  expect(nothingNew(left({ asked: [{ key: "k", label: "Трос", at: "values.about" }] }))).toBe(false);
+});
+
+test("a change of kind keeps both days of a stored record, and an end emptied by hand stays empty", () => {
+  const base = { label: { ru: "Обход" }, kind: "note", valid_from: "2026-11-05", valid_to: "2026-11-11" };
+  const note = T("note") as Template;
+  const parameter = T("parameter") as Template;
+  const period = parameter.form.find((f) => f.type === "period")?.key ?? "";
+  const turned = fieldsForKind(fromPayload(base, note, "atom", "ru"), note, parameter, base);
+  const as = (d: Draft, t: Template) =>
+    toProposal({ ...d, kind: t.code }, t, { base, lang: "ru" }).proposal.payload;
+  expect(as(turned, parameter)).toMatchObject({ valid_from: "2026-11-05", valid_to: "2026-11-11" });
+  const emptied = { ...turned, values: { ...turned.values, [period]: { from: "2026-11-05" } } };
+  const back = fieldsForKind(emptied, parameter, note, base);
+  expect(as(back, note)).toMatchObject({ valid_from: "2026-11-05" });
+  expect(as(back, note)).not.toHaveProperty("valid_to");
+  expect(as(fieldsForKind(back, note, parameter, base), parameter)).not.toHaveProperty("valid_to");
 });

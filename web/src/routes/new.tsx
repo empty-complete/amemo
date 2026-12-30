@@ -1,12 +1,23 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect, retainSearchParams } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { usePageName } from "../app/tabs/names";
+import { draftFor, draftKeyAt } from "../app/tabs/ownDraft";
 import { crystalParam } from "../features/crystals/choice";
+import { useDraft } from "../features/write/drafts";
 import { NewRecord } from "../features/write/NewRecord";
 
 declare module "@tanstack/history" {
   interface HistoryState {
     fromMapCard?: boolean;
   }
+}
+
+/** The tab of a new record: its title as it is typed. Apart from the editor, which is not drawn anew for it. */
+function TypedName({ of }: { of: string }) {
+  const { t } = useTranslation();
+  usePageName(useDraft(of).draft?.label?.trim() || t("edit.new_title"), "note");
+  return null;
 }
 
 export const Route = createFileRoute("/new")({
@@ -29,19 +40,30 @@ export const Route = createFileRoute("/new")({
       .optional()
       .catch(undefined),
   }),
+  // запись, начатая в папке одного кристалла, пишется в него: путь сюда берёт кристалл с собой, кроме тех, что назвали
+  // его явно (TopBar: кристалл, выбранный только для просмотра, места не меняет). У записи — кристалл той (NewRecord)
+  search: { middlewares: [retainSearchParams(["crystal"])] },
+  beforeLoad: ({ search, preload }) => {
+    if (preload || search.draft) return;
+    const draft = draftFor(search);
+    if (draft) throw redirect({ to: "/new", search: { ...search, draft }, state: true, replace: true });
+  },
   component: function NewRoute() {
     const s = Route.useSearch();
     return (
-      <NewRecord
-        about={s.about}
-        kind={s.kind}
-        related={s.related}
-        issue={s.issue}
-        folder={s.folder}
-        was={s.was}
-        answers={s.answers}
-        draft={s.draft}
-      />
+      <>
+        <TypedName of={draftKeyAt(s)} />
+        <NewRecord
+          about={s.about}
+          kind={s.kind}
+          related={s.related}
+          issue={s.issue}
+          folder={s.folder}
+          was={s.was}
+          answers={s.answers}
+          draft={s.draft}
+        />
+      </>
     );
   },
 });

@@ -1,13 +1,16 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { EffectBoundary } from "./EffectBoundary";
 import {
   effectsLevel,
+  moveMode,
   readEffectsChoice,
   resetCanvas2DProbe,
   resetWebGL2Probe,
   setEffectsChoice,
+  watchMove,
 } from "./effects";
 
 // the lazy chunks: a test says whether they draw or throw
@@ -17,13 +20,11 @@ const drawn = (name: string) => () => {
   return <canvas data-testid={name} />;
 };
 vi.mock("./lazy/DictationSceneLive", () => ({ default: drawn("dictation-scene") }));
-vi.mock("./lazy/ThinkingOrbLive", () => ({ default: drawn("thinking-orb") }));
 
 const { DictationEffect } = await import("./DictationEffect");
 const { drawFrame, stillLanes, laneCount } = await import("./spectrum");
-const { ThinkingMark } = await import("./ThinkingMark");
-const { CatalystAvatar } = await import("./CatalystAvatar");
 const { canWave, playSaveWave } = await import("./saveWave");
+const { waveAt } = await import("./fieldWave");
 
 function Broken(): never {
   throw new Error("lost context");
@@ -73,6 +74,50 @@ describe("effects setting", () => {
     setEffectsChoice("system");
     expect(localStorage.getItem("amemo.effects")).toBeNull();
     expect(effectsLevel()).toBe("calm");
+  });
+});
+
+describe("motion of the page", () => {
+  const root = document.documentElement;
+  const boot = readFileSync(resolve(process.cwd(), "public/boot.js"), "utf8");
+  afterEach(() => {
+    localStorage.removeItem("amemo.motion");
+    for (const name of ["data-move", "data-reduce-motion", "data-theme", "class"]) root.removeAttribute(name);
+  });
+
+  // the saved choice, the system asks for less motion, the test switch: the mode
+  const modes: [string | null, boolean, string | null, string][] = [
+    [null, false, null, "spring"],
+    ["all", false, null, "spring"],
+    ["calm", false, null, "calm"],
+    ["off", false, null, "fade"],
+    [null, true, null, "fade"],
+    ["all", true, null, "fade"],
+    ["calm", true, null, "fade"],
+    ["all", true, "still", "still"],
+  ];
+  it.each(modes)("choice %s, reduced %s, switch %s: %s at once", (choice, reduced, motion, mode) => {
+    reduceMotion(reduced);
+    if (choice) localStorage.setItem("amemo.effects", choice);
+    if (motion) localStorage.setItem("amemo.motion", motion);
+    new Function(boot)();
+    expect(root.dataset.move).toBe(mode);
+    expect(root.dataset.reduceMotion).toBe(mode === "fade" ? "true" : undefined);
+    // the application goes on by the same rule
+    expect(moveMode()).toBe(mode);
+  });
+
+  it("follows the setting while the page lives", () => {
+    reduceMotion(false);
+    const stop = watchMove();
+    expect(root).toHaveAttribute("data-move", "spring");
+    setEffectsChoice("off");
+    expect(root).toHaveAttribute("data-move", "fade");
+    expect(root).toHaveAttribute("data-reduce-motion", "true");
+    setEffectsChoice("calm");
+    expect(root).toHaveAttribute("data-move", "calm");
+    expect(root).not.toHaveAttribute("data-reduce-motion");
+    stop();
   });
 });
 
@@ -216,47 +261,6 @@ describe("spectrum", () => {
   });
 });
 
-describe("thinking mark", () => {
-  it("draws the orb and says the state in text", async () => {
-    render(<ThinkingMark what="searching" label="Думает…" />);
-    expect(await screen.findByTestId("thinking-orb")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Думает…");
-  });
-
-  it("shows the text indicator with effects off", () => {
-    setEffectsChoice("off");
-    render(<ThinkingMark what="searching" label="Думает…" />);
-    expect(screen.queryByTestId("thinking-orb")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Думает…");
-  });
-
-  it("shows still dots when the orb throws", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    lazyMode.throw = true;
-    const { container } = render(<ThinkingMark what="composing" label="Думает…" />);
-    await act(async () => {});
-    expect(container.querySelector(".fx-dots")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Думает…");
-  });
-});
-
-describe("Catalyst avatar", () => {
-  it("is Catalyst's crystal, decorative, with the state of the panel slot", () => {
-    // в шапке кристалл следит за Каталистом сам: ему нужен клиент запросов
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
-    const { container } = render(
-      <QueryClientProvider client={client}>
-        <CatalystAvatar size={32} state="working" />
-      </QueryClientProvider>,
-    );
-    const face = container.querySelector(".fx-avatar");
-    expect(face).toHaveAttribute("data-state", "working");
-    expect(face).toHaveAttribute("aria-hidden", "true");
-    expect(face?.querySelector("svg")).toBeInTheDocument();
-    expect(container.querySelector("canvas")).toBeNull();
-  });
-});
-
 describe("save wave", () => {
   it("runs only with «all» and WebGL2", () => {
     reduceMotion(false);
@@ -270,11 +274,31 @@ describe("save wave", () => {
     expect(canWave()).toBe(false);
   });
 
-  it("does nothing and reports so when it cannot run", async () => {
+  it("does nothing and says so when it cannot run", () => {
     setEffectsChoice("off");
     const root = document.createElement("main");
-    const run = playSaveWave(root, document.createElement("div"), new DOMRect(0, 0, 32, 32));
-    await expect(run.started).resolves.toBe(false);
+    expect(playSaveWave(root, document.createElement("form"))).toBe(false);
+    // allowed, but the drawing context does not come: the static path stays as well
+    setEffectsChoice("all");
+    reduceMotion(false);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    expect(playSaveWave(root, document.createElement("form"))).toBe(false);
     expect(root.querySelector("canvas")).toBeNull();
+  });
+
+  it("starts at the outline of the field and ends out of sight", () => {
+    const first = waveAt(0, 900, true);
+    expect(first.front).toBe(0);
+    // the line on the outline shows from the first frame: nothing waits for the band to build up
+    expect(first.line).toBeGreaterThan(0.3);
+    const last = waveAt(1, 900, true);
+    expect(last.front).toBe(900);
+    expect(last.band + last.line).toBe(0);
+    let before = -1;
+    for (let at = 0; at <= 1; at += 0.05) {
+      const { front } = waveAt(at, 900, false);
+      expect(front).toBeGreaterThan(before);
+      before = front;
+    }
   });
 });

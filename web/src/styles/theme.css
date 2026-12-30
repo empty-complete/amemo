@@ -43,9 +43,26 @@
   --press: oklch(22% 0.012 265);
   --press-ink: oklch(98.5% 0.003 265);
   --select: #e9e7e1;
+  --quiet: var(--surface-secondary);
+  /* a warning: --warn for words and for icons among them, --warn-sign for what is filled (the round sign, the circle of
+     Catalyst, a full bar), yellow in both themes; -ink is the letter on it. --bad is a fault, words and sign */
+  --warn: #8a5a00;
+  --warn-sign: #e9b04e;
+  --warn-sign-ink: #1b1b1a;
+  --bad: #b3392b;
+  --bad-ink: #ffffff;
+  --ok: var(--success);
   --mark: oklch(92% 0.09 95);
   --paper: oklch(99% 0.004 265);
-  --mark-2: oklch(95% 0.05 95);
+  /* callouts of a text (features/record/record.css): five looks, how much of the colour lies in the ground and in the
+     ground of a pressed head; the head keeps 5:1 on it */
+  --co-note: #2863ab;
+  --co-tip: #197037;
+  --co-warning: #8d5901;
+  --co-danger: #b6322d;
+  --co-quote: #5e5a53;
+  --co-share: 8%;
+  --co-share-hover: 14%;
   --fam-source: #2a78d6;
   --fam-work: #eb6834;
   --fam-object: #1baf7a;
@@ -57,20 +74,19 @@
   --map-bg-2: var(--background);
   --map-ink: var(--foreground);
   --map-muted: var(--muted);
-  /* lines of the versions picture (features/versions): mine is the ink, the others five colours that the family
-     colours of the map do not use; each keeps 3:1 against the background */
-  --lane-mine: var(--foreground);
-  --lane-1: oklch(52% 0.17 300);
-  --lane-2: oklch(54% 0.12 200);
-  --lane-3: oklch(55% 0.13 75);
-  --lane-4: oklch(53% 0.19 350);
-  --lane-5: oklch(50% 0.09 130);
 
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  /* Segoe UI by its name first: on Windows system-ui is another font in some languages of the system */
+  --font: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
   --t-meta: 0.8125rem;
   --t-label: 0.875rem;
   --t-body: 1rem;
+  /* the text of a record, in reading and in the editor: 17 px on a line of 27 */
+  --t-text: 1.0625rem;
+  --t-text-line: 1.6875rem;
+  --t-small-line: 1.375rem;
+  --text-width: 680px;
+  --text-wide: 960px;
   --t-section: 1.125rem;
   --t-title: 1.625rem;
   --s-3xs: 2px;
@@ -84,7 +100,9 @@
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --bar-h: 56px;
+  --bar-h: 2.75rem;
+  /* the ground of a row under the pointer in the frame of the program and in its menus */
+  --hover: var(--select);
 }
 
 [data-theme="dark"] {
@@ -117,9 +135,20 @@
   --press: oklch(95% 0.005 265);
   --press-ink: oklch(16% 0.01 265);
   --select: #3e3d3a;
+  --quiet: #343431;
+  --warn: #e9b04e;
+  --bad: #ef8a7d;
+  --bad-ink: #1b1b1a;
+  --ok: var(--success);
   --mark: oklch(45% 0.08 95);
   --paper: oklch(96% 0.004 265);
-  --mark-2: oklch(33% 0.05 95);
+  --co-note: #8cbaf7;
+  --co-tip: #83d494;
+  --co-warning: #f2b966;
+  --co-danger: #f4928a;
+  --co-quote: #bbb7af;
+  --co-share: 14%;
+  --co-share-hover: 20%;
   --fam-source: #3987e5;
   --fam-work: #d95926;
   --fam-object: #199e70;
@@ -130,10 +159,5 @@
   --map-bg-2: var(--background);
   --map-ink: var(--foreground);
   --map-muted: var(--muted);
-  --lane-mine: var(--foreground);
-  --lane-1: oklch(74% 0.13 300);
-  --lane-2: oklch(76% 0.1 200);
-  --lane-3: oklch(80% 0.12 80);
-  --lane-4: oklch(74% 0.15 350);
-  --lane-5: oklch(76% 0.1 130);
+  --hover: #2f2f2c;
 }

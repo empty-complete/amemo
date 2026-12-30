@@ -1,0 +1,823 @@
+/* The one grid of the settings (the kit of the design): a label at the left, its control at the right, one right edge
+   on a page. A control is a cell (one button, a list) or a line (a field, a pair of buttons); nothing else has a
+   width of its own, so nothing floats from one row to the next. The file belongs to Row.tsx, not to settings.css:
+   windows and the connection wizard draw rows too, without the settings around them. */
+:root {
+  /* a cell: one button, a list */
+  --set-btn: 10.5rem;
+  /* a line: a field, two cells with 8 px between them */
+  --set-ctl: 21.5rem;
+  /* a field, a list, a button */
+  --set-h: 2rem;
+  /* the least height of a row */
+  --set-row: 3.5rem;
+  /* the last cell of a row of a list: «…» or › */
+  --set-tail: 2rem;
+}
+@media (max-width: 40rem) {
+  :root {
+    --set-h: 2.75rem;
+  }
+}
+/* While the question is open the draft stays mounted, including fields with their own state. */
+.setdraft:not([hidden]) {
+  display: contents;
+}
+/* the rows of a window fold by the window */
+.modal__in {
+  container: window / inline-size;
+}
+
+.setfind {
+  position: relative;
+  flex: none;
+}
+.setfind > svg {
+  position: absolute;
+  inset: calc(50% - 0.5rem) auto auto 0.75rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.setfind > .fld {
+  width: 100%;
+  height: var(--set-h);
+  padding: 0 var(--s-xs) 0 2.25rem;
+}
+.setfind > .fld:not(:last-child) {
+  padding-inline-end: var(--set-h);
+}
+/* the field has one cross, ours */
+.setfind > .fld::-webkit-search-cancel-button {
+  display: none;
+}
+.setfind > button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--set-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.setfind > button:hover {
+  color: var(--foreground);
+}
+
+/* ---------- a row ---------- */
+.settings__row {
+  /* what a line takes; a narrow container changes these at the end of the file */
+  --line: var(--set-ctl);
+  --line-label: var(--set-h);
+  --line-keep: calc(var(--set-ctl) + var(--s-md));
+  --line-lift: -0.75rem;
+  /* the place of the control, and what the words under the name keep free of it */
+  --ctl: auto;
+  --keep: 0rem;
+  --lift: -0.25rem;
+  /* beside the value, under the name */
+  --at: 2 / 2;
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--set-row);
+  padding: 0.6875rem 0;
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  text-align: start;
+}
+/* a cell: one button or a list to choose from. It is taller than the name, so what stands under it comes closer */
+.settings__row:has(> .settings__ctl > :is(.button, .uisel, .uifile)) {
+  --keep: calc(var(--set-btn) + var(--s-md));
+  --lift: -0.75rem;
+}
+/* a line: a field, chips, a bar, a long list, two buttons, or words about what went wrong with the control */
+.settings__row:has(> .settings__ctl > :is(.fld, .chipfield, .uisel--line, .settings__name)),
+.settings__row:has(> .settings__ctl > .setgray[data-of="line"]),
+.settings__row:has(> .settings__ctl > :is(.docset__progress, .projbind__path, .react-aria-ComboBox)),
+.settings__row:has(> .settings__ctl > .button:not(.button--icon-only) ~ .button:not(.button--icon-only)),
+.settings__row:has(> .settings__ctl > .fielderr) {
+  --ctl: var(--line);
+  --keep: var(--line-keep);
+  --lift: var(--line-lift);
+  --at: 3 / 1 / 4 / 3;
+}
+/* a label is never cut. It has the line for itself when the control has no room beside it */
+.settings__row > .settings__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+/* The ring stands 4 px inside its button. */
+.settings__row > .settings__label:has(> .infotip:last-child) {
+  gap: var(--s-3xs);
+}
+.setitem__name > .infotip {
+  margin-inline-start: calc(var(--s-3xs) - var(--s-2xs));
+}
+.setgroup__head > .infotip {
+  margin-inline-start: calc(var(--s-3xs) - var(--s-md));
+}
+.settings__label .infotip,
+.setgroup__head .infotip,
+.setitem__name .infotip {
+  margin-block: -0.25rem;
+}
+/* the label is a sentence or a name somebody wrote: it takes two lines beside its control */
+.settings__row[data-long] > .settings__label {
+  flex: 1 1 12rem;
+}
+/* in a list of rights the control stays beside the name also on a phone */
+[data-short] > .settings__row[data-long] > .settings__label {
+  flex-basis: 8rem;
+}
+.setvalue {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings__ctl {
+  --field-height: var(--set-h);
+  display: flex;
+  flex: 0 1 var(--ctl);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  font-size: var(--t-label);
+  text-align: end;
+}
+.settings__ctl:empty {
+  display: none;
+}
+/* words in the place of a control take what the name leaves */
+.settings__row:has(> .settings__ctl > .setvalue) {
+  --ctl: 0rem;
+}
+.settings__row:has(> .settings__ctl > .setvalue) > .settings__ctl {
+  flex-grow: 1;
+}
+.settings__ctl > .setvalue {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.settings__ctl > .react-aria-ComboBox,
+.settings__ctl > .setgray[data-of="line"],
+.settings__ctl > :is(.fld, .chipfield, .uisel--line, .settings__name, .docset__progress) {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+}
+/* a path takes the line: a word about it goes under it */
+.settings__ctl > .projbind__path {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.settings__ctl > :is(.uisel, .settings__name, .react-aria-ComboBox) .fld {
+  width: 100%;
+}
+.settings__ctl > .uisel:not(.uisel--line) {
+  width: var(--set-btn);
+}
+/* a fault of the field stands under the field, and the label stays at the field */
+.settings__ctl .fielderr {
+  flex: 1 0 100%;
+  text-align: start;
+}
+.settings__row:has(> .settings__ctl > .fielderr) {
+  align-items: flex-start;
+}
+.settings__row:has(> .settings__ctl > .fielderr) > .settings__label {
+  min-height: var(--line-label);
+}
+
+/* every button of a row, of a list and of a page has one face and the width of a cell; the filled one keeps its own */
+.settings__ctl > .uifile > .button,
+:is(.settings__ctl, .setitem__act, .setgroup__act, .setpage__acts) > .button:not(.button--icon-only) {
+  min-width: var(--set-btn);
+  max-width: 100%;
+  height: var(--set-h);
+  padding: 0 var(--s-xs);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+:is(.settings__ctl, .setitem__act, .setgroup__act, .setpage__acts)
+  > .button:not(.button--icon-only, .button--primary, .button--danger) {
+  --button-bg: var(--surface);
+  --button-bg-hover: var(--select);
+  --button-bg-pressed: var(--select);
+  --button-fg: var(--foreground);
+  border: 1px solid var(--border);
+}
+/* two of them share the line; a long word takes its own room and never breaks */
+.settings__ctl:has(> .button:not(.button--icon-only) ~ .button:not(.button--icon-only))
+  > .button:not(.button--icon-only) {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+:is(.settings__ctl, .setpage__acts) > .button--icon-only {
+  width: var(--set-h);
+  min-width: 0;
+  height: var(--set-h);
+  padding: 0;
+}
+
+/* ---------- what stands under the name ---------- */
+/* one quiet line close to the name */
+.settings__hint {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: var(--lift);
+  padding-inline-end: var(--keep);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+}
+/* the one form of a fault: the red sign, then the red words */
+.setfault {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 0.375rem;
+  min-width: 0;
+  color: var(--bad);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.setfault > .infotip {
+  margin: -0.25rem;
+}
+.setfault__words {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 1.625rem);
+}
+.setfault__after {
+  color: var(--ink-2);
+}
+.setfault__after::before {
+  content: "· ";
+}
+.settings__row > .setfault {
+  flex: 1 0 100%;
+  margin-top: var(--lift);
+  padding-inline-end: var(--keep);
+}
+
+/* ---------- a row that opens a page ---------- */
+/* the whole row is the button; its arrow touches the right edge and its ground hangs out at both sides */
+.settings__row--page {
+  isolation: isolate;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+:is(.settings__row--page, .setitem--page)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -0.75rem;
+  border-radius: var(--radius);
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.settings__row--page > .setvalue {
+  margin-inline-end: -0.5rem;
+}
+.setgo {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-inline: auto -0.3125rem;
+  color: var(--muted);
+  transition: translate 340ms var(--sp-press);
+}
+@media (hover: hover) {
+  :is(.settings__row--page, .setitem--page):hover::before {
+    background: var(--quiet);
+  }
+  :is(.settings__row--page, .setitem--page):hover .setgo {
+    color: var(--foreground);
+    translate: 3px 0;
+  }
+}
+/* a row with a mark or a button of its own: only its name is the button, the place of the button is the whole row, and
+   the rest lies above it */
+.setreach {
+  min-width: 0;
+  min-height: 1.5rem;
+  margin-block: -0.125rem;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.setreach::after {
+  content: "";
+  position: absolute;
+  inset: 0 -0.75rem;
+}
+:is(.settings__row--page, .setitem--page) :is(.infotip, .setitem__act, .setitem__menu) {
+  position: relative;
+  z-index: 1;
+}
+:is(.settings__row--page, .setreach):focus-visible {
+  outline: none;
+}
+.settings__row--page:focus-visible::before,
+:is(.settings__row--page, .setitem--page):has(.setreach:focus-visible)::before {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* the words of its mark lie over the rows under it */
+:is(.settings__row--page, .setitem--page):has(.infotip[data-open]) {
+  z-index: 1;
+}
+
+/* ---------- a group of rows ---------- */
+.setgroup {
+  min-width: 0;
+  margin-top: var(--s-lg);
+}
+.setgroup:has(> .setgroup__rows:empty) {
+  display: none;
+}
+.setgroup__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-md);
+  min-height: 1.75rem;
+  margin-bottom: var(--s-3xs);
+}
+.setgroup__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.setgroup__act {
+  display: flex;
+  gap: var(--s-xs);
+  margin-inline-start: auto;
+}
+.setgroup__rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a table one only reads */
+.setgroup__rows[data-dense] > .settings__row {
+  min-height: 2.5rem;
+  padding: 0.375rem 0;
+}
+/* a block of an own look inside the group (a list, a form) */
+.setblock {
+  min-width: 0;
+  padding: var(--s-sm) 0;
+}
+/* rows bring their own height */
+.setblock:has(> .settings__row) {
+  padding-top: 0;
+}
+.setblock:empty {
+  display: none;
+}
+/* one line between two rows, none over the first and none after the last */
+.setgroup__rows > :is(.settings__row, .setblock, .setlist) ~ :is(.settings__row, .setblock, .setlist),
+.setblock > .settings__row ~ .settings__row,
+.setlist > li + li {
+  border-top: 1px solid var(--separator);
+}
+/* a group with nothing in it, a search that finds nothing: one quiet line */
+.setnone {
+  display: flex;
+  align-items: center;
+  min-height: var(--set-row);
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+
+/* ---------- a list ---------- */
+/* sign | name and one line | one button | «…». The last cell is there for every row as soon as one row has something
+   in it, so the buttons stand one under another */
+.setlist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setitem {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  min-height: var(--set-row);
+  padding: var(--s-xs) 0;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.setitem--page {
+  isolation: isolate;
+}
+.setitem__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-inline-end: var(--s-2xs);
+}
+/* a plain sign stands on a square; a mark of a program or of a kind brings its own look */
+.setitem__mark:has(> svg:only-child) {
+  border-radius: var(--radius);
+  background: var(--quiet);
+  box-shadow: inset 0 0 0 1px var(--separator);
+  color: var(--ink-2);
+}
+.setitem__text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.setitem__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.setitem__name > :is(span:first-child, .setreach) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A whole sentence must be readable before it can be corrected or forgotten. */
+.catalyst__sentences .setitem__name > span:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.setitem__note {
+  flex: none;
+  max-width: 50%;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.setitem__note:empty {
+  display: none;
+}
+.setitem__sub {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setlist--requests .setitem__sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.setitem__act {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  min-width: 0;
+  margin-inline-start: var(--s-xs);
+  color: var(--ink-2);
+}
+.setitem__act:empty {
+  display: none;
+}
+.setitem__act > :is(.button:not(.button--icon-only), .uisel) {
+  width: var(--set-btn);
+}
+.setitem__act .fld {
+  height: var(--set-h);
+}
+/* what is already so: a tick with a word in the place of the button */
+.setitem__state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  width: var(--set-btn);
+  height: var(--set-h);
+  font-weight: 600;
+}
+.setitem__state svg {
+  color: var(--ok);
+}
+.setitem__phone {
+  display: none;
+}
+.setitem__menu {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  width: var(--set-tail);
+  min-height: var(--set-tail);
+}
+:is(.setview__page, .modal__in, .setlist):is([data-tail], :has(.setitem__menu > *)) .setitem__menu {
+  display: flex;
+}
+/* Found rows end in either a control or an arrow. */
+.setview[data-find] .setview__page .setitem__menu:empty {
+  display: none;
+}
+/* the last dot ends where the line of the row ends, the place to press hangs out */
+:is(.settings__ctl, .setitem__menu, .setgroup__act, .setpage__acts)
+  > :is(.button--icon-only, .iconbtn)[aria-haspopup]:last-child {
+  translate: 0.625rem 0;
+}
+@media (max-width: 40rem) {
+  /* a finger gets 44 px, the sign keeps its size */
+  .setitem__menu > .button--icon-only::after {
+    content: "";
+    position: absolute;
+    inset: -0.375rem;
+  }
+}
+.setitem__more {
+  flex: 1 0 100%;
+  order: 2;
+  min-width: 0;
+}
+
+/* a page whose list has both buttons and «…»: every other control of the page stands in the column of those buttons.
+   data-tail: there was a «…» a moment ago, so the column stays where it is (SettingsView.tsx) */
+@container settings (min-width: 30rem) {
+  .setview__page:has(.settings__ctl > .button:not(.button--icon-only) ~ .button--icon-only[aria-haspopup])
+    .setitem__menu {
+    display: flex;
+  }
+  .setview__page:is(
+      [data-tail],
+      :has(.setitem__menu > *):has(.setitem__act > *),
+      :has(.settings__ctl > .button:not(.button--icon-only) ~ .button--icon-only[aria-haspopup])
+    )
+    :is(
+      .settings__row:not(.settings__row--page) > .settings__ctl:not(:has(> .button--icon-only:last-child)),
+      .settings__row:not(.settings__row--page) > .setvalue:last-child,
+      :is(.setpage__acts, .setgroup__act):not(:has(> .button--icon-only))
+    ) {
+    margin-inline-end: calc(var(--set-tail) + var(--s-xs));
+  }
+}
+
+/* ---------- waiting ---------- */
+/* the place of what is still read: it comes after a moment, so a quick answer shows none */
+.setgray {
+  display: block;
+  width: var(--set-btn);
+  height: var(--set-h);
+  border-radius: var(--radius);
+  background: var(--select);
+}
+.setgray[data-of="line"] {
+  width: 100%;
+}
+.setgray[data-of="switch"] {
+  width: 2.5rem;
+  height: 1.5rem;
+  border-radius: 0.75rem;
+}
+.setgray[data-of="text"] {
+  width: 9rem;
+  max-width: 100%;
+  height: 0.75rem;
+  border-radius: 0.375rem;
+}
+.setitem__text--gray {
+  display: grid;
+  gap: var(--s-xs);
+}
+.setitem__text--gray > .setgray:last-child {
+  width: 14rem;
+  max-width: 80%;
+}
+.setwait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.setwheel {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid color-mix(in oklab, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+
+/* ---------- narrow, by the container and not by the screen ---------- */
+/* a line goes under its name over the whole width, and what is wrong with it under both */
+@container settings (max-width: 37.99rem) {
+  .settings__row {
+    --line: 100%;
+    --line-label: auto;
+    --line-keep: 0rem;
+    --line-lift: 0rem;
+  }
+}
+@container window (max-width: 27.99rem) {
+  .settings__row {
+    --line: 100%;
+    --line-label: auto;
+    --line-keep: 0rem;
+    --line-lift: 0rem;
+  }
+  .setitem__name > :is(span:first-child, .setreach),
+  .setitem__sub {
+    white-space: normal;
+  }
+}
+/* a phone, a side panel */
+@container settings (max-width: 29.99rem) {
+  /* A single control keeps its cell even when the name takes the line above it. Words in the place of a control
+     have no width of their own: beside a name that grows nothing would be left for them. */
+  .settings__row:not(.settings__row--page, [data-value], :has(> .settings__ctl > .setvalue))
+    > .settings__label {
+    flex-grow: 9999;
+  }
+  .settings__ctl > :is(.button:not(.button--icon-only):only-child, .uisel:not(.uisel--line)) {
+    flex: 0 0 var(--set-btn);
+    width: var(--set-btn);
+  }
+  /* React Aria puts a template beside the list. Let the label wrap beside the control. */
+  .settings__row:not([data-long], [data-value]):has(> .settings__ctl > .uisel:not(.uisel--line))
+    > .settings__label {
+    flex-basis: 0;
+  }
+  .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .uisel),
+  .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .button:not(.button--icon-only)) {
+    --ctl: 100%;
+    --keep: 0rem;
+    --lift: 0rem;
+  }
+  /* A status can be a sentence or just two words. Fit its one button by the actual width of the words. */
+  .settings__row[data-long]:not([data-short] > *):has(
+      > .settings__label + .settings__ctl:last-child > .button:not(.button--icon-only):only-child
+    )
+    > :is(.settings__label, .settings__ctl) {
+    flex-basis: auto;
+  }
+  /* a short value stays at the right of its name, one that has no room there goes under it */
+  .settings__row[data-value] {
+    row-gap: var(--s-3xs);
+  }
+  .settings__row[data-value] > .setvalue {
+    flex: 0 1 auto;
+    max-width: 100%;
+    margin-inline-start: auto;
+    text-align: start;
+  }
+  .settings__row:has(> .setfault):has(> .settings__ctl > .button:only-child),
+  .settings__row[data-value]:has(> .settings__ctl:not(:empty)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--s-3xs);
+  }
+  /* The Pass Card count has its own three-column row. */
+  .settings__row:not([data-value]):has(> .setfault) > .settings__label,
+  .settings__row[data-value]:has(> .settings__ctl:not(:empty)):not(.teamsec__cards *) > .settings__label {
+    grid-column: 1 / -1;
+  }
+  .settings__row[data-value]:has(> .settings__ctl:not(:empty)) > .setvalue {
+    grid-area: 2 / 1;
+    margin-inline-start: 0;
+  }
+  .settings__row:has(> .setfault) > .settings__ctl:has(> .button:only-child),
+  .settings__row[data-value] > .settings__ctl {
+    grid-area: var(--at);
+  }
+  /* The weekly limit has a separate line for its sentence on wider panels (catalyst.css). */
+  .settings__row[data-value]:has(> .setvalue > .catalyst__whole):has(> .settings__ctl:not(:empty))
+    > :is(.setvalue, .settings__ctl) {
+    grid-area: 2 / auto;
+  }
+  .settings__row:has(> .setfault):has(> .settings__ctl > .button:only-child) > .settings__hint,
+  .settings__row[data-value] > :is(.settings__hint, .setfault) {
+    grid-column: 1 / -1;
+    margin-top: 0;
+    padding-inline-end: 0;
+  }
+  /* When the list of excluded kinds failed to load, its value may be an empty string. */
+  .settings__row:not(:has(> .setvalue:not(:empty))) > .settings__ctl:has(> .button:only-child) + .setfault {
+    grid-area: 2 / 1;
+    margin-top: 0;
+    padding-inline-end: 0;
+    overflow-wrap: anywhere;
+  }
+  .settings__row--page[data-value] {
+    padding-inline-end: 1.25rem;
+  }
+  .settings__row--page[data-value] > .setgo {
+    position: absolute;
+    inset: calc(50% - 0.5rem) 0 auto auto;
+  }
+  /* the button of a list goes under the name, from edge to edge; in a list of short names it stays beside */
+  .setitem__act:not([data-short] *) {
+    flex: 1 0 100%;
+    order: 1;
+    margin-inline-start: 0;
+  }
+  .setitem__act:not([data-short] *) > .button:not(.button--icon-only) {
+    flex: 1 1 0;
+    width: auto;
+  }
+  .setitem__act:not([data-short] *):has(> .setitem__state) {
+    display: none;
+  }
+  .setitem__phone:not([data-short] *) {
+    display: inline;
+  }
+  .setitem__name:has(> .setitem__note:not(:empty)) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .setitem__note {
+    max-width: 100%;
+  }
+  .setitem__name > :is(span:first-child, .setreach),
+  [data-short] .setitem__sub {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  [data-short] .setitem__mark:has(> svg:only-child) {
+    display: none;
+  }
+  /* there the other controls of the page stand in the column of its buttons too */
+  .setview__page:has([data-short] .setitem__menu > *):has([data-short] .setitem__act > *)
+    :is(
+      .settings__row:not(.settings__row--page) > .settings__ctl:not(:has(> .button--icon-only:last-child)),
+      :is(.setpage__acts, .setgroup__act):not(:has(> .button--icon-only))
+    ) {
+    margin-inline-end: calc(var(--set-tail) + var(--s-xs));
+  }
+  /* a button with «…» after it shares its cell with it */
+  .settings__ctl:has(> .button:not(.button--icon-only) + .button--icon-only:last-child) {
+    flex-basis: var(--set-btn);
+  }
+  .settings__ctl > .button:not(.button--icon-only):has(+ .button--icon-only:last-child) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .setfault__after {
+    flex: 1 0 100%;
+    padding-inline-start: 1.625rem;
+  }
+  .setfault__after::before {
+    content: "";
+  }
+}

@@ -1,8 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { connected } from "./catalyst";
+import { openSearch } from "./find";
+import { openColumn } from "./frame";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
-test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
+test.use({ storageState: stillProfile(MOCK_APP), reducedMotion: "reduce" });
 
 type Point = { x: number; y: number; z: number };
 type Graph = {
@@ -126,10 +130,11 @@ for (const mode of ["2D", "3D"]) {
   }) => {
     await page.goto("./?view=map");
     await expect(page.locator(".home canvas").first()).toBeVisible();
-    const filters = page.getByRole("button", { name: "Filters", exact: true });
-    await filters.press("Enter");
-    await chooseValue(page, selectButton(page, "Kind"), "parameter");
-    await filters.press("Enter");
+    await page.getByRole("button", { name: "Filters", exact: true }).press("Enter");
+    const filters = page.getByRole("dialog", { name: "Filters" });
+    await chooseValue(page, selectButton(filters, "Kind"), "parameter");
+    await filters.press("Escape");
+    await expect(filters).toHaveCount(0);
     await expect(page).toHaveURL(/kind=parameter/);
     const mapUrl = page.url();
     const memoryMap = page.getByRole("application");
@@ -189,8 +194,9 @@ for (const mode of ["2D", "3D"]) {
     await expectRecord(page, href);
     await sample(page, "forward-record");
     await page.locator(".wordmark").click();
-    const mapEntry = page.getByRole("link", { name: "Memory Map", exact: true });
-    await mapEntry.click();
+    const start = page.locator("textarea[data-home-input]");
+    await expect(start).toBeVisible();
+    await (await openColumn(page)).getByRole("link", { name: "Memory Map", exact: true }).click();
     await expect(page).toHaveURL(mapUrl);
     await expect(open).toHaveCount(0);
     await expect(three).toHaveAttribute("aria-pressed", "false");
@@ -199,7 +205,7 @@ for (const mode of ["2D", "3D"]) {
     const fresh = await sample(page, "fresh-home");
     expect(fresh).not.toEqual(before);
     await page.goBack();
-    await expect(mapEntry).toBeVisible();
+    await expect(start).toBeVisible();
     await page.goBack();
     await expectRecord(page, href);
     await page.goBack();
@@ -211,7 +217,7 @@ for (const mode of ["2D", "3D"]) {
     await page.goForward();
     await expectRecord(page, href);
     await page.goForward();
-    await expect(mapEntry).toBeVisible();
+    await expect(start).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(mapUrl);
     await expect(open).toHaveCount(0);
@@ -222,18 +228,19 @@ for (const mode of ["2D", "3D"]) {
 }
 
 for (const mode of ["2D", "3D"]) {
-  test(`returning from search restores the ${mode} camera and search field focus`, async ({ page }) => {
+  test(`returning from search restores the ${mode} camera and puts the keys on the map`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("./?f=source");
+    await page.goto("./?tag=метео");
     await expect(page.locator(".home canvas").first()).toBeVisible();
+    const mapUrl = page.url();
     if (mode === "3D") await page.getByRole("button", { name: "3D", exact: true }).click();
     await expect.poll(() => camera(page)).toHaveLength(mode === "3D" ? 6 : 3);
     await page.waitForTimeout(2500); // Sample after the normal-motion initial fit.
     await moveCamera(page);
-    const field = page.getByRole("search").getByRole("combobox");
-    await field.fill("amemo");
     const before = await sample(page, "before-search");
-    await field.press("Enter");
+    const field = await openSearch(page);
+    await field.fill("amemo");
+    await field.press("Shift+Enter");
     await expect(page).toHaveURL(/\/search\?/);
     await expect(page.getByRole("heading", { level: 1, name: /amemo/ })).toBeVisible();
     await expect(page.locator(".home")).toHaveCount(0);
@@ -241,11 +248,11 @@ for (const mode of ["2D", "3D"]) {
     await page.locator(".wordmark").focus();
     await revisitBeforePaint(page, mode);
     await page.goBack();
-    await expect(page).toHaveURL(/f=source/);
+    await expect(page).toHaveURL(mapUrl);
     await expect(page.locator(".home canvas").first()).toBeVisible();
     await page.waitForTimeout(2500);
     expectSameCamera(await sample(page, "back-from-search"), before);
-    await expect(field).toBeFocused();
+    await expect(page.getByRole("application")).toBeFocused();
   });
 }
 
@@ -289,30 +296,34 @@ test("a vanished selected node releases keyboard navigation on the returned Home
   await expect(open).not.toHaveAttribute("href", href);
 });
 
-test("an exact map selection opens a versioned source and Back restores the draft", async ({ page }) => {
+test("a map record goes into a question, and Back from its page restores the draft", async ({ page }) => {
+  await connected(page);
   await page.goto("./?view=map&kind=parameter");
   const map = page.getByRole("application");
   await expect(page.locator(".home canvas").first()).toBeVisible();
   await map.press("ArrowRight");
-  await map.getByRole("button", { name: "Select node" }).click();
+  await map.getByRole("button", { name: "Add to question", exact: true }).click();
   await map.getByRole("button", { name: /Ask Catalyst/ }).click();
   const panel = page.locator("#agent-chat-panel");
-  await expect(panel.getByRole("region", { name: "Message context" })).toBeVisible();
-  const field = panel.getByRole("textbox", { name: "Ask about your records" });
-  await field.fill("/open");
-  await field.press("Enter");
-  const source = panel.locator('a[href*="revision="]').first();
+  const field = panel.getByRole("textbox");
+  await expect(field).toHaveValue(/^\[\[.+\]\]$/);
+  await field.fill(`${await field.inputValue()}: is it enough?`);
+  // on a touch screen Enter alone is a new line
+  await field.press("Control+Enter");
+  const source = panel.getByRole("article", { name: "Catalyst" }).getByRole("link");
   await expect(source).toBeVisible();
-  // Pin another selection to leave a new draft in the same thread.
-  await panel.getByRole("button", { name: /close/i }).click();
-  await map.getByRole("button", { name: /Ask Catalyst/ }).click();
+  // the next question is left half written
   await field.fill("A follow-up question");
   const before = await camera(page);
+  const href = (await source.getAttribute("href")) ?? "";
   await source.click();
-  await expect(page).toHaveURL(/revision=/);
+  await expect(page).toHaveURL((url) => url.href.includes(href));
   await page.goBack();
   await expect(field).toHaveValue("A follow-up question");
   await expect.poll(() => camera(page)).toHaveLength(before.length);
   expectSameCamera(await camera(page), before);
-  await expect(map.getByRole("button", { name: "Select node" })).toHaveAttribute("aria-pressed", "true");
+  await expect(map.getByRole("button", { name: "Add to question", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

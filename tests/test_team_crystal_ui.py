@@ -7,7 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import contract
-from amemo import api, remote, settings, sync, team
+from amemo import api, crystals, remote, review, settings, sync, team
 from amemo.service import access, app as service_app, create_app
 from sync_support import doc, publish
 from test_sync_service import _dsn
@@ -28,6 +28,7 @@ def test_preview_names_the_crystal_and_role_and_does_not_spend_the_code(server_,
     body = contract.check(seen, "/join/preview", "post")
     assert body["role"] == "reader" and body["device"] is False and body["format"] == "amem.sync/1"
     assert body["crystal"] == team.crystal(kb)
+    assert body["record_count"] == crystals.get(kb, body["crystal"]["id"])["atoms"]
     assert "code" not in json.dumps(body)
     assert "version" not in body                                     # the server's version is not given away
     # код не потрачен: им по-прежнему можно войти
@@ -116,11 +117,17 @@ def test_the_plan_of_disconnecting_counts_own_records_and_disable_first_brings_t
     path = f"{V1}/crystals/{a.crystal}/sync/plan"
     mine = a.write(doc("Моя запись"), crystal=None)["records"][0]["ref"]
     publish(a, [mine[4:]])
+    a.write(doc("Запись кристалла"))
     a.exchange()
     before = contract.check(local.get(path, params={"action": "disconnect"}), "/crystals/{id}/sync/plan")
     assert before["home"] == 1 and before["copy_kept"] is True and before["unsent_count"] == 0
+    off = contract.check(local.get(path, params={"action": "disable"}), "/crystals/{id}/sync/plan")
+    assert [(h["crystal"], h["count"]) for h in off["homes"]] == [(a.personal, 1)] and before["homes"] == []
     api.crystal_sync(a.conn, a.crystal, agent=a.agent, action="disable", confirm=True, store=a.store)
     assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (mine[4:],)).fetchone()[0] == a.personal
+    # the number the window names is the number that went: neither the one that came home nor what stayed
+    left = a.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (a.crystal,)).fetchone()[0]
+    assert off["removed"] == off["records"] - 1 - left
     assert local.get(path, params={"action": "disconnect"}).json()["home"] == 0
 
 
@@ -141,6 +148,19 @@ def test_record_states_name_unsent_rejected_and_diverged_records(local, two):
     a.exchange()
     rows = local.get(f"{V1}/crystals/{a.crystal}/sync/records").json()["records"]
     assert [(r["ref"], r["state"]) for r in rows] == [(unsent, "diverged")] and rows[0]["item"]
+
+
+def test_a_refusal_names_the_code_of_each_issue_and_leaves_warnings_out():
+    from amemo import sync
+
+    kind = {"severity": "violation", "code": "kind_not_allowed", "message": "the kind is not allowed here"}
+    report = {"issues": [{"severity": "warning", "code": "label_long", "message": "a long label"}, kind, kind,
+                         {"severity": "violation", "code": "refused"}]}
+    assert sync.refusal(report) == {
+        "reason": "the kind is not allowed here; refused",
+        "issues": [{"code": "kind_not_allowed", "message": "the kind is not allowed here"},
+                   {"code": "refused", "message": ""}]}
+    assert sync.refusal(None) == {"reason": None, "issues": []}
 
 
 def test_the_publish_preview_names_the_personal_records_a_record_refers_to(local, two):
@@ -228,6 +248,8 @@ def test_a_deviation_is_copied_as_a_note_with_its_text(local, two):
     assert made.json()["kind"] == "note" and made.json()["kind_changed"] is True
     kind, payload = _copied(a, made.json()["ref"])
     assert kind == "note" and payload["body"] == {"ru": "Раз в день не успевали."}
+    # «решили» остаётся частью текста и не встаёт в пояснение вторым разом
+    assert payload["description"] == {"ru": "Раз в неделю."} and payload["summary_plain"] == payload["label"]
     assert payload["derived_from"] == [origin]
 
 
@@ -244,8 +266,9 @@ def test_a_copy_of_an_unverified_record_waits_for_review(local, two, status, mon
     made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
     assert made["status"] == "needs_review"
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (made["ref"][4:],)).fetchone()[0] == "needs_review"
-    assert a.conn.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
-                          (made["ref"][4:],)).fetchone()[0] == "audit"
+    # пункт объясняет, почему копия не проверена, но человека не спрашивает: он сам её и сделал
+    assert a.conn.execute(f"SELECT ri.reason, {review.lane_sql()} FROM review_item ri WHERE ri.record_id = %s "
+                          "AND ri.state = 'queued'", (made["ref"][4:],)).fetchall() == [("audit", "quiet")]
 
 
 @pytest.mark.parametrize("status", ["rejected", "deprecated", "superseded"])
@@ -463,6 +486,7 @@ def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg
     made = team.invite(kb, role="member")
     seen = api.remote_preview(pg2, agent=agent, url="https://team.example.org", code=made["code"])
     contract.validate(seen, "#/components/schemas/RemotePreview")
+    assert seen["record_count"] == crystals.get(kb, seen["crystal"]["id"])["atoms"]
     # the server's name, numbered when a crystal here has it already (the member's own main crystal may)
     assert seen["role"] == "member" and seen["label"].startswith(team.crystal(kb)["name"])
     assert seen["connected"] is False

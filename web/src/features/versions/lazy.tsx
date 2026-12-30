@@ -3,9 +3,8 @@
 import { lazy } from "react";
 
 const load = () => import("./Versions");
-export const VersionStrip = lazy(() => load().then((m) => ({ default: m.VersionStrip })));
-export const VersionsView = lazy(() => load().then((m) => ({ default: m.VersionsView })));
+export const Desk = lazy(() => load().then((m) => ({ default: m.Desk })));
 export const ProposalPane = lazy(() => load().then((m) => ({ default: m.ProposalPane })));
 export const CrystalSummary = lazy(() => load().then((m) => ({ default: m.CrystalSummary })));
 export const SendVersion = lazy(() => load().then((m) => ({ default: m.SendVersion })));
-export const DraftMerge = lazy(() => load().then((m) => ({ default: m.DraftMerge })));
+export const Joining = lazy(() => load().then((m) => ({ default: m.Joining })));

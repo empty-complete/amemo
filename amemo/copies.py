@@ -252,7 +252,8 @@ def _keep_file(conn, store: ObjectStore, file: Path, name: str, digest: str, obj
     _note(conn, digest, "digest", None, None, origin, by, replace=True)
 
 
-def keep(conn: psycopg.Connection, store: ObjectStore, object_id, n: int, *, by: str) -> dict:
+def keep(conn: psycopg.Connection, store: ObjectStore, object_id, n: int, *, by: str,
+         created: list | None = None) -> dict:
     """«Хранить копию». Копия уже есть — строка записывается, если её не было; байтов нигде нет — file_not_here."""
     from . import objects
     object_id = objects.object_uuid(object_id)
@@ -274,6 +275,9 @@ def keep(conn: psycopg.Connection, store: ObjectStore, object_id, n: int, *, by:
             if found is None:
                 raise CopyError(f"obj:{object_id}: the file of version {n} is not here", "file_not_here", 404)
             _keep_file(conn, store, found, name, digest, object_id, n, by=by, origin="press")
+            if created is not None:
+                at = conn.execute("SELECT kept_at FROM object_copy WHERE digest = %s", (digest,)).fetchone()
+                created.append([str(object_id), n, at[0].isoformat()])
     return {"state": "copy"}
 
 

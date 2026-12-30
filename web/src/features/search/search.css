@@ -1,99 +1,101 @@
-.search-results .page-head {
-  flex-wrap: wrap;
-  gap: var(--s-xs) var(--s-md);
-  overflow-wrap: anywhere;
+/* The page of results. What stands at the right of a row lines up in all of them. */
+.sres {
+  min-width: 0;
 }
-
-.search-tools {
+.sres__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.sres__head h1 {
+  min-width: 0;
+  font-weight: 600;
+  outline: none;
+}
+.sres__head .uifilter__btn[data-focus-visible] {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+@media (max-width: 40rem) {
+  .sres__head .uifilter__btn {
+    min-width: var(--sheet-line);
+    justify-content: center;
+  }
+  .sres__head .uifilter__btn > span {
+    display: none;
+  }
+}
+/* the number and the chips: the rows do not jump when a chip comes */
+.sres__sub {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--s-xs) var(--s-sm);
-  margin-bottom: var(--s-md);
+  gap: var(--s-xs);
 }
-
-.search-filters {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.search-tools fieldset {
-  margin: var(--s-xs) 0 0;
-  padding: 0;
-  min-width: 0;
-  border: 0;
-}
-
-.search-tools legend {
-  padding: 0;
-  margin-bottom: var(--s-xs);
-  font-size: var(--t-meta);
+.sres__count {
   color: var(--muted);
+  font-size: var(--t-label);
+  white-space: nowrap;
 }
 
-.search-tools .filters {
-  margin-bottom: var(--s-xs);
+.sres .rowgrid b {
+  font-weight: 600;
 }
-
-.search-tools .chipbtn {
-  max-width: 100%;
-  min-height: 30px;
-  height: auto;
-  overflow-wrap: anywhere;
+.sres__more {
+  margin-top: var(--s-md);
 }
-
-.search-results .row {
+/* a button of its own, apart from the rows and from «Показать ещё» */
+.sres > .far__search {
+  margin-top: var(--s-md);
+}
+.sres .sres__none {
+  max-width: none;
   grid-template-columns: minmax(0, 1fr);
 }
 
-.search-results .ttl {
-  font-weight: 500;
+/* «Фильтры» */
+.sres__menu.palette {
+  width: min(15.5rem, calc(100dvw - 2 * var(--s-sm)));
+  max-height: min(38rem, 80dvh);
 }
-
-.search-snippet {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-  font-size: var(--t-label);
+.sres__dialog {
+  outline: none;
 }
-
-.search-author {
-  font-size: var(--t-meta);
+.sres__menu .palette__opt {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.sres__menu .palette__opt > svg {
   color: var(--muted);
 }
-/* author and, with every crystal shown, the crystal of the hit */
-.search-meta {
+.sres__menu .sres__clear {
+  margin-top: var(--s-2xs);
+}
+.sres__back {
   display: flex;
   align-items: center;
-  gap: var(--s-sm);
-  min-width: 0;
-}
-
-.search-recent h2 {
-  margin: 0 0 var(--s-sm);
+  gap: var(--s-xs);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
   font-size: var(--t-label);
+  font-weight: 400;
+  cursor: pointer;
 }
-
-/* An original and its parts found together: one row, a toggle, and the parts indented under it. */
-.search-group > .search-group-toggle {
-  margin: 0 0 var(--s-xs) var(--s-md);
-  min-height: 30px;
-  height: auto;
-  max-width: calc(100% - var(--s-md));
-  overflow-wrap: anywhere;
+.sres__back[data-hovered] {
+  background: var(--surface-secondary);
 }
-
-.search-parts {
-  margin-inline-start: var(--s-md);
-  padding-inline-start: var(--s-sm);
-  border-inline-start: 2px solid var(--border);
+.sres__back[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
-
-.search-part {
-  font-size: var(--t-meta);
-  color: var(--muted);
+@media (max-width: 44rem), (pointer: coarse) {
+  .sres__back,
+  .sres__menu .palette__opt {
+    min-height: 2.75rem;
+  }
 }

@@ -188,5 +188,25 @@
     "pack": "core",
     "broader": null,
     "family": "object"
+  },
+  {
+    "code": "object",
+    "label": {
+      "ru": "объект",
+      "en": "object"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "formula",
+    "label": {
+      "ru": "формула",
+      "en": "formula"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "work"
   }
 ]

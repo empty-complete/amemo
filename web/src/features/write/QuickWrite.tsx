@@ -1,30 +1,37 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
   useEffect,
-  useId,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Dialog, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
-import { api } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
+import { api, data } from "../../api/client";
+import { ApiError, errorText, LocalError } from "../../api/errors";
 import { q } from "../../api/queries";
+import { dup } from "../../api/queries/duplicates";
+import { useOutdated } from "../../api/renew";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { Cure } from "../../ui/Cure";
 import { crystalSignals } from "../../ui/crystal/signals";
-import { InfoTip } from "../../ui/InfoTip";
+import { FirstLine, twins } from "../../ui/FirstLine";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { langOf, pickText, textLang } from "../../ui/lang";
-import { MOD } from "../../ui/platform";
+import { langOf, textLang } from "../../ui/lang";
+import { Window } from "../../ui/Window";
 import { CrystalTarget } from "../crystals/CrystalTarget";
-import { useCrystal } from "../crystals/choice";
+import { useTarget } from "../crystals/choice";
+import { FieldRow } from "../field/FieldRow";
+import { pastedFiles, sends, useEnterKey } from "../field/keys";
+import { useFieldSpeech } from "../field/useFieldSpeech";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
 import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
 import {
@@ -36,13 +43,22 @@ import {
 } from "./captureFileStore";
 import { completeSource, submitCapture, uploadCaptureFile } from "./captureSubmission";
 import { mentionMatches, useMentionKind } from "./mentionKind";
+import { captureNames, lostConnection, noteBatch, useOutboxCounts } from "./outbox";
+import { withPasted } from "./pasted";
 import {
+  captureScope,
   continuedId,
   type DeviceState,
   dropHeld,
+  dropQuickDraft,
   forgetOnDevice,
+  generationKey,
   holdOpen,
+  holdSent,
+  isSent,
+  type Named,
   newQuickDraft,
+  onTaken,
   publicDraftText,
   publicText,
   type QuickDraft,
@@ -50,19 +66,15 @@ import {
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
-import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
+import { beyondPage, pickedFor, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
-import { notFiled } from "./submitQueue";
+import { noAnswer, notFiled, remark } from "./submitQueue";
 import { useTagPool } from "./tagPool";
-import { titleOf } from "./title";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
 import "./write.css";
-import { useKindVocab } from "../crystals/kindVocab";
 
 const DEVICE_DELAY_MS = 250;
-const sessionScope = (session: { base: unknown; agent: unknown }) =>
-  JSON.stringify([session.base, session.agent]);
 
 export interface CaptureCommands {
   open: () => void;
@@ -78,25 +90,20 @@ export function QuickWrite({
   home?: {
     scope: string;
     belowComposer?: (text: string) => ReactNode;
-    onSaved: (ref: string) => void;
-    dictation: (
-      onTranscript: (text: string) => void,
-      disabled: boolean,
-      onBusyChange: (busy: boolean) => void,
-    ) => ReactNode;
+    onSaved: (ref: string, title: string, undo?: () => Promise<void>) => void;
   };
   about: string | null;
-  focusSearch: () => void;
+  /** Ctrl+K in the field of the home page; the sheet is a window, over it no search opens. */
+  focusSearch?: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { writeId: crystalId, crystal, inbox, main } = useCrystal();
-  const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
+  const { id: crystalId } = useTarget();
   const crystalNow = useRef(crystalId);
   crystalNow.current = crystalId;
   const qc = useQueryClient();
   const session = useQuery({ ...q.session(), enabled: false });
-  const scope = home?.scope ?? (session.data ? sessionScope(session.data) : undefined);
-  const newDraft = () => ({ ...newQuickDraft(about, langOf(i18n.language)), homeScope: home?.scope });
+  const scope = home?.scope ?? (session.data ? captureScope(session.data) : undefined);
+  const newDraft = () => ({ ...newQuickDraft(about, langOf(i18n.language)), homeScope: scope });
   const [draft, setDraft] = useState<QuickDraft | null>(() => {
     if (!home) return null;
     try {
@@ -106,8 +113,11 @@ export function QuickWrite({
       return (
         readQuickDrafts().find(
           (d) =>
+            !isSent(d.id) &&
+            !d.away &&
+            d.delivery !== "queued" &&
             d.homeScope === home.scope &&
-            (d.id === continued || (d.id === current && d.delivery !== "published")),
+            (d.id === continued || (d.id === current && !d.refused && d.delivery !== "published")),
         ) ?? newDraft()
       );
     } catch {
@@ -117,10 +127,11 @@ export function QuickWrite({
   const [storageError, setStorageError] = useState<"read" | "write" | null>(null);
   const [serviceError, setServiceError] = useState<{ id: string; message: string } | null>(null);
   const [notice, setNotice] = useState("");
-  const [dictating, setDictating] = useState(false);
+  const enterKeyHint = useEnterKey();
   const staging = useRef(false);
   const [addingFiles, setAddingFiles] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const wantsFocus = useRef(false);
   const sending = useRef(new Set<string>());
   // Durable copy on the device (amemo/drafts.py): writes and deletions run one after another, so a late answer
   // never brings back an older text or a forgotten draft.
@@ -129,7 +140,6 @@ export function QuickWrite({
   const onDevice = useRef(new Set<string>());
   // the generation (updated) of each draft's last confirmed device save: a deletion names exactly that one
   const generation = useRef(new Map<string, string>());
-  const generationKey = (id: string) => `amemo.device-generation:${id}`;
   function deviceGeneration(id: string) {
     try {
       return generation.current.get(id) ?? sessionStorage.getItem(generationKey(id));
@@ -142,17 +152,30 @@ export function QuickWrite({
   // with the draft for a text without letters.
   const slotOfDraft = (d: QuickDraft, text = d.text) => textLang(text, d.lang ?? i18n.language);
 
-  function writeDevice(d: QuickDraft): Promise<boolean> {
-    if (pendingSave.current?.draft.id === d.id) {
-      clearTimeout(pendingSave.current.timer);
-      pendingSave.current = null;
-    }
+  /** The copy waiting for its moment is not written any more: another write or a deletion comes instead. */
+  function unschedule(id: string) {
+    if (pendingSave.current?.draft.id !== id) return;
+    clearTimeout(pendingSave.current.timer);
+    pendingSave.current = null;
+  }
+  function skipDevice(id: string) {
+    // A delayed write can outlive the session that scheduled it.
+    const login = qc.getQueryData(q.session().queryKey);
+    if (login?.local !== false && !login?.off?.includes("drafts")) return false;
+    unschedule(id);
+    setDevice(null);
+    return true;
+  }
+  /** `saved`: the records of a thought the person has saved; without it a copy of what is being typed, a draft. */
+  function writeDevice(d: QuickDraft, saved?: Named, crystal = crystalNow.current): Promise<boolean> {
+    if (skipDevice(d.id)) return Promise.resolve(false);
+    unschedule(d.id);
     setDevice({ id: d.id, text: d.text, state: "saving" });
     // Requested, not confirmed: a deletion queued while this write runs must still follow it.
     onDevice.current.add(d.id);
     const run = deviceChain.current.then(async () => {
       try {
-        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current);
+        const updated = await saveOnDevice(d, slotOfDraft(d), crystal, saved);
         generation.current.set(d.id, updated);
         try {
           sessionStorage.setItem(generationKey(d.id), updated);
@@ -172,10 +195,7 @@ export function QuickWrite({
     return run;
   }
   function forgetDevice(id: string) {
-    if (pendingSave.current?.draft.id === id) {
-      clearTimeout(pendingSave.current.timer);
-      pendingSave.current = null;
-    }
+    unschedule(id);
     if (!onDevice.current.delete(id) && !deviceGeneration(id)) return;
     deviceChain.current = deviceChain.current.then(async () => {
       const saved = deviceGeneration(id);
@@ -194,6 +214,7 @@ export function QuickWrite({
     if (pending) void writeDevice(pending.draft);
   }
   function scheduleDevice(d: QuickDraft) {
+    if (skipDevice(d.id)) return;
     const local = d.files?.length || d.privateRemoved || !d.text.trim() || publicText(d.text) !== d.text;
     if (local) {
       setDevice(null);
@@ -213,6 +234,7 @@ export function QuickWrite({
 
   const returnTo = useRef<HTMLElement | null>(null);
   const showing = !!draft;
+  const { queued, refused } = useOutboxCounts(showing ? scope : undefined);
   useEffect(() => {
     if (showing || !returnTo.current) return;
     const origin = returnTo.current;
@@ -226,10 +248,10 @@ export function QuickWrite({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  function persist(d: QuickDraft) {
+  function persist(d: QuickDraft, select = true) {
     try {
       storeQuickDraft(d);
-      if (home) {
+      if (home && select) {
         try {
           sessionStorage.setItem(`amemo.home:${home.scope}`, d.id);
           sessionStorage.removeItem(`amemo.continue:${home.scope}`);
@@ -245,6 +267,7 @@ export function QuickWrite({
     }
   }
   function show(next: QuickDraft) {
+    if (speech.active || staging.current) return;
     if (draft && storageError === "write" && !persist(draft)) return;
     flushDevice();
     setStorageError(null);
@@ -252,25 +275,53 @@ export function QuickWrite({
     setDraft(next);
     setServiceError(null);
     setNotice("");
-    requestAnimationFrame(() => field.current?.focus());
+    wantsFocus.current = true;
   }
+  // with the render that draws the field: on a busy computer the next frame comes before it
+  useEffect(() => {
+    if (!wantsFocus.current || !field.current) return;
+    wantsFocus.current = false;
+    field.current.focus();
+  });
   const draftId = draft?.id;
   // the draft being typed stays out of the drafts list
   useEffect(() => (draftId ? holdOpen(draftId) : undefined), [draftId]);
+  // two windows do not write into one draft: from the first letter of the other one, what is here is a draft of its own.
+  // Files lie under the id of their draft, and stay with it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new listener for each draft
+  useEffect(() => {
+    if (!draftId) return;
+    return onTaken(draftId, () => {
+      if (sending.current.has(draftId)) return;
+      unschedule(draftId);
+      const { id } = newQuickDraft(null);
+      const its = { id, delivery: undefined, recover: undefined };
+      setDraft((d) => (d?.id === draftId && !d.files?.length ? { ...d, ...its } : d));
+    });
+  }, [draftId]);
   const foreignDraft = !!draft?.homeScope && draft.homeScope !== scope;
   useEffect(() => {
     if (foreignDraft) setDraft(null);
   }, [foreignDraft]);
-  useImperativeHandle(ref, () => ({ open: () => show(newQuickDraft(about, langOf(i18n.language))) }));
+  useImperativeHandle(ref, () => ({ open: () => show(newDraft()) }));
 
   function close() {
-    if (draft && storageError === "write" && !persist(draft)) return false;
+    if (speech.active || staging.current) return;
+    if (draft && storageError === "write" && !persist(draft)) return;
     flushDevice();
     setDraft(null);
-    return true;
   }
+  // what the field takes in with its next change came from the clipboard or was dropped there
+  const pasting = useRef("");
+  // the last words that were cut out of a draft: pasted into it again, they are only moved
+  const cut = useRef({ id: "", words: "" });
   function edit(text: string, picked = draft?.picked) {
     if (!draft) return;
+    const moved = cut.current.id === draft.id ? cut.current.words : "";
+    const pasted = pasting.current
+      ? withPasted(draft.pasted, draft.text, pasting.current, moved)
+      : draft.pasted;
+    pasting.current = "";
     // a picked record is remembered only while its token is still in the text
     const inText = picked?.length ? parseTokens(text) : [];
     const kept = picked?.filter((p) => inText.some((tk) => pickedFor([p], tk)));
@@ -278,7 +329,9 @@ export function QuickWrite({
       ...draft,
       text,
       picked: kept?.length ? kept : undefined,
+      pasted: text ? pasted : undefined,
       delivery: undefined,
+      refused: undefined,
       privateRemoved: text ? draft.privateRemoved : undefined,
     };
     setDraft(next);
@@ -289,7 +342,7 @@ export function QuickWrite({
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
   function changeFiles(current: QuickDraft, files: CaptureFile[]) {
-    const next = { ...current, files, delivery: undefined };
+    const next = { ...current, files, delivery: undefined, refused: undefined };
     if (!persist(next)) return false;
     latestDraft.current = next;
     setDraft(next);
@@ -305,19 +358,16 @@ export function QuickWrite({
     }
     staging.current = true;
     setAddingFiles(true);
-    if (pendingSave.current?.draft.id === draft.id) {
-      clearTimeout(pendingSave.current.timer);
-      pendingSave.current = null;
-    }
+    unschedule(draft.id);
     const epoch = auth.generation();
     const added: CaptureFile[] = [];
     let committed = false;
     try {
-      let ownerScope = home?.scope;
+      let ownerScope = scope;
       if (!ownerScope) {
         const owner = await qc.fetchQuery(q.session());
         if (!owner.can_write) throw new Error("Read-only login");
-        ownerScope = sessionScope(owner);
+        ownerScope = captureScope(owner);
       }
       if (epoch !== auth.generation() || (draft.homeScope && draft.homeScope !== ownerScope)) return;
       for (const file of selected) added.push(await stageCaptureFile(draft.id, file));
@@ -335,26 +385,6 @@ export function QuickWrite({
       setAddingFiles(false);
     }
   }
-  function transcribe(text: string) {
-    const current = latestDraft.current;
-    if (!text.trim() || !current || current.id !== draft?.id || sending.current.has(current.id)) return;
-    const fieldText = current.text;
-    const start = field.current?.selectionStart ?? fieldText.length;
-    const end = field.current?.selectionEnd ?? start;
-    const before = fieldText.slice(0, start);
-    const after = fieldText.slice(end);
-    const inserted =
-      (before && !/\s$/u.test(before) ? " " : "") + text + (after && !/^\s/u.test(after) ? " " : "");
-    const next = { ...current, text: before + inserted + after, delivery: undefined };
-    setDraft(next);
-    setServiceError(null);
-    persist(next);
-    scheduleDevice(next);
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.setSelectionRange(start + inserted.length, start + inserted.length);
-    });
-  }
   const visible = publicDraftText(draft);
   const privateDraft = !!draft && visible !== draft.text;
   const files = draft?.files ?? [];
@@ -366,11 +396,7 @@ export function QuickWrite({
   // references and see_also links on save. Only public text is parsed or searched.
   const [markKind] = useMentionKind();
   const ofKind = useQuery({ ...q.ofKind(markKind), enabled: showing });
-  // the line under the field names what @ marks by the kind chosen in Settings (person by default)
-  const kinds = useKindVocab(crystalId, showing);
-  const hintId = useId();
   useAutoGrow(field, draft?.text, home ? 1 : 4, 12);
-  const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
   const [caret, setCaret] = useState(0);
   const typed = draft?.text ?? "";
   const parsable = !!draft && !draft.privateRemoved;
@@ -387,15 +413,21 @@ export function QuickWrite({
     ...q.pick("atom", words),
     enabled: fresh && source === "records",
   });
-  const tagPool = useTagPool(words, fresh && source === "tags");
+  const records = (recordHits.data?.items ?? []).map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+  const same = twins(records.map((h) => h.label));
+  const tagPool = useTagPool(words, fresh && source === "tags", crystalId);
   const options: Option[] = !fresh
     ? []
     : source === "tags"
       ? tagPool.map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
       : source === "kind"
         ? mentionMatches(ofKind.data ?? [], words).map((h) => ({ id: h.ref, label: h.label }))
-        : (recordHits.data?.items ?? []).map((h) => ({ id: h.ref, label: h.label ?? h.ref }));
-  const suggest = useSuggest(options, (o) => {
+        : records.map((h) => ({
+            id: h.ref,
+            label: h.label,
+            line: same.has(h.label) && <FirstLine recordRef={h.ref} />,
+          }));
+  const suggest = useSuggest(options, typing?.from ?? null, (o) => {
     const current = latestDraft.current;
     if (!typing || !current) return;
     const { trigger } = typing;
@@ -435,9 +467,32 @@ export function QuickWrite({
   );
   const linkQueries = useQueries({ queries: linkLabels.map((label) => q.pick("atom", label)) });
   const linkHits = (label: string) => linkQueries[linkLabels.indexOf(label.toLocaleLowerCase())]?.data?.items;
+  // An @name a full page of its kind does not have is asked from the service before it counts as missing.
+  const marked = ofKind.data;
+  const olderNames = useMemo(
+    () => [
+      ...new Set(
+        settled
+          .filter(
+            (tk) =>
+              tk.trigger === "mention" &&
+              !!marked &&
+              !pickedFor(draft?.picked, tk) &&
+              beyondPage(marked, tk.value),
+          )
+          .map((tk) => tk.value.toLocaleLowerCase()),
+      ),
+    ],
+    [settled, draft?.picked, marked],
+  );
+  const olderQueries = useQueries({ queries: olderNames.map((name) => dup.candidates(markKind, name)) });
+  const mentionHits = (label: string) =>
+    marked && beyondPage(marked, label)
+      ? olderQueries[olderNames.indexOf(label.toLocaleLowerCase())]?.data?.items
+      : marked;
   const resolved = tokens.map((tk) => ({
     token: tk,
-    ...resolveToken(tk, draft?.picked, ofKind.data, linkHits),
+    ...resolveToken(tk, draft?.picked, mentionHits, linkHits),
   }));
   // the token being typed is not judged while its list is open
   const settledTokens = resolved.filter((r) => !(suggest.open && typing && r.token.start === typing.from));
@@ -466,68 +521,94 @@ export function QuickWrite({
     }
     return [...seen.values()];
   })();
-  const structured = (d: QuickDraft) => resolveDraft(d, markKind, qc);
-  async function submit(copy: "ordinary" | "public") {
+  /** Again after a failed write, as it was meant: a thought already sent is not a text being typed. */
+  async function retryDevice(d: QuickDraft) {
+    try {
+      const saved = d.delivery === "unconfirmed" ? await captureNames(d, markKind, qc) : undefined;
+      await writeDevice(d, saved);
+    } catch {
+      // Keep the failed copy and its Retry button until the names can be resolved.
+    }
+  }
+  async function submit() {
     if (
       !draft ||
-      dictating ||
+      speech.active ||
       !ready ||
       staging.current ||
       sending.current.has(draft.id) ||
       draft.delivery === "published"
     )
       return;
-    if (privateDraft && copy !== "public") return;
-    let current = { ...draft };
+    let current = { ...draft, lang: draft.lang ?? langOf(i18n.language), refused: undefined };
+    const folder = newNoteFolder();
+    const crystal = crystalId;
     const epoch = auth.generation();
+    let owner = scope;
+    function queueCopy(found?: Awaited<ReturnType<typeof captureNames>>) {
+      if (!owner || auth.generation() !== epoch) return false;
+      const outbox = { crystal, folder, markKind, found, generation: deviceGeneration(current.id) };
+      return persist({ ...current, homeScope: owner, delivery: "queued", outbox }, false);
+    }
+    function enqueue(found?: Awaited<ReturnType<typeof captureNames>>, queued = false) {
+      if (!queued && !queueCopy(found)) return false;
+      if (home) {
+        try {
+          const key = `amemo.home:${home.scope}`;
+          if (sessionStorage.getItem(key) === current.id) sessionStorage.removeItem(key);
+        } catch {
+          // A queued thought never reopens as the current draft.
+        }
+      }
+      const next = newDraft();
+      setDraft((d) => (d?.id === current.id ? next : d));
+      requestAnimationFrame(() => field.current?.focus());
+      return true;
+    }
     const checkSession = () => {
       const known = qc.getQueryData(q.session().queryKey);
-      if (
-        epoch !== auth.generation() ||
-        (files.length && known && (!known.can_write || current.homeScope !== sessionScope(known)))
-      )
+      if (epoch !== auth.generation() || !known?.can_write || captureScope(known) !== owner)
         throw new ApiError(403, t("captureFiles.scopeChanged"));
     };
     if (!persist(draft)) return;
+    if (owner && !navigator.onLine && !session.data?.local) {
+      unschedule(current.id);
+      enqueue();
+      return;
+    }
+    // When the page reopens before a reply, the next thought must get its own draft and storage slot.
+    const release = holdSent(current.id);
     sending.current.add(current.id);
     setDraft({ ...draft });
-    // Phase durations (ms) go to the service with the submit: its slow-request log names the slow step.
-    const deviceStart = performance.now();
-    if (files.length) {
-      forgetDevice(draft.id);
-      await deviceChain.current;
-    } else if (!privateDraft) await writeDevice(draft);
-    const device = performance.now() - deviceStart;
+    unschedule(current.id);
     setServiceError(null);
-    const folder = newNoteFolder();
-    // One text in one slot: the title is made from the same thought by the mechanical rules (title.ts), in the
-    // thought's language; a text with no words left falls back to the first file's name or the link's domain.
-    const body = fileOnly ? (files[0]?.name ?? "") : visible;
-    const slot = slotOfDraft(current, body);
-    const label = { [slot]: titleOf(body.trim(), files[0]?.name) };
-    // the page's context first, then the records named with @; #tags; +[[links]] as see_also from the new note
-    const found = fileOnly ? { tags: [], about: [], links: [] } : await structured(current);
-    const about = [...new Set([current.about, ...found.about].filter((ref): ref is string => !!ref))];
-    const links = found.links.map((dst) => ({ rel: "see_also", src: "@n0", dst }));
-    const payload = {
-      ref: "@n0",
-      kind: "note",
-      basis: "author",
-      label,
-      summary_plain: label,
-      body: { [slot]: body },
-      ...(about.length ? { about } : {}),
-      ...(found.tags.length ? { tags: found.tags } : {}),
-    };
+    let found: Awaited<ReturnType<typeof captureNames>> | undefined;
     let confirmed = false;
     let submitted = false;
     let fileError = "";
     try {
       // Share the shell's handshake so the browser receives its cookie before this POST.
       const sessionStart = performance.now();
-      await qc.fetchQuery(files.length ? { ...q.session(), staleTime: 0 } : q.session());
+      const options = q.session();
+      const login = await qc.fetchQuery({
+        ...options,
+        staleTime: files.length ? 0 : options.staleTime,
+        networkMode: "always",
+      });
+      owner ??= captureScope(login);
       const session = performance.now() - sessionStart;
       checkSession();
+      // The copy on the device names the same records as the submission.
+      found = await captureNames(current, markKind, qc);
+      checkSession();
+      const deviceStart = performance.now();
+      if (files.length) {
+        forgetDevice(draft.id);
+        await deviceChain.current;
+      } else if (!privateDraft) await writeDevice(draft, found, crystal);
+      const device = performance.now() - deviceStart;
+      checkSession();
+      const { payload, links } = noteBatch(current, found);
       if (!privateDraft) {
         for (const [index, entry] of files.entries()) {
           if (entry.uploaded) continue;
@@ -539,14 +620,15 @@ export function QuickWrite({
           const manifest = [...(current.files ?? [])];
           manifest[index] = { ...entry, uploaded };
           current = { ...current, files: manifest };
-          if (!persist(current)) return;
+          if (!persist(current, false)) return;
           const savedProgress = current;
           setDraft((d) => (d?.id === savedProgress.id ? savedProgress : d));
         }
       }
       fileError = "";
+      // Save the replay before the POST. A reload can interrupt it even before fetch reports a lost reply.
       current = { ...current, delivery: "unconfirmed" };
-      if (!persist(current)) return;
+      if (!queueCopy(found)) return;
       setDraft((d) => (d?.id === current.id ? current : d));
       submitted = true;
       // The key makes a retry after a lost response, or the service's own replay of the device copy, land once.
@@ -558,16 +640,67 @@ export function QuickWrite({
         checkSession,
         { device, session },
         links,
-        crystalNow.current,
+        crystal,
+        current.pasted,
       );
-      const made = (result.records[0] as { ref?: string } | undefined)?.ref;
+      const record = result.records[0] as { ref?: string; created?: boolean } | undefined;
+      const made = record?.ref;
       if (!made) throw new Error("Missing record in the submission response");
       confirmed = true;
       // the Catalyst figure gives its short «готово» move: the record is remembered
       crystalSignals.done();
-      home?.onSaved(made);
       const privateRemoved = result.warnings?.some((w) => w.code === "private_removed");
       const keepOriginal = privateDraft || privateRemoved;
+      if (home) {
+        const undo = async () => {
+          checkSession();
+          // A fresh key: saving it again must not replay the record just retired.
+          const back: QuickDraft = {
+            ...newDraft(),
+            about: current.about,
+            text: current.text,
+            picked: current.picked,
+            pasted: current.pasted,
+            lang: current.lang,
+            files: current.files?.filter((file) => file.uploaded),
+            privateRemoved,
+          };
+          // A full device stops Undo before the request. A lost reply leaves a copy in Drafts.
+          const stamp = storeQuickDraft(back);
+          const held = holdOpen(back.id);
+          const ours = () => readQuickDrafts().some((d) => d.id === back.id && d.updated === stamp);
+          try {
+            const params = { path: { id: result.changeset_id } };
+            const out = data(await api.POST("/changesets/{id}/revert", { params, body: {} }));
+            void qc.invalidateQueries();
+            if (!out.retired.includes(made) && !out.declined.includes(made))
+              throw new LocalError(t("error.code.changed_since"));
+          } catch (error) {
+            const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+            if ((error instanceof LocalError || (refused && !noAnswer(error))) && ours())
+              dropQuickDraft(back.id);
+            throw error;
+          } finally {
+            held();
+          }
+          if (auth.generation() !== epoch || !ours()) return;
+          const now = latestDraft.current;
+          if (!field.current || now?.text || now?.files?.length || staging.current || dictating.current) {
+            // A newer thought stays in its field; the previous one returns to Drafts.
+            remark(t("drafts.back"));
+            return;
+          }
+          setDraft(back);
+          setNotice("");
+          setServiceError(null);
+          persist(back);
+          scheduleDevice(back);
+          field.current.focus();
+        };
+        // A replay that added attachments to an earlier creation only owns its last edit.
+        const title = privateRemoved ? "" : Object.values(payload.label)[0];
+        home.onSaved(made, title || t("thoughtSuggestions.untitled"), record?.created ? undo : undefined);
+      }
       storeQuickDraft({
         ...current,
         text: keepOriginal ? current.text : "",
@@ -598,14 +731,18 @@ export function QuickWrite({
         setDraft((d) => (d?.id === current.id ? { ...current, delivery: "published" } : d));
         setNotice(t("quick.saved_followup"));
       } else {
-        if (submitted && error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        const resolved = submitted || deviceGeneration(current.id) ? found : undefined;
+        if (lostConnection(error) && enqueue(resolved, submitted)) return;
+        if (submitted && error instanceof ApiError && error.status >= 400) {
           if (error.issues.some((issue) => issue.code === "basis_author_model")) {
             void qc.invalidateQueries({ queryKey: q.session().queryKey, refetchType: "none" });
           }
           // A rejected retry cannot resolve an earlier attempt with a lost response.
           const editable = { ...current, delivery: draft.delivery };
-          persist(editable);
+          persist(editable, false);
           setDraft((d) => (d?.id === current.id ? editable : d));
+          // the thought is not saved: its copy on the device is a draft again
+          if (!editable.delivery) scheduleDevice(editable);
         }
         setServiceError({
           id: current.id,
@@ -613,16 +750,26 @@ export function QuickWrite({
         });
       }
     } finally {
+      release();
       sending.current.delete(current.id);
       if (confirmed) void qc.invalidateQueries();
       // an unconfirmed send may still have landed: its #tags must reach the tag pool
       else if (submitted) void qc.invalidateQueries({ queryKey: ["tags"] });
     }
   }
+  const resumeKey = JSON.stringify(["note", scope, !!home, auth.generation()]);
+  const speech = useFieldSpeech(field, typed, edit, () => void submit(), resumeKey);
+  const dictating = useRef(false);
+  dictating.current = speech.active;
   const busy = !!draft && sending.current.has(draft.id);
-  const locked = busy || addingFiles || dictating || draft?.delivery === "published";
+  const disabled = addingFiles || draft?.delivery === "published";
+  const locked = busy || disabled || speech.active;
+  const noFiles = locked || session.data?.can_write === false || !!session.data?.off?.includes("upload");
   const failure = draft && serviceError?.id === draft.id ? serviceError : null;
-  const keyboardSubmit = !!draft && !privateDraft && !draft.delivery && !locked;
+  // the sheet covers the banner of the shell: a window out of date says it here too
+  const outdated = useOutdated();
+  const unsaved = t(outdated ? "error.code.session_old" : "quick.device_failed");
+
   function onKey(e: KeyboardEvent) {
     // The full editor also listens on window. Keep sheet keystrokes inside its dialog.
     if (!home) e.stopPropagation();
@@ -632,28 +779,35 @@ export function QuickWrite({
       e.stopPropagation();
       return;
     }
-    if (e.key === "Escape" && !home) {
+    if (e.key === "Escape" && (speech.active || !home)) {
       e.preventDefault();
-      if (!e.repeat) close();
-    } else if (primaryModifier(e.nativeEvent)) {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (!e.repeat && keyboardSubmit) void submit("ordinary");
-      } else if (e.code === "KeyK") {
-        e.preventDefault();
-        if (!e.repeat && (home || close())) {
-          returnTo.current = null;
-          requestAnimationFrame(focusSearch);
-        }
-      }
+      e.stopPropagation();
+      if (!e.repeat && !speech.escape() && !home) close();
+    } else if ((e.target === field.current || e.ctrlKey || e.metaKey) && sends(e.nativeEvent, enterKeyHint)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) speech.send();
+    } else if (primaryModifier(e.nativeEvent) && e.code === "KeyK") {
+      e.preventDefault();
+      if (home && focusSearch && !e.repeat) requestAnimationFrame(focusSearch);
     }
   }
+
   const form = draft && !foreignDraft && (
     <form
-      className={home ? "thought-composer" : undefined}
+      className={home ? "field-card thought-composer" : "field-card"}
       onKeyDown={onKey}
       onSubmit={(e) => e.preventDefault()}
     >
+      {!home && (
+        <IconButton
+          className="quick__close"
+          icon="cross"
+          label={t("window.close")}
+          isDisabled={speech.active || addingFiles}
+          onPress={close}
+        />
+      )}
       <div className="suggest__wrap quick__textwrap">
         <div className="quick__field">
           <CaptureHighlight text={draft.text} marks={marks} field={field} />
@@ -662,11 +816,28 @@ export function QuickWrite({
             className="quick__text"
             data-home-input={home ? "" : undefined}
             aria-label={t("quick.text")}
-            placeholder={t(home ? "capture.placeholder" : "quick.text")}
-            aria-describedby={chips.length || locked ? undefined : hintId}
+            placeholder={t(speech.recording ? "speech.now" : home ? "capture.placeholder" : "quick.text")}
+            enterKeyHint={enterKeyHint}
             rows={1}
             value={draft.text}
-            readOnly={busy || addingFiles}
+            readOnly={busy || addingFiles || speech.phase === "transcribing"}
+            onCut={(e) => {
+              const { value, selectionStart, selectionEnd } = e.currentTarget;
+              const words = value.slice(selectionStart, selectionEnd);
+              if (words) cut.current = { id: draft.id, words };
+            }}
+            onPaste={(e) => {
+              const files = noFiles ? [] : pastedFiles(e.clipboardData);
+              if (!files.length) {
+                pasting.current = e.clipboardData.getData("text/plain");
+                return;
+              }
+              e.preventDefault();
+              void addFiles(files);
+            }}
+            onDrop={(e) => {
+              pasting.current = e.dataTransfer.getData("text/plain");
+            }}
             onChange={(e) => {
               edit(e.target.value);
               setCaret(e.target.selectionStart ?? e.target.value.length);
@@ -684,8 +855,10 @@ export function QuickWrite({
             {t("quick.found")}
           </li>
           {chips.map((chip) => (
-            <li key={chip.key} className="pill quick__chip" data-state={chip.state} title={chip.text}>
-              <span className="pill__t">{chip.text}</span>
+            <li key={chip.key} className="pill quick__chip" data-state={chip.state} data-tip="">
+              <span className="pill__t" data-name>
+                {chip.text}
+              </span>
               <button
                 type="button"
                 aria-label={t("edit.remove", { what: chip.text })}
@@ -703,7 +876,6 @@ export function QuickWrite({
       )}
       <CaptureFiles
         files={files}
-        privateDraft={privateDraft}
         disabled={locked}
         onEdit={(id, patch) =>
           changeFiles(
@@ -721,15 +893,7 @@ export function QuickWrite({
             void dropCaptureFile(draft.id, id).catch(() => {});
         }}
       />
-      {device?.id === draft.id && device.state === "failed" && (
-        <p role="alert">
-          {t("quick.device_failed")}{" "}
-          <button type="button" onClick={() => void writeDevice(draft)}>
-            {t("quick.retry_device")}
-          </button>
-        </p>
-      )}
-      {storageError && (
+      {storageError ? (
         <p role="alert">
           {t(storageError === "read" ? "quick.storage_read_error" : "quick.storage_error")}{" "}
           <button
@@ -742,76 +906,45 @@ export function QuickWrite({
             {t("quick.retry")}
           </button>
         </p>
-      )}
-      {!busy && (failure || draft.delivery === "unconfirmed") && (
+      ) : device?.id === draft.id && device.state === "failed" && !busy ? (
         <p role="alert">
-          {failure?.message} {draft.delivery === "unconfirmed" && t("quick.unconfirmed")}
+          {unsaved} <Cure text={unsaved} retry={() => void retryDevice(draft)} />
         </p>
-      )}
-      {privateDraft && (
-        <p>
+      ) : !busy && (failure || draft.delivery === "unconfirmed") ? (
+        <p role="alert">{failure?.message || t("quick.unconfirmed")}</p>
+      ) : privateDraft ? (
+        <p className="shows" role="status">
           {t(
             draft.delivery === "published"
               ? "quick.public_saved"
               : draft.privateRemoved
                 ? "quick.private_local_only"
-                : "quick.private_hint",
+                : files.length
+                  ? "quick.private_files"
+                  : "quick.private_hint",
           )}
         </p>
-      )}
-      <div className="quick__foot">
-        <div className="capture-tools">
-          <AddFiles
-            disabled={locked || (!home && session.data?.can_write === false)}
-            onAdd={(selected) => void addFiles(selected)}
-          />
-          {home ? (
-            home.dictation(transcribe, busy || addingFiles, setDictating)
-          ) : (
-            <button type="button" className="navlink navbtn" onClick={close}>
-              {t(privateDraft ? "quick.keep_local" : "window.close")}
-            </button>
-          )}
-          <InfoTip id={hintId} place={home ? "below" : "above"}>
-            {t("quick.hint", {
-              kind: markName.charAt(0).toLocaleLowerCase(i18n.language) + markName.slice(1),
-            })}
-          </InfoTip>
-        </div>
-        {/* the device status sits in the footer row: it appears and goes without moving anything */}
-        <span role="status" className="quick__saved">
-          {device?.id === draft.id && device.state !== "failed"
-            ? t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")
-            : ""}
-        </span>
-        {target && <CrystalTarget name={target.name} />}
-        {(!home || Boolean(draft.text.trim()) || files.length > 0) && (
-          <button
-            type="button"
-            className={home ? "pillbtn thought-submit" : "pillbtn"}
-            disabled={!ready || locked}
-            aria-keyshortcuts={keyboardSubmit ? "Control+Enter Meta+Enter" : undefined}
-            onClick={() => void submit(privateDraft ? "public" : "ordinary")}
-          >
-            {t(
-              busy
-                ? "quick.sending"
-                : privateDraft
-                  ? "quick.send_public"
-                  : failure || draft.delivery === "unconfirmed"
-                    ? "quick.retry"
-                    : home
-                      ? "capture.save"
-                      : "quick.done",
-            )}
-
-            {!home && keyboardSubmit && (
-              // biome-ignore lint/a11y/noAriaHiddenOnFocusable: kbd is static. The button exposes its shortcut.
-              <kbd aria-hidden="true">{MOD}Enter</kbd>
-            )}
-          </button>
-        )}
-      </div>
+      ) : refused ? (
+        <p role="alert">
+          {t("quick.refused", { count: refused })}{" "}
+          <Link to="/drafts" onClick={() => !home && close()}>
+            {t("quick.open")}
+          </Link>
+        </p>
+      ) : queued ? (
+        <p className="shows" role="status">
+          {t("quick.queued", { count: queued })}
+        </p>
+      ) : null}
+      <FieldRow
+        add={<AddFiles disabled={noFiles} onAdd={(selected) => void addFiles(selected)} />}
+        target={<CrystalTarget cloud={!!session.data?.role} />}
+        speech={speech}
+        label={t("capture.save")}
+        ready={ready}
+        sending={busy}
+        disabled={disabled}
+      />
       {home && draft.delivery === "published" && (
         <button type="button" className="navlink" onClick={() => show(newDraft())}>
           {t("nav.write")}
@@ -823,7 +956,11 @@ export function QuickWrite({
     return (
       <>
         {form}
-        {notice && <p role="status">{notice}</p>}
+        {notice && (
+          <p className="shows" role="status">
+            {notice}
+          </p>
+        )}
         {home.belowComposer?.(privateDraft ? "" : visible)}
       </>
     );
@@ -834,19 +971,17 @@ export function QuickWrite({
           <span className="undo">{notice}</span>
         </div>
       )}
-      <ModalOverlay
+      <Window
         isOpen={!!draft && !foreignDraft}
         onOpenChange={(open) => !open && close()}
         isDismissable
         isKeyboardDismissDisabled
-        className="modal-overlay"
+        className="quick"
       >
-        <Modal className="quick">
-          <Dialog aria-label={t("quick.title")} className="quick__in">
-            {form}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog aria-label={t("quick.title")} className="quick__in">
+          {form}
+        </Dialog>
+      </Window>
     </>
   );
 }

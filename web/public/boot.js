@@ -16,4 +16,20 @@
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.add(theme);
   } catch {}
+
+  // как движется страница (styles/move.css) — тоже до первой отрисовки, по тому же правилу, что moveMode
+  // в ui/motion/effects.ts: просьба системы «уменьшить движение» главнее выбора в настройках
+  let effects = null;
+  let motion = null;
+  try {
+    effects = localStorage.getItem("amemo.effects");
+    motion = localStorage.getItem("amemo.motion");
+  } catch {}
+  let move = effects === "calm" ? "calm" : "spring";
+  try {
+    if (effects === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) move = "fade";
+  } catch {}
+  if (motion === "still") move = "still";
+  document.documentElement.dataset.move = move;
+  if (move === "fade") document.documentElement.dataset.reduceMotion = "true";
 })();

@@ -1,11 +1,4 @@
 /* The window «Список» (literature 8.4): controls in one row that wraps on a phone, the lines, the actions. */
-.refs-win {
-  width: min(720px, calc(100vw - 24px));
-}
-/* the window keeps its width: a long line or a row of buttons wraps inside it */
-.refs-win .modal__in {
-  grid-template-columns: minmax(0, 1fr);
-}
 .refs__controls {
   display: flex;
   flex-wrap: wrap;
@@ -14,8 +7,6 @@
   margin-block: 8px 12px;
 }
 .refs__body {
-  max-height: min(60vh, 520px);
-  overflow-y: auto;
   border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
   padding-top: 8px;
 }
@@ -36,17 +27,17 @@
   color: var(--muted, #888);
   white-space: nowrap;
 }
+/* the way to the field that is empty; the padding is for a finger, the line keeps its height */
+.refs__mark a {
+  margin-inline-start: 6px;
+  padding-block: 6px;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .refs__failed,
 .refs__empty {
   color: var(--muted, #888);
-}
-.refs__acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
 }
 .refs__note {
   margin-inline-end: auto;
@@ -73,6 +64,4 @@
 .refs__text-field {
   flex-basis: 100%;
   min-height: 80px;
-  resize: vertical;
-  font: inherit;
 }

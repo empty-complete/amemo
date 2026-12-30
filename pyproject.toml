@@ -1,7 +1,7 @@
 [project]
 name = "amemo"
 dynamic = ["version"]                # amemo.__version__; tools/release.py сверяет его с amemo-web и меткой релиза
-description = "Verifiable shared memory for AI agents and people: atoms with checked source quotes, revisions and review on PostgreSQL + pgvector"
+description = "Verifiable shared memory for agents and people: records with checked source quotes, versions and review on PostgreSQL + pgvector"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["amemo/packs/csl/styles/LICENSE"]   # CC BY-SA 3.0 стилей CSL; текст лицензии amemo с именем автора — в LICENSE.txt репозитория
@@ -93,8 +93,8 @@ include = ["amemo*"]
 [tool.setuptools.package-data]
 amemo = ["schema/*.yaml", "schema/*.json", "sql/*.sql", "packs/core/pack.yaml", "packs/core/vocab/*.yaml", "packs/core/bib/*.yaml", "packs/csl/styles/*", "packs/csl/index.json", "cite/trial.json", "packs/core/templates/*.yaml",
         "packs/team/pack.yaml", "packs/team/vocab/*.yaml", "packs/team/templates/*.yaml",
-        "service/*.yaml", "service/*.html", "service/gate.sha256.json", "agents/glossary.json", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
-        "agents/models-fallback.json", "catalyst/roles/*.md", "catalyst/team/factory.json",
+        "service/*.yaml", "service/*.html", "service/icon.png", "service/gate.sha256.json", "agents/glossary.json", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
+        "agents/models-fallback.json", "catalyst/roles/*.md", "catalyst/request_words.json", "catalyst/team/factory.json",
         "keys-sample.json", "common-passwords.txt"]
 
 [tool.ruff]

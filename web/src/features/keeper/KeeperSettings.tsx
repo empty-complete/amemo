@@ -1,36 +1,44 @@
-// Load the settings vocabulary with this section.
-import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
-import { useConnections } from "../chat/api";
-import { BrowserSettings } from "../chat/BrowserPanel";
-import { BackgroundRows } from "./BackgroundRows";
-import { ConnectionRows } from "./ConnectionRows";
-import { CrystalPolicy } from "./CrystalPolicy";
-import { Destinations } from "./Destinations";
-import { ResourceSettings } from "./ResourceSettings";
-import { TeamEntry } from "./TeamEntry";
-import "../chat/dialogue-i18n/CatalystTexts";
+// The pages of «Каталист» in the settings, one lazy piece for all of them. Which address is which page and what each
+// is called says settings/places.ts; the crystals he sees are drawn by rights/RightsList.
+import { helperOf, type PageProps } from "../settings/places";
+import { Answers } from "./Answers";
+import { Background } from "./Background";
+import { HelperPage } from "./HelperPage";
+import { Helpers } from "./Helpers";
+import { Log } from "./Log";
+import { Main } from "./Main";
+import { Agreed, Memory, Sentences } from "./Memory";
+import { Usage } from "./Usage";
+import { UsageMore } from "./UsageMore";
 import "./i18n/load";
-import "./keeper.css";
 
-export function KeeperSettings() {
-  const { t } = useTranslation();
-  const { query, owner, session, scope } = useConnections();
-  return (
-    <div className="keeper-set">
-      {session.isPending ? (
-        <p role="status">{t("chat.loading")}</p>
-      ) : !owner ? null : query.data ? (
-        <ConnectionRows connections={query.data} />
-      ) : (
-        <p role="status">{query.error ? errorText(query.error, t("chat.offline")) : t("chat.loading")}</p>
-      )}
-      {owner && <CrystalPolicy scope={scope} />}
-      {owner && <Destinations scope={scope} />}
-      {owner && <ResourceSettings scope={scope} />}
-      {owner && <TeamEntry scope={scope} />}
-      {owner && <BrowserSettings scope={scope} />}
-      <BackgroundRows />
-    </div>
-  );
+export { HelperName } from "./HelperName";
+
+export function KeeperSettings({ page, anchor, go, back }: PageProps) {
+  const helper = helperOf(page);
+  if (helper) return <HelperPage key={helper} id={helper} go={go} back={back} />;
+  switch (page) {
+    case "answers":
+      return <Answers />;
+    case "background":
+      return <Background go={go} back={back} />;
+    case "background/log":
+      return <Log />;
+    case "memory":
+      return <Memory go={go} />;
+    case "memory/notes":
+      return <Sentences key="notes" of="notes" />;
+    case "memory/rules":
+      return <Sentences key="rules" of="rules" />;
+    case "memory/agreed":
+      return <Agreed />;
+    case "usage":
+      return <Usage go={go} />;
+    case "usage/more":
+      return <UsageMore />;
+    case "team":
+      return <Helpers go={go} />;
+    default:
+      return <Main go={go} anchor={anchor} />;
+  }
 }

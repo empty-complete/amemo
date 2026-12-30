@@ -1,7 +1,7 @@
 // Анимации для README (docs/assets/readme/<язык>/demo-<сцена>.gif): сцены работы с настоящей службой на образце.
 // Видео Playwright → GIF через ffmpeg (палитра palettegen/paletteuse). Курсор и нажатые клавиши рисуются поверх
-// страницы: в видео Playwright их не видно. Сцены меняют базу (запись, решение проверки, значение карточки), поэтому
-// запускать после снимков readme-shots.mjs.
+// страницы: в видео Playwright их не видно. Сцены меняют базу (запись), поэтому запускать после снимков
+// readme-shots.mjs.
 // Запуск из web/: node tools/readme-gifs.mjs <адрес службы> <en|ru> [сцена,сцена]; нужен ffmpeg в PATH.
 // Только образцы: ни реальных баз, ни путей, ни имён людей и компаний.
 import { execFileSync } from "node:child_process";
@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { newsScene } from "./news-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const lang = process.argv[3] ?? "en";
@@ -26,21 +27,19 @@ const t = (key, vars = {}) => {
   return s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ""));
 };
 
-// что делать на каждом образце: текст быстрой записи, запрос, записи по подписи, значение для карточки
+// что делать на каждом образце: текст быстрой записи, запрос, записи по подписи
 const SAMPLES = {
   en: {
     write: "WS-2 battery after the frost night 11.8 V",
     query: "humidity accuracy",
     result: "TH-20 humidity accuracy",
     card: "WS-100 automatic weather station",
-    value: "2.4",
   },
   ru: {
     write: "Влажность В-2 утром 87 %",
     query: "погрешность влажности",
     result: "Погрешность влажности В-2",
     card: "Датчик влажности В-2",
-    value: "-30",
   },
 };
 const sample = SAMPLES[lang];
@@ -183,66 +182,66 @@ const scenes = {
     await click(page, field);
     await typeIn(page, sample.write);
     await pause(page, 1400);
-    await key(page, "Control+Enter", "Ctrl + Enter");
-    await page.getByRole("link", { name: t("capture.open"), exact: true }).waitFor();
+    await key(page, "Enter", "Enter ↵");
+    await page.locator(".capture-receipt a").waitFor();
     await pause(page, 3200);
     return start;
   },
-  // от вопроса к источнику: поиск, запись, цитата на странице PDF; тёмная тема перекрашивает страницу
+  // от вопроса к источнику: поиск, запись, рядом с ней цитата на странице PDF; тёмная тема перекрашивает страницу
   async source(page) {
     await page.goto(`${base}/ui/`);
     await page.waitForLoadState("networkidle");
     await pause(page, 1500);
     const start = mark(page);
-    await click(page, page.getByRole("combobox", { name: t("nav.search") }));
+    await click(page, page.getByRole("button", { name: t("nav.find"), exact: true }).first());
     await pause(page, 300);
     await typeIn(page, sample.query);
-    await pause(page, 400);
-    await key(page, "Enter", "Enter ↵");
-    const hit = page.getByRole("link", { name: new RegExp(escapeRe(sample.result)) }).first();
+    const hit = page.getByRole("option", { name: new RegExp(escapeRe(sample.result)) }).first();
     await hit.waitFor();
     await pause(page, 1300);
     await click(page, hit);
+    const source = page.locator(".rec__from .golink").first();
+    await source.waitFor();
+    await pause(page, 1300);
+    await click(page, source);
     await page.locator(".textLayer mark, mark.q").first().waitFor({ timeout: 20_000 });
     await pause(page, 2600);
-    await click(page, page.getByRole("button", { name: t("nav.theme") }));
+    // The window menu and the record card have buttons with the same name.
+    const bar = page.getByRole("banner");
+    await click(page, bar.getByRole("button", { name: t("nav.menu"), exact: true }));
+    await click(page, page.getByRole("menuitemcheckbox", { name: t("menu.dark"), exact: true }));
     await pause(page, 2600);
     return start;
   },
-  // проверка с клавиатуры: J — следующий пункт, Y — подтвердить, тост с «Отменить»
+  // «Новое»: второй вопрос, ответ и «Отменить» на его месте
   async review(page) {
-    const response = await api.request.get(`${base}/api/v1/review/items?state=queued`);
-    const queue = await response.json();
-    if (!queue.length) throw new Error("Нет открытых пунктов для сцены проверки");
-    const tab = queue.some((item) => item.reason !== "semantic") ? "" : "?who=model";
-    await page.goto(`${base}/ui/review${tab}`);
-    const list = page.getByRole("listbox", { name: t("review.list") });
-    await list.getByRole("option").first().waitFor();
+    await newsScene(page, "three", lang);
+    await page.goto(base + "/ui/news");
+    await page.locator(".need").first().waitFor();
     await pause(page, 1500);
     const start = mark(page);
-    const steps = Math.min(2, (await list.getByRole("option").count()) - 1);
-    for (let i = 0; i < steps; i++) {
+    for (let i = 0; i < 2; i++) {
       await key(page, "j", "J");
       await pause(page, 1100);
     }
-    await key(page, "y", "Y");
-    await page.getByText(t("review.toast_confirmed"), { exact: true }).first().waitFor();
+    await key(page, "2", "2");
+    await page.locator(".need[data-done]").waitFor();
     await pause(page, 2800);
     return start;
   },
-  // карточка: «Нужно» у обязательного поля, ввод значения, полоса полноты растёт
+  // Each property value opens the record it came from.
   async card(page) {
     await page.goto(`${base}/ui/atom/${card}`);
+    const value = page.locator(".facts__go").first();
+    await value.waitFor();
     await page.waitForLoadState("networkidle");
-    await pause(page, 2000);
+    await pause(page, 1000);
     const start = mark(page);
-    await click(page, page.getByRole("button", { name: t("card.need"), exact: true }).first());
-    await pause(page, 600);
-    await page.keyboard.type(sample.value, { delay: 160 });
-    await pause(page, 500);
-    await key(page, "Enter", "Enter ↵");
-    // значение уходит в базу после окна отмены (6 с) — тогда растёт полоса полноты и пропадает «Нужно»
-    await pause(page, 8000);
+    await pause(page, 1800);
+    await click(page, value);
+    await page.waitForURL((url) => !decodeURIComponent(url.pathname).includes(card));
+    await page.waitForLoadState("networkidle");
+    await pause(page, 3200);
     return start;
   },
   // карта: укладка графа, стрелки выбирают атом, Enter открывает его запись

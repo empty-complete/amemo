@@ -4,12 +4,15 @@
 StdioRuntime, как у `amemo mcp`; /mcp службы — сырым JSON-RPC через starlette.testclient (Host, Origin, токены, агент)
 и клиентом SDK поверх ASGI (две сессии — две задачи); `python -m amemo.cli mcp` — подпроцессом.
 """
+import base64
 import contextlib
 import json
 import logging
 import os
 import re
+import struct
 import sys
+import tomllib
 from pathlib import Path
 
 import anyio
@@ -19,7 +22,7 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 
-from amemo import folders, service, settings
+from amemo import away, folders, review, service, settings
 from amemo.service import mcp
 from test_service_core import tokens_file
 from test_service_write import fact, queued, ref_of, written
@@ -68,6 +71,8 @@ def test_tools_list_matches_spec(env, kb, mode):
             "refs", "keys", "text", "style", "order", "language", "latin", "format"}
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
+        submit = next(t.description for t in tools if t.name == "amemo_submit")
+        assert "При первом упоминании" in submit and "create missing records in the same batch" in submit
         hints = {t.name: t.annotations.read_only_hint for t in tools}
         assert hints["amemo_search"] and hints["amemo_get"] and not hints["amemo_submit"] and not hints["amemo_move"]
         idempotent = {t.name for t in tools if t.annotations.idempotent_hint}
@@ -117,6 +122,9 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
 
             err, vocab = await call(client, "amemo_vocab", scheme="kind")
             assert not err and "fact" in {e["code"] for e in vocab["entries"]}
+            # a kind comes with its fields and the place each is written to
+            fields = {e["code"]: [f["path"] for f in e.get("properties", [])] for e in vocab["entries"]}
+            assert fields["decision"] == ["valid_from"] and fields["formula"] == []
             err, objects = await call(client, "amemo_vocab", scheme="entity_class")      # устарело до 0.3.0
             assert not err and objects["deprecated"] is True
             assert "artifact" in {e["code"] for e in objects["entries"]}
@@ -126,6 +134,27 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
     lines = [json.loads(line) for line in (tmp_path / "state" / "queries.jsonl").read_text().splitlines()]
     assert [(l["recipe"], l["agent"]) for l in lines] == [("exact_fact", AGENT), ("similar", AGENT)]
     assert lines[0]["query"] == "кронштейн" and lines[0]["retrieval_id"]
+
+
+def test_the_agent_does_not_find_a_record_that_was_put_away(env, base, kb):
+    """«Убрать»: the search of an agent leaves the record out, its address still opens it, with the status that says
+    so; «Вернуть»: it is found again."""
+    ref = base["@bracket"]
+
+    async def look():
+        async with connect(env) as client:
+            err, found = await call(client, "amemo_search", query="кронштейн")
+            assert not err, found
+            err, full = await call(client, "amemo_get", refs=[ref])
+            assert not err, full
+            return ref in {i["ref"] for i in found["items"]}, full["records"][0]["status"]
+
+    before = anyio.run(look)
+    assert before[0] and before[1] != "deprecated"
+    assert away.put_away(kb, [ref], agent=PERSON)["done"] == [ref]
+    assert anyio.run(look) == (False, "deprecated")
+    assert away.bring_back(kb, [ref], agent=PERSON)["done"] == [ref]
+    assert anyio.run(look) == before
 
 
 def test_query_log_strips_private_and_turns_off(env, base, tmp_path):
@@ -193,6 +222,25 @@ def test_bad_arguments_and_unknown_tool_answer_problem(env, kb):
     sync(main)
 
 
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_server_names_itself_amemo_with_a_small_png(mode):
+    """Имя и значок для панели в чате: PNG 64–128 px прямо в ответе, без ссылки и SVG; файл едет в пакете."""
+    async def main():
+        async with Client(mcp.build(None), mode=mode) as client:      # no call is made, so no runtime is needed
+            return client.server_info
+    info = anyio.run(main)
+    assert info.name == info.title == "amemo" and info.website_url.startswith("https://")
+    [icon] = info.icons
+    kind, _, body = icon.src.partition(",")
+    raw = base64.b64decode(body, validate=True)
+    assert kind == "data:image/png;base64" and icon.mime_type == "image/png"
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) < 2048       # serverInfo is repeated in every answer
+    width, height = struct.unpack(">II", raw[16:24])
+    assert width == height and 64 <= width <= 128 and icon.sizes == [f"{width}x{height}"]
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "service/icon.png" in project["tool"]["setuptools"]["package-data"]["amemo"]
+
+
 def test_building_server_leaves_root_logger_alone(dsn, tmp_path):
     """MCPServer зовёт logging.basicConfig — у службы корневой логгер после create_app без новых обработчиков."""
     root = logging.getLogger()
@@ -238,6 +286,24 @@ def test_submit_as_model_with_private_and_secret_warnings(env, kb):
     sync(rejected)
 
 
+def test_submit_judges_how_a_record_is_written(env, kb):
+    """Инструмент — внешний вход: название длиннее 80 знаков — отказ, и в нём сказано, что сделать."""
+    async def main():
+        async with connect(env) as client:
+            long = {"target": "atom", "payload": fact(label="К" * 81)}
+            err, done = await call(client, "amemo_submit", proposals=[long])
+            assert err and [i["code"] for i in done["issues"] if i["severity"] == "violation"] == ["label_long"]
+            assert "put the claim into body" in json.dumps(done["issues"])
+            # оформление служба поправляет сама (amemo/textform.py)
+            err, done = await call(client, "amemo_submit", proposals=[
+                {"target": "atom", "payload": fact(body={"ru": "Нужно:\n• анкер\n• плита"})}])
+            assert not err, done
+    sync(main)
+    # у цитируемого файла появилась и своя карточка
+    assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE payload->>'kind' = 'fact'"
+                      ).fetchall() == [("Нужно:\n\n- анкер\n- плита",)]
+
+
 def test_person_agent_is_refused(env, kb, run):
     with pytest.raises(ValueError, match="model:"):
         with mcp.open_stdio(settings.load(env), agent=PERSON):
@@ -263,29 +329,26 @@ def test_move_to_existing_folder_only(env, base, kb):
     assert kb.execute("SELECT count(*) FROM folder WHERE path = 'Проекты/Новая'").fetchone()[0] == 0
 
 
-def test_review_claim_release_resolve_semantic(env, kb, store, docs):
+def test_a_program_gets_nothing_to_confirm_in_the_own_amemo(env, kb, store, docs):
+    """Не своего текста программа не подтверждает под любым именем: здесь сравнивает Каталист. Взятое раньше
+    возвращает только тот, кто держит."""
     by_bot = written(kb, store, docs, fact(label="Анкер ставят в бетон класса B25"))
     item = queued(by_bot, "semantic")
 
     async def main():
         async with connect(env, agent="model:judge") as judge, connect(env, agent="model:other") as other:
-            err, got = await call(judge, "amemo_review_claim", reasons=["semantic"])
-            assert not err and [i["id"] for i in got["items"]] == [item]
-            assert got["items"][0]["claimed_by"] == "model:judge" and got["items"][0]["sources"]
+            for client in (judge, other):
+                assert await call(client, "amemo_review_claim", reasons=["semantic"]) == (False, {"items": []})
+                err, body = await call(client, "amemo_review_resolve", item=item, outcome="confirmed", confidence=0.95,
+                                       note="цитата подтверждает")
+                assert err and body["code"] == "review_forbidden" and "Catalyst" in body["detail"]
+            assert [str(i["id"]) for i in review.claim(kb, agent="model:judge")] == [item]
             err, body = await call(other, "amemo_review_release", item=item)
             assert err and body["code"] == "review_forbidden"
             err, body = await call(judge, "amemo_review_release", item=item)
             assert not err and body == {"id": item, "state": "queued"}
-
-            err, got = await call(judge, "amemo_review_claim")
-            assert not err and [i["id"] for i in got["items"]] == [item]
-            err, body = await call(judge, "amemo_review_resolve", item=item, outcome="confirmed", confidence=0.95,
-                                   note="цитата подтверждает")
-            assert not err and body["status"] and body["verification_id"]
-            err, body = await call(judge, "amemo_review_resolve", item=item, outcome="refuted", confidence=0.9)
-            assert err and body["code"] == "review_closed"
     sync(main)
-    assert kb.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0] == "done"
+    assert kb.execute("SELECT count(*) FROM verification").fetchone() == (0,)
 
 
 def test_ambiguous_text_answers_candidates_not_error(env, base):
@@ -805,6 +868,30 @@ def test_hook_tool_starts_the_session_once_and_lists_opened_records_after_compac
     sync(main)
 
 
+def test_one_closed_crystal_does_not_silence_the_hook_of_the_plugin(env, kb, tmp_path):
+    """Закрытый кристалл отказывал хуку целиком, а ссылка на невидимую запись в словах человека роняла его."""
+    from amemo.agents import hooks
+    from test_hooks import HIDDEN, git_folder, hidden_base
+
+    refs, _closed = hidden_base(kb)
+
+    async def main():
+        async with connect(env) as client:
+            err, start = await call(client, "amemo_hook", event="SessionStart", session_id="s-1", source="startup",
+                                    cwd=str(git_folder(tmp_path, "alpha")))
+            assert not err, start
+            said = start["hookSpecificOutput"]["additionalContext"]
+            assert hooks.REMINDER[0] in said and refs["@open"] in said
+            assert not [why for why in HIDDEN if refs[f"@{why}"] in said]
+            err, hint = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1",
+                                   prompt=f"Сравни {refs['@private']} с ВН-70")
+            assert not err and refs["@open"] in hint["hookSpecificOutput"]["additionalContext"], hint
+            err, silent = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1",
+                                     prompt=f"Открой {refs['@private']}, марка ВН-73")
+            assert not err and silent == {}, silent
+    sync(main)
+
+
 def test_hook_tool_answer_is_one_text_block_with_the_hook_json(env, base):
     async def main():
         async with connect(env) as client:
@@ -843,7 +930,7 @@ def test_server_serves_skills_and_commands_for_a_thin_plugin(http):
     assert content["mimeType"] == "text/markdown" and content["text"] == install.skill_text("amemo-answer")
 
     prompts = {p["name"]: p for p in rpc("prompts/list")["prompts"]}
-    assert set(prompts) == set(mcp_skills.command_texts()) >= {"search", "remember", "status", "verify"}
+    assert set(prompts) == set(mcp_skills.command_texts()) >= {"search", "remember", "status", "ingest"}
     assert prompts["search"]["description"] == "Search amemo memory and answer with sources"
     message, = rpc("prompts/get", name="search", arguments={"arguments": "кронштейн"})["messages"]
     text = message["content"]["text"]
@@ -882,6 +969,18 @@ def test_connections_log_skips_probes_and_keeps_the_client_name(env, kb, monkeyp
     sync(search)
     keys = [k for k in seen.read(state) if k.startswith(AGENT)]
     assert len(keys) == 1 and "@" in keys[0]          # the SDK client sends its clientInfo name
+
+
+def test_connections_log_tells_wsl_from_this_computer(http, tmp_path):
+    """The place travels in the header of the plugin and of amemo mcp --place, and lands in the journal."""
+    from amemo.agents import seen
+
+    seen.forget()
+    client = http()
+    for name in ("Debian", "*"):
+        said = {"X-Amemo-Agent": "model:codex", "X-Amemo-Place": f"wsl:{name}"}
+        assert not _tool(client, _open(client, **said), "amemo_search", {"query": "кронштейн"}, **said)["isError"]
+    assert [seen.parts(k)[2] for k in seen.read(tmp_path / "state")] == ["wsl:Debian", None]
 
 
 def test_what_a_refused_submit_asks_of_the_person_reaches_them(env, kb, store, docs):

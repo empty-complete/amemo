@@ -5,16 +5,17 @@ import { forwardRef, useImperativeHandle } from "react";
 import big from "../../mocks/fixtures/graph-big.json";
 import { limitOverview } from "../../mocks/handlers-c";
 import { server } from "../../mocks/node";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { mapBus } from "./bus";
 import { MemoryMap, useMapGraph } from "./MemoryMap";
 import type { MapModel } from "./model";
+import { crystalShapes } from "./shapes";
 
 vi.mock("./MapCanvas", () => ({
   default: forwardRef(function Fake(
     p: {
       model: MapModel;
-      dim: Set<string>;
       selected: string | null;
       onSelect: (id: string | null) => void;
       onOpen: (id: string) => void;
@@ -36,7 +37,6 @@ vi.mock("./MapCanvas", () => ({
           <button
             key={n.id}
             type="button"
-            data-dim={p.dim.has(n.id) || undefined}
             aria-pressed={p.selected === n.id}
             onClick={() => p.onSelect(n.id)}
             onDoubleClick={() => p.onOpen(n.id)}
@@ -52,6 +52,23 @@ vi.mock("./MapCanvas", () => ({
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
+test("the legend shares a row with the tools and names only cut crystals in hints", async () => {
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000000d${n}`;
+  const plan = crystalShapes(
+    Array.from({ length: 9 }, (_, i) => ({ id: id(i), name: `Площадка ${i}`, main: !i })),
+  );
+  const crystal = { id: id(8), name: "Площадка 8" };
+  const nodes = big.nodes.slice(0, 2).map((node) => ({ ...node, crystal }));
+  const graph = { ref: null, nodes, edges: [], total: nodes.length, truncated: false };
+  server.use(http.get("/api/v1/graph", () => HttpResponse.json(graph)));
+  await renderWithApp(<MemoryMap height={440} plan={plan} />);
+  const legend = await screen.findByRole("list", { name: "Кристаллы на карте" });
+  expect(within(legend).getAllByRole("listitem")).toHaveLength(1);
+  expect(legend.parentElement).toHaveClass("memory-map__tools");
+  expect(legend.nextElementSibling).toHaveClass("memory-map__bar");
+  expect(within(legend).getByText("Площадка 8")).toHaveAttribute("data-tip", "");
+});
+
 test("выбор атома показывает панель; «Открыть» ведёт на запись", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
@@ -59,16 +76,43 @@ test("выбор атома показывает панель; «Открыть�
   const card = screen.getByRole("region", { name: "Выбранная запись" });
   const writeAction = within(card).getByRole<HTMLAnchorElement>("link", { name: /заметк/i });
   const writeUrl = new URL(writeAction.href);
-  expect(writeUrl.searchParams.get("related")).toBe(A3);
-  expect(writeUrl.searchParams.has("about")).toBe(false);
+  expect(writeAction).toHaveTextContent("Заметка об этом");
+  expect(writeUrl.searchParams.get("about")).toBe(A3);
+  expect(writeUrl.searchParams.has("related")).toBe(false);
   expect(card).toHaveTextContent("Погрешность влажности В-2: ±2 %");
   expect(card).not.toHaveTextContent("Ждёт проверки");
-  expect(await within(card).findByRole("time")).toHaveAttribute("datetime");
-  expect(
-    await within(card).findByText(/только в диапазоне от 10 до 90/, {}, { timeout: 4000 }),
-  ).toBeInTheDocument();
+  expect(within(card).queryByRole("group")).toBeNull();
   await user.click(within(card).getByRole("link", { name: "Открыть" }));
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
+});
+
+test("folding a floating card keeps its point selected and another press brings the card back", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<MemoryMap card="floating" centerRef={E3} height={440} />);
+  const point = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
+  const played = watchPlays();
+  await user.click(point);
+  const card = screen.getByRole("region", { name: "Выбранная запись" });
+  expect(played).toContainEqual({ el: card, from: { opacity: 0, translate: "0 8px" }, ms: 220 });
+  const fold = within(card).getByRole("button", { name: "Свернуть панель: Выбранная запись" });
+  expect(fold).toHaveAttribute("aria-controls", card.id);
+  await user.click(fold);
+  expect(card).not.toBeInTheDocument();
+  // what fades there is a picture of it
+  const copy = document.querySelector<HTMLElement>("body > .mapcard");
+  expect(copy).toHaveAttribute("aria-hidden", "true");
+  copy?.remove();
+  expect(point).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("application")).toHaveFocus();
+  await user.click(point);
+  expect(screen.getByRole("region", { name: "Выбранная запись" })).toBeVisible();
+});
+
+test("fit shows four corners and full screen has two arrows", async () => {
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />);
+  const path = (name: string) => screen.getByRole("button", { name }).querySelector("svg path");
+  expect(path("Вписать")?.getAttribute("d")?.match(/M/g)).toHaveLength(4);
+  expect(path("Во весь экран")?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
 });
 
 test("подпись карты говорит, сколько атомов и как ходить", async () => {
@@ -130,7 +174,7 @@ test("клавиши: стрелка выбирает, Enter открывает,
   await user.keyboard("{ArrowRight}");
   await waitFor(() =>
     expect(
-      screen.getByText(/Выбрано: .*«Погрешность влажности В-2: ±2 %», ждёт решения/),
+      screen.getByText(/^Выбрано: .*«Погрешность влажности В-2: ±2 %», связей: \d+$/),
     ).toBeInTheDocument(),
   );
   await user.keyboard("{Escape}");
@@ -139,14 +183,32 @@ test("клавиши: стрелка выбирает, Enter открывает,
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
 
-test("фильтр приглушает, а не убирает", async () => {
-  await renderWithApp(
-    <MemoryMap height={440} filter={{ families: new Set(["object"]), pendingOnly: false }} />,
-    "/",
+test("the first arrow on an overview selects the most connected visible record", async () => {
+  const user = userEvent.setup();
+  const common = { pending: false, status: "verified", author: "owner" };
+  const nodes = [
+    { ...common, ref: E3, label: "Датчик", family: "object", kind_or_class: "artifact", degree: 1 },
+    { ...common, ref: A3, label: "Точность", family: "work", kind_or_class: "parameter", degree: 5 },
+    {
+      ...common,
+      ref: "atm:hidden",
+      label: "Замер",
+      family: "source",
+      kind_or_class: "note",
+      degree: 9,
+      author: "agent",
+    },
+  ];
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({ ref: null, nodes, edges: [], total: nodes.length, truncated: false }),
+    ),
   );
-  const a3 = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
-  expect(a3).toHaveAttribute("data-dim", "true");
-  expect(screen.getByRole("button", { name: "Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
+  await renderWithApp(<MemoryMap author="mine" height={440} />);
+  const best = await screen.findByRole("button", { name: "Точность", pressed: false });
+  screen.getByRole("application").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(best).toHaveAttribute("aria-pressed", "true");
 });
 
 test("событие «запись создана» добавляет атом и выбирает его", async () => {
@@ -159,8 +221,6 @@ test("событие «запись создана» добавляет атом
       kind: "note",
       family: "work",
       status: "draft",
-      pending: false,
-      object: false,
       degree: 1,
       depth: 1,
       r: 2.6,
@@ -212,7 +272,7 @@ test("точный граф находки: ровно её атомы на гл
   expect(await screen.findByRole("button", { name: "Запись 1" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Запись 3" })).toBeNull());
   expect(screen.getByRole("button", { name: "Запись 2" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Только выбранные", pressed: true })).toBeInTheDocument();
 });
 
 test("точный граф: запись вне обзора показана, недоступная — названа числом", async () => {
@@ -271,5 +331,5 @@ test("точный граф: запись вне обзора показана, 
   expect(await screen.findByText("Недоступно записей: 1")).toBeInTheDocument();
   // «Спросить» takes both drawn records, also the one the overview leaves out
   expect(screen.getByRole("button", { name: /\(2\)$/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Только выбранные", pressed: true })).toBeInTheDocument();
 });

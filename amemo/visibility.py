@@ -5,8 +5,11 @@ using(crystals) — на время облачного вызова инстру
 sql(alias) даёт условие на строку atom под этим именем, и его добавляют запросы, которые находят записи: разрешение
 ссылки и ключа (records.resolve), каналы поиска и похожих (search._crystal_condition — лексические и векторный,
 до ранжирования и предела), кандидаты проверки дублей (check/level4, duplicates.candidates). Запись вне выдачи
-для такого вызова не существует: тот же ответ «нет записи», то же число находок. Вне using условие — TRUE, и
-локальные вызовы не меняются.
+для такого вызова не существует: тот же ответ «нет записи», то же число находок. Вне using условие — TRUE.
+
+Тем же правилом ограничены инструменты агента этого компьютера (catalyst/scope.operation), его хуки
+(agents/hooks.seen), его команды CLI (cli/context.connect) и его запросы к HTTP (service/app.connection): им видны
+кристаллы, которые человек открыл агенту (amemo/rights.py). Страница amemo и команды самого человека — без него.
 """
 from __future__ import annotations
 
@@ -29,6 +32,8 @@ _crystals: ContextVar[frozenset[uuid.UUID] | None] = ContextVar("amemo_visible_c
 # найти, хотя чату они не видны; только на время этого вызова и только эти id
 _atoms: ContextVar[frozenset[uuid.UUID] | None] = ContextVar("amemo_visible_atoms", default=None)
 _kept: ContextVar[frozenset[str]] = ContextVar("amemo_kept_records", default=frozenset())
+# файлы, которые принёс сам вызов (own_files)
+_files: ContextVar[frozenset[uuid.UUID]] = ContextVar("amemo_own_files", default=frozenset())
 
 
 def current() -> frozenset[uuid.UUID] | None:
@@ -62,6 +67,31 @@ def using(crystals: Iterable[uuid.UUID], *, atoms: Iterable[uuid.UUID] | None = 
         _atoms.reset(selection)
         _kept.reset(kept)
         _crystals.reset(token)
+
+
+@contextlib.contextmanager
+def whole() -> Iterator[None]:
+    """Обмен с сервером, начатый внутри вызова агента (rights.exchanging): он ничей и видит всё, иначе пришедшая запись
+    закрытого агенту кристалла сочлась бы ошибкой."""
+    barrier, crystals = _revocation.set(None), _crystals.set(None)
+    atoms, kept = _atoms.set(None), _kept.set(frozenset())
+    try:
+        yield
+    finally:
+        _kept.reset(kept)
+        _atoms.reset(atoms)
+        _crystals.reset(crystals)
+        _revocation.reset(barrier)
+
+
+@contextlib.contextmanager
+def own_files(ids: Iterable) -> Iterator[None]:
+    """Файлы ids принёс сам вызов: он их видит, хотя их ещё не цитирует ни одна запись (api.object_upload)."""
+    token = _files.set(_files.get() | frozenset(uuid.UUID(str(i)) for i in ids))
+    try:
+        yield
+    finally:
+        _files.reset(token)
 
 
 def keep(ids) -> None:
@@ -165,12 +195,20 @@ def record_sql(column: str) -> str:
     return f"coalesce((SELECT {_row_sql('vis_a', allowed)} FROM atom vis_a WHERE vis_a.id = {column}), FALSE)"
 
 
+def current_sql(atom: str) -> str:
+    """SQL: the id of the current revision of the record {atom}, by the index (atom_id, n): the choice of the view
+    atom_current, which a join reads whole."""
+    return (f"(SELECT cu.id FROM atom_revision cu WHERE cu.atom_id = {atom} AND cu.review_state <> 'declined' "
+            "ORDER BY (cu.review_state = 'pending'), cu.n DESC LIMIT 1)")
+
+
 def edge_sql(src: str, dst: str) -> str:
     return f"({record_sql(src)} AND {record_sql(dst)})"
 
 
 def object_sql(column: str, version: str | None = None) -> str:
-    """Documents are delegated through a visible citation or pinned attachment, at the named version."""
+    """Documents are delegated through a visible citation or pinned attachment, at the named version. Asked for every
+    file of a list: the attachment is looked up through its index (0081), which the view atom_current would not use."""
     if current() is None:
         return "TRUE"
     revision = "" if version is None else f" AND vis_s.object_version={version}"
@@ -178,10 +216,12 @@ def object_sql(column: str, version: str | None = None) -> str:
     if version is not None:
         attachment += f", 'object_version', {version}"
     attachment += ")"
-    return (f"(EXISTS (SELECT 1 FROM source vis_s JOIN atom_current vis_r ON vis_r.id=vis_s.atom_revision_id "
-            f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column}{revision} AND {sql('vis_a')}) "
-            "OR EXISTS (SELECT 1 FROM atom_current vis_r JOIN atom vis_a ON vis_a.id=vis_r.atom_id "
-            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {sql('vis_a')}))")
+    own = "".join(f" OR {column} = '{file}'::uuid" for file in sorted(_files.get()))
+    newest = f"vis_r.id = {current_sql('vis_r.atom_id')} AND {sql('vis_a')}"
+    return (f"(EXISTS (SELECT 1 FROM source vis_s JOIN atom_revision vis_r ON vis_r.id=vis_s.atom_revision_id "
+            f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column}{revision} AND {newest}) "
+            "OR EXISTS (SELECT 1 FROM atom_revision vis_r JOIN atom vis_a ON vis_a.id=vis_r.atom_id "
+            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {newest}){own})")
 
 
 def all_sql(array: str) -> str:

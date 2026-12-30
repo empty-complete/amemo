@@ -2,6 +2,7 @@
 // synchronisation off or disconnecting, record states, publish, and the team section (through this amemo and on the
 // team server). By default no crystal is connected; tests put one with connectTeam() and set its state.
 import { HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
 import { db, newId } from "./db";
 
 export const TEAM = "0193b7c2-0000-7000-8000-0000000000d1";
@@ -45,11 +46,16 @@ type SyncRecord = {
   state: "unsent" | "sent" | "rejected" | "diverged" | "lost";
   reason: string | null;
   item: string | null;
+  issues?: { code: string; message: string }[];
 };
 type PublishRow = { ref: string; label: string; kind: string | null; person: boolean; refers?: string[] };
 
 /** What the mock answers; tests change it. */
 export const team = {
+  about: null as string | null,
+  chosen: [] as string[],
+  links: [] as components["schemas"]["AboutLink"][],
+  brought: true,
   records: [] as SyncRecord[],
   plan: null as null | Record<string, unknown>,
   /** records published from a personal crystal: «Хранить кратко» brings them home */
@@ -178,10 +184,35 @@ const setRemote = (over: Record<string, unknown>) => {
 };
 
 const NOT_TEAM = (id: unknown) =>
-  id !== TEAM || !teamRow()?.remote ? problem(400, "bad_request", "this crystal is not connected") : null;
+  id !== TEAM || !teamRow()?.remote
+    ? problem(400, "nothing_connected", "this crystal is not connected")
+    : null;
+
+const shared = () => db.records.filter((row) => db.placement[row.ref] === TEAM);
+const cards = () => ({ brought: team.brought, count: team.brought ? team.members.length : 0, closed: [] });
+function about(): components["schemas"]["AboutPage"] {
+  const rows = shared();
+  const topics = [...new Set(rows.flatMap((r) => r.tags ?? []))];
+  return {
+    crystal: { id: TEAM, name: TEAM_NAME },
+    about: team.about,
+    chosen: team.chosen,
+    topics: topics.map((tag) => ({ tag, name: tag, n: rows.filter((r) => r.tags?.includes(tag)).length })),
+    owner: { uid: ME, name: db.person.name, id: db.key.id },
+    url: "https://team.example.org",
+    records: rows.length,
+    role: "admin",
+  };
+}
 
 function teamRoutes(prefix: string) {
   return [
+    http.get(`${prefix}/authors`, () => HttpResponse.json({ authors: [] })),
+    http.get(`${prefix}/people`, () => HttpResponse.json(cards())),
+    http.put(`${prefix}/people`, async ({ request }) => {
+      team.brought = ((await request.json()) as { brought: boolean }).brought;
+      return HttpResponse.json(cards());
+    }),
     http.get(`${prefix}/members`, () => HttpResponse.json({ members: team.members })),
     http.patch(`${prefix}/members/:uid`, async ({ params, request }) => {
       const { role } = (await request.json()) as { role: string };
@@ -230,7 +261,7 @@ function teamRoutes(prefix: string) {
       team.tokens.unshift({
         id,
         person: ME,
-        device: `AI · ${name}`,
+        device: `Agent · ${name}`,
         created_at: new Date().toISOString(),
         last_used_at: null,
         revoked_at: null,
@@ -240,7 +271,7 @@ function teamRoutes(prefix: string) {
         closed: false,
       });
       return HttpResponse.json(
-        { token: "amt_mock-token-for-ai", token_id: id, name, device: `AI · ${name}` },
+        { token: "amt_mock-token-for-ai", token_id: id, name, device: `Agent · ${name}` },
         { status: 201 },
       );
     }),
@@ -298,8 +329,49 @@ function teamRoutes(prefix: string) {
 }
 
 export const handlersTeam = [
+  http.get("/api/v1/crystals/:id/ontology", () => {
+    const digest = db.show ? "a".repeat(64) : "sha256:sample";
+    return HttpResponse.json({ generation: 1, digest, lock: {}, history: [] });
+  }),
+  http.get("/api/v1/crystals/:id/about", () => HttpResponse.json(about())),
+  http.put("/api/v1/crystals/:id/about", async ({ request }) => {
+    const body = (await request.json()) as { about?: string | null; topics?: string[] };
+    if (body.about !== undefined) team.about = body.about;
+    if (body.topics) team.chosen = body.topics;
+    return HttpResponse.json(about());
+  }),
+  http.get("/api/v1/crystals/:id/about/links", () => HttpResponse.json(team.links)),
+  http.post("/api/v1/crystals/:id/about/links", async ({ request }) => {
+    const { label = null } = JSON.parse((await request.text()) || "{}") as { label?: string };
+    const id = crypto.randomUUID();
+    team.links.push({ id, label, created_at: new Date().toISOString(), closed_at: null });
+    return HttpResponse.json({ id, label, code: crypto.randomUUID() }, { status: 201 });
+  }),
+  http.delete("/api/v1/crystals/:id/about/links/:lid", ({ params }) => {
+    const row = team.links.find((r) => r.id === params.lid);
+    if (row) row.closed_at = new Date().toISOString();
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.get("/api/v1/crystals/:id/far/recent", () => HttpResponse.json({ items: [] })),
+  http.get("/api/v1/crystals/:id/far/records", () => {
+    const items = shared().map(({ ref, label, kind_or_class: kind, recorded_at }) => ({
+      wire: ref.slice(4),
+      label,
+      kind,
+      recorded_at,
+    }));
+    return HttpResponse.json({ state: "fresh", items, total: items.length, next_cursor: null });
+  }),
+  http.get("/api/v1/crystals/:id/far/records/:wire", ({ params }) => {
+    const wire = String(params.wire);
+    const page = shared().some((row) => row.ref === `atm:${wire}`) ? db.views[`atm:${wire}`] : null;
+    const crystal = { id: TEAM, name: TEAM_NAME };
+    return HttpResponse.json({ crystal, wire, page, state: page ? "fresh" : "gone", kept: false });
+  }),
   // the requests this person sent by a crystal link (net-14): the status bar asks on every page
   http.get("/api/v1/asks", () => HttpResponse.json({ asks: [] })),
+  // «Назначить владельцем» (a20): nothing to sign here unless a test says so
+  http.get("/api/v1/crystals/:id/about/owner", () => HttpResponse.json({ to: null })),
   http.post("/api/v1/remotes/preview", async ({ request }) => {
     const { url, code } = (await request.json()) as { url: string; code: string };
     if (/^http:\/\//i.test(url)) return problem(400, "not_https");
@@ -362,6 +434,11 @@ export const handlersTeam = [
       unsent_links: 0,
       move_required: action === "disable" && unsent.length > 0,
       home: team.home,
+      removed: action === "disable" ? 12 - team.home - unsent.length : 0,
+      homes:
+        action === "disable" && team.home
+          ? [{ crystal: db.crystals[0]?.id, name: db.crystals[0]?.name, count: team.home }]
+          : [],
       copy_kept: action === "disconnect",
       blocked: null,
       ...(team.plan ?? {}),
@@ -422,7 +499,7 @@ export const handlersTeam = [
             label: { ru: row?.label ?? "Погрешность" },
             text: { ru: "Ветер 7 м/с." },
           },
-          removed: first ? ["provenance.import_path"] : [],
+          removed: first ? ["provenance.import_path", "folder"] : [],
           refused: row?.person ? ["person_record"] : [],
           new_tags: first ? ["мачта"] : [],
           files: first

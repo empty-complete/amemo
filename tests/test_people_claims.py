@@ -40,6 +40,7 @@ def test_a_named_old_id_gives_check_with_the_old_text_and_same_person_joins(kb):
     people.set_label(kb, old, "Анна из лаборатории")
     claim = people.person(kb, new, None)["claim"]
     assert claim["check"] is True and claim["before"]["about"] == "старый текст" and claim["id"] == new
+    assert claim["before"]["verified"] is True and claim["before"]["sig"]       # окно рисует её целиком, с печатью
     people.one(kb, new, old)
     assert people.person(kb, new, None)["claim"] is None
 
@@ -151,6 +152,29 @@ def _met(kb) -> tuple[uuid.UUID, uuid.UUID]:
     return anna, a
 
 
+def test_a_person_met_brings_the_names_the_filter_by_author_takes(kb):
+    from amemo import find, records, sync
+    anna, a = _met(kb)
+    assert people.listing(kb, None)["met"][0]["writers"] == []                 # за неё писала программа
+    item = records.Item("atom", {"ref": "@b", "kind": "fact", "label": {"ru": "Вентиль открыт"}})
+    with sync.applying(kb, a):                                                # as the exchange brings it
+        written = records.commit(kb, [item], agent="person:anna", crystal=a)
+        kb.execute("UPDATE changeset SET person = %s WHERE id = %s", (anna, written.changeset_id))
+    row, = people.listing(kb, None)["met"]
+    assert row["writers"] == ["person:anna"]
+    found = find.find(kb, "вентиль", author=row["writers"])["records"]["items"]
+    assert [item["label"] for item in found] == ["Вентиль открыт"]
+
+    book = records.Item("atom", {"ref": "@c", "kind": "fact", "label": {"ru": "Вентиль закрыт"}})
+    with sync.applying(kb, a):
+        made = records.commit(kb, [book], agent="model:codex.anna", crystal=a)
+        kb.execute("UPDATE changeset SET person = %s WHERE id = %s", (anna, made.changeset_id))
+    row, = people.listing(kb, None)["met"]
+    assert row["writers"] == ["model:codex", "person:anna"]
+    found = find.find(kb, "вентиль", author="model:codex")["records"]["items"]
+    assert [item["label"] for item in found] == ["Вентиль закрыт"]
+
+
 def _names(kb, person, crystal, kid: str) -> None:
     """Сервер кристалла назвал id этого человека."""
     kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
@@ -189,7 +213,7 @@ def test_a_server_joins_no_card_to_a_person_another_server_names_by_another_id(k
 
 def test_a_pair_whose_person_also_writes_elsewhere_is_offered_not_called_a_stranger(kb):
     """read-28 rows-2: обе визитки называют друг друга, но «Лаборатория» этого id не назвала. Само не соединяется, а
-    страница новой называет Анну и её кристалл и предлагает «Один человек»; «Прежней визитки нет» не говорится."""
+    страница новой называет Анну и её кристалл и предлагает «Один человек»; «Прежней Pass Card нет» не говорится."""
     anna, _ = _met(kb)
     old, new = _keep(kb, 125), _id(126)
     _names(kb, anna, uuid.uuid4(), old)
@@ -235,6 +259,70 @@ def test_clearing_and_the_limits_leave_the_new_card_of_a_known_person(kb):
     held = {r[0] for r in kb.execute("SELECT id FROM people_card WHERE signed IS NOT NULL").fetchall()}
     assert held == {old, new, mine, his}
     assert [r["who"] for r in people.listing(kb, None)["met"]] == [new]
+
+
+def _chain(kb, seed: int, *, named=(0, 1)) -> tuple[str, str, str]:
+    """Три id одного человека: первая, названная мной, указывает на вторую, вторая на третью; `was` третьей — named."""
+    ids = _keep(kb, seed), _id(seed + 1), _id(seed + 2)
+    people.set_label(kb, ids[0], "Аня")
+    _keep(kb, seed, now=ids[1], n=N + 1)
+    _keep(kb, seed + 1, now=ids[2])
+    _keep(kb, seed + 2, was=[ids[i] for i in named])
+    return ids
+
+
+@pytest.mark.parametrize("change,left", [
+    (None, {0, 1, 2}), ("unnamed", {1, 2}), ("successor", {1, 2}), ("parted", {1, 2}), ("barred", {2})])
+def test_a_chain_of_former_ids_is_one_person_while_every_step_holds(kb, change, left):
+    """Каждый шаг подписан своим прежним ключом, и последняя визитка называет первую: один человек. Без её слова, с
+    другим преемником, с разделением посередине и с закрытым средним id первая остаётся сама по себе."""
+    ids = _chain(kb, 140, named=(1,) if change == "unnamed" else (0, 1))
+    if change in ("successor", "barred"):
+        kid, state, following = (ids[0], "replaced", _id(149)) if change == "successor" else (ids[1], "barred", None)
+        kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, %s, %s, %s, "
+                   "'import', %s)", (uuid.uuid4(), uuid.uuid4(), kid, state, following))
+    if change == "parted":
+        kb.execute("UPDATE people_note SET apart = ARRAY[%s] WHERE who = %s", (ids[1], ids[0]))
+    assert {i["id"] for i in people.person(kb, ids[2], None)["ids"]} == {ids[i] for i in left}
+
+
+def test_two_pointers_in_a_circle_join_nobody(kb):
+    one, two = _id(144), _id(145)
+    _keep(kb, 144, now=two)
+    _keep(kb, 145, now=one)
+    assert people._own_former(kb, one) == people._own_former(kb, two) == [] == people.of_known(kb)
+
+
+def test_clearing_keeps_the_middle_pointer_of_a_chain(kb):
+    """Без указателя посередине первая визитка перестала бы вести к последней."""
+    from amemo import people_net
+    ids = _chain(kb, 150)
+    _keep(kb, 153)                                                                 # a stranger
+    assert people_net.clear(kb) == {"cleared": 1}
+    held = {r[0] for r in kb.execute("SELECT id FROM people_card WHERE signed IS NOT NULL").fetchall()}
+    assert held == set(ids) == {i["id"] for i in people.person(kb, ids[2], None)["ids"]}
+
+
+def test_without_receiving_the_newest_card_is_read_through_every_pointer(kb):
+    """«Получать» выключено: в списке сервера новая визитка стоит раньше указателей, которые ведут к ней от того, кого я
+    знаю. Прочитана она, а не только указатели; чужая — нет."""
+    from amemo import ids as uuids
+    from amemo import people_net
+    remote = type("R", (), {"id": uuids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    first, second, third = _keep(kb, 154), _id(155), _id(156)
+    people.set_label(kb, first, "Аня")
+
+    def env(seed: int, **kw) -> dict:
+        pair = keys.derive(bytes([seed]) * 16, "identity")
+        signed = people.sign_own(pair, pair.id(), **({"n": N + 1, "today": date.today()} | kw))
+        return {**signed, "public": {pair.id(): keys.b64url(pair.public())}}
+    people_net.set_settings(kb, {"get": False})
+    page = [env(156, name="Анна", was=[first, second]), env(155, now=third), env(154, now=second),
+            env(157, name="Чужая")]
+    assert people_net._take_page(kb, remote, page, 0) == 3
+    assert people._own_former(kb, third) == [second, first]
 
 
 def test_a_former_id_without_a_row_is_parted_at_its_line(kb):

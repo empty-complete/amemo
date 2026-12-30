@@ -101,7 +101,7 @@ def _label(ref, row):
 def _note(conn, ref, row):
     _, rid, payload, _ = row
     payload = verbatim.overlay(conn, "atom", rid, payload)
-    body = (lang.pick(payload.get("body"), lang.current()) or lang.pick(payload.get("summary_plain"), lang.current())
+    body = (search.main_text(payload, lang.current()) or lang.pick(payload.get("summary_plain"), lang.current())
             or search.shown_text(payload, "atom", lang.current()))
     return {**_label(ref, row), "body": body, "kind": payload.get("kind")}
 
@@ -119,6 +119,10 @@ def _around(conn, ref, row):
     terms = {(scheme, code): labels for scheme, code, labels in conn.execute(
         "SELECT scheme, code, data->'label' FROM concept WHERE code=ANY(%s) AND scheme IN ('kind','status','rel')",
         (list(codes),))}
+    if ("kind", note["kind"]) not in terms:              # a kind that only the schema of this crystal has
+        terms.update({("kind", note["kind"]): label for (label,) in conn.execute(
+            "SELECT c.body->'label' FROM atom a JOIN crystal_ontology o ON o.crystal=a.crystal JOIN ontology_code c "
+            "ON c.snapshot=o.snapshot AND c.scheme='kind' AND c.code=%s WHERE a.id=%s", (note["kind"], ref[4:]))})
     note["kind_label"] = terms.get(("kind", note["kind"]))
     note["status_label"] = terms.get(("status", note["status"]))
     return {"note": note, "neighbors": [

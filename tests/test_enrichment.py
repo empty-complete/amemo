@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from maintenance_support import historical_definition, run_id
+from maintenance_support import before_the_rule, cloud, historical_definition, run_id
 
 from ontology_support import activate_library
 
@@ -18,6 +18,7 @@ from amemo import authorship, db, derived, enrichment, link_review, mine, record
 from amemo.catalyst import credits
 from amemo.ontology import registry
 from amemo.records import Item
+from amemo.service import mcp_explorer
 
 OWNER = "person:owner"
 TEXT = "Проверить крепление. После испытания сравнить два покрытия."
@@ -50,7 +51,7 @@ def kb(pg):
 
 @pytest.fixture
 def strict(kb):
-    """«Проверять другой моделью» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
+    """«Вторая модель проверяет» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
     kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
 
 
@@ -139,6 +140,15 @@ def test_owner_sets_and_pins_kind_keeping_id_text_author_links_and_history(kb):
     assert state["history"][0]["before"] == "note" and state["history"][0]["after"] == "question"
 
 
+def test_a_record_becomes_a_formula(kb):
+    """«Формула» is in the schema of the crystal and in no pack."""
+    q = note(kb, "q", "R = 1,2 / k: сопротивление по коэффициенту.")
+    out = enrichment.kind_set(kb, q, "formula", agent=OWNER, revision=1)
+    assert out["kind"] == "formula" and head(kb, q)[2] == "formula"
+    opened = mcp_explorer.browse(kb, ref=q, revision=None, query=None, provider=None, agent=OWNER)
+    assert opened["note"]["kind_label"] == {"ru": "формула", "en": "formula"}
+
+
 def test_owner_kind_change_refuses_stale_revision_and_non_person(kb):
     q = note(kb, "q", "Как найти место?")
     with pytest.raises(enrichment.Conflict) as e:
@@ -191,6 +201,32 @@ def test_classification_applies_only_after_both_runs_are_sealed_and_independent(
                        "WHERE r.atom_id = %s", (uid(q),)).fetchone()[0]
     assert agent == enrichment.PUBLISHER
     assert [e["action"] for e in enrichment.kind_state(kb, q)["history"]] == ["auto"]
+
+
+def test_a_cloud_record_is_changed_there_and_not_by_a_proposal(kb):
+    own, theirs = note(kb, "own", "Как найти вечером место в книге?"), note(kb, "theirs", "Где лежит ключ от склада?")
+    cloud(kb, theirs)
+    lnk, rev = linker(kb), reviewer(kb)
+    for offer in (lambda: classify(kb, lnk, (own, "question"), (theirs, "question")),
+                  lambda: retitle(kb, theirs, "Ключ от склада", lnk=lnk)):
+        with pytest.raises(enrichment.Conflict) as refused:
+            offer()
+        assert refused.value.code == "cloud_record"
+    with before_the_rule():
+        stuck, good = (classify(kb, lnk, (ref, "question")) for ref in (theirs, own))
+        title = retitle(kb, theirs, "Ключ от склада", lnk=lnk)
+        for p in (stuck, good):
+            accept(kb, p, rev)
+        out = seal(kb, lnk, rev)["enrichment"]                      # the database refuses the first (0036)
+    assert (out["applied"], out["withdrawn"]) == (1, 1)
+    assert head(kb, own)[2] == "question" and head(kb, theirs)[2] == "note"
+    assert enrichment.withdraw_unwritable(kb) == 1                  # the title that waited for the owner
+    for p in (stuck, title):
+        view = enrichment.proposal(kb, p["id"])
+        assert (view["state"], view["pending_reason"]) == ("withdrawn", "cloud_record")
+    # the crystal is left, the record is the owner's own again: nobody declined a title for it
+    kb.execute("DELETE FROM remote")
+    assert retitle(kb, theirs, "Где искать ключ")["state"] == "pending"
 
 
 @pytest.mark.parametrize("lm,rm,ls,rs,reason", [
@@ -347,6 +383,15 @@ def test_verified_split_publishes_whole_group_as_ai_children(kb):
         assert head(kb, child["ref"])[1]["qualifiers"] == [{"label": {"ru": "только для фасада"}}]
 
 
+def test_split_keeps_plain_words_for_an_unresolved_link(kb):
+    parent = note(kb, "parent", TEXT)
+    pieces = parts(kb, parent)
+    pieces[1]["text"] = "После испытания [[@mount|крепления]] сравнить два покрытия."
+    p = enrichment.propose(kb, principal=linker(kb), op="split", body={
+        "parent": parent, "revision": 1, "parts": pieces, "reason": "two independent tasks"})
+    assert p["body"]["parts"][1]["text"] == "После испытания крепления сравнить два покрытия."
+
+
 def test_owner_undo_of_a_machine_split_blocks_its_return(kb):
     parent = note(kb, "parent", TEXT)
     lnk, rev = linker(kb), reviewer(kb)
@@ -383,6 +428,26 @@ def test_split_stale_when_owner_edits_parent_before_sealing(kb):
     seal(kb, lnk, rev)
     assert enrichment.proposal(kb, p["id"])["state"] == "stale"
     assert kb.execute("SELECT count(*) FROM derived_op").fetchone()[0] == 0
+
+
+def test_split_follows_the_tidied_layout_of_its_parent(kb):
+    """«Поправить оформление» (tags.tidy) keeps the words: the proposed parts are the same letters of the new text."""
+    from amemo import tags
+
+    parent = note(kb, "parent", "Проверить крепление.  После испытания сравнить  два покрытия.")
+    text = link_review.revision_text(head(kb, parent)[1])
+    quotes = ["Проверить крепление.", "После испытания сравнить  два покрытия."]
+    lnk, rev = linker(kb), reviewer(kb)
+    p = enrichment.propose(kb, principal=lnk, op="split", body={
+        "parent": parent, "revision": 1, "reason": "two independent tasks",
+        "parts": [{"start": text.index(q), "end": text.index(q) + len(q)} for q in quotes]})
+    accept(kb, p, rev)
+    assert tags.tidy(kb, uid(parent), 1, agent=OWNER) == (2, True)
+    moved = enrichment.proposal(kb, p["id"])["body"]
+    assert moved["revision"] == 2 and [x["quote"] for x in moved["parts"]] == [x["text"] for x in moved["parts"]] == [
+        "Проверить крепление.", "После испытания сравнить два покрытия."]
+    seal(kb, lnk, rev)
+    assert enrichment.proposal(kb, p["id"])["state"] == "applied"
 
 
 # --- automatic named groups --------------------------------------------------------------------------------------
@@ -487,8 +552,6 @@ def test_owner_can_roll_back_a_historical_definition_change(kb):
     back = enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
     assert back["result"]["rollback"]["version"] == "1.0.2"
     assert kb.execute("SELECT data->'label'->>'ru' FROM concept WHERE code='visit'").fetchone() == ("Визит",)
-    assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Выезд"
-    activate_library(kb)
     assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Визит"
     assert head(kb, ref) == original and original[2] == "visit"
     with pytest.raises(enrichment.Conflict):
@@ -592,6 +655,18 @@ def test_clarify_requires_consent_at_proposal_and_publication(kb):
     assert enrichment.proposal(kb, p["id"])["pending_reason"] == "clarity_disabled"
 
 
+def test_clarify_drops_only_the_link_added_by_catalyst(kb):
+    ref = note(kb, "exact", "[[@old|Старое]] крепление нужно проверить.")
+    kb.execute("UPDATE maintenance_state SET allow_clarity = true")
+    lnk, rev = linker(kb), reviewer(kb)
+    body = {"atom": ref, "revision": 1, "lang": "ru", "before": "нужно проверить",
+            "after": "следует [[@check|осмотреть]]", "reason": "Use a more precise verb."}
+    p = enrichment.propose(kb, principal=lnk, op="clarify", body=body)
+    accept(kb, p, rev)
+    seal(kb, lnk, rev)
+    assert head(kb, ref)[1]["body"]["ru"] == "[[@old|Старое]] крепление следует осмотреть."
+
+
 def test_clarify_publishes_one_attributed_revision_with_original_in_history(kb):
     from amemo import api
 
@@ -689,6 +764,17 @@ def test_a_proposed_title_waits_for_the_owner_and_applies_as_the_owners_edit(kb)
     assert agent == OWNER
     assert credits.current_writer(kb, ref) == authorship.KEEPER_AGENT
     assert enrichment.title_accept(kb, p["id"], agent=OWNER, choice=1)["replayed"] is True
+
+
+def test_a_taken_title_goes_back_and_comes_again_by_its_batches(kb):
+    """«Отменить» and «Вернуть» of the page of a record: each takes back the batch written last."""
+    ref = note(kb, "habits", "Лучше читать понемногу каждый день.", label={"ru": "Привычки"})
+    p = retitle(kb, ref, "Регулярность важнее объёма")
+    taken = enrichment.title_accept(kb, p["id"], agent=OWNER, choice=0)["result"]["changeset_id"]
+    back = records.revert(kb, taken, agent=OWNER)
+    assert back["restored"] == [ref] and head(kb, ref)[1]["label"] == {"ru": "Привычки"}
+    again = records.revert(kb, back["changeset_id"], agent=OWNER)
+    assert again["restored"] == [ref] and head(kb, ref)[1]["label"] == {"ru": "Регулярность важнее объёма"}
 
 
 def test_owner_who_rewords_a_proposed_title_is_credited(kb):

@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from amemo import api, duplicates, merges, records
+from amemo import api, duplicates, merges, needs, records, way_back
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -41,6 +41,23 @@ def test_a_merge_on_the_team_server_reaches_every_member(two):
     assert undone.status == 200, undone.body
     b.exchange()
     assert status(b.conn, second) != "superseded" and redirect(b.conn, second) is None
+
+
+def test_a_merge_there_is_reverted_by_its_batch_and_made_again(two):
+    """The server takes the two apart and keeps the way back; the copy follows each time."""
+    a, server = two["a"], two["server"]
+    first, second = (uuid.UUID(a.write({**PERSON, "summary_plain": {"ru": text}})["records"][0]["record_id"])
+                     for text in ("Главный инженер.", "Подписал акт."))
+    a.exchange()
+    cs = api.merge_records(a.conn, survivor=f"atm:{first}", retired=f"atm:{second}", agent=a.agent,
+                           store=a.store)["changeset_id"]
+    call = needs.Call(a.conn, uuid.UUID(str(a.uid)), a.agent, store=a.store)
+    for _ in range(2):
+        assert api.revert_changeset(a.conn, cs, agent=a.agent, store=a.store)["undoable"] is True
+        assert status(server, second) == status(a.conn, second) == "verified"
+        assert way_back.undo(call, uuid.UUID(cs))["undone"] == 2
+        assert status(server, second) == status(a.conn, second) == "superseded"
+        assert redirect(server, second) == redirect(a.conn, second) == first
 
 
 def test_a_team_copy_is_not_merged_locally_nor_scanned(two):

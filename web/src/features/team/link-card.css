@@ -1,0 +1,6 @@
+/* On phones the sign-in footer already shares the line equally. */
+@media (width > 40rem) {
+  .signin__foot[data-choice] > .button {
+    width: var(--set-btn, 10.5rem);
+  }
+}

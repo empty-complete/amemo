@@ -1,0 +1,17 @@
+{
+  "first": {
+    "title": "Your Pass Card",
+    "done": "Done",
+    "have": "I have one",
+    "next": "Next",
+    "signed": "Signed",
+    "save": "Save the key",
+    "saved": "The key is saved",
+    "why": "Why save it",
+    "only_here": "The key is only here. Lose it and you lose your name.",
+    "cannot": "This computer cannot make such a signature.",
+    "elsewhere": "The key is on another computer.",
+    "failed": "It could not be signed.",
+    "everywhere": "The name changes everywhere."
+  }
+}

@@ -182,7 +182,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Единственное место текста: сначала утверждение, затем причины, условия, исключения — короткими абзацами."
         },
         "changeset": {
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -192,7 +193,7 @@
           ]
         },
         "codes": {
-          "description": "Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.",
+          "description": "Марки, обозначения, символы самой записи целиком — m10, dn50, w0, 10.1. Величина — не код.",
           "items": {
             "type": "string"
           },
@@ -253,7 +254,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Старое место текста. Текст — в body; поле остаётся видам, чей шаблон его называет."
         },
         "edition_of": {
           "description": "Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).",
@@ -416,7 +418,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Суть записи одной простой фразой."
         },
         "tags": {
           "description": "Свободные метки. Приставка вида «объект:…» запрещена — это about.",
@@ -536,10 +539,11 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Единственное место текста: сначала утверждение, затем причины, условия, исключения — короткими абзацами."
         },
         "codes": {
-          "description": "Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.",
+          "description": "Марки, обозначения, символы самой записи целиком — m10, dn50, w0, 10.1. Величина — не код.",
           "items": {
             "type": "string"
           },
@@ -585,7 +589,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Старое место текста. Текст — в body; поле остаётся видам, чей шаблон его называет."
         },
         "edition_of": {
           "description": "Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).",
@@ -696,7 +701,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Суть записи одной простой фразой."
         },
         "tags": {
           "description": "Свободные метки. Приставка вида «объект:…» запрещена — это about.",
@@ -1242,6 +1248,19 @@
         "source_not_here",
         "numbers_unchecked",
         "label_long",
+        "text_place",
+        "text_wall",
+        "text_form",
+        "facts_packed",
+        "quote_beside",
+        "numbers_unquoted",
+        "link_sort",
+        "code_value",
+        "label_facts",
+        "facts_many",
+        "numbers_partly",
+        "place_is_text",
+        "about_missing",
         "edition_filled",
         "unknown_property",
         "out_of_range",
@@ -2979,6 +2998,62 @@
       "title": "TemplateBody",
       "type": "string"
     },
+    "TemplateFont": {
+      "description": "",
+      "enum": [
+        "text",
+        "mono"
+      ],
+      "title": "TemplateFont",
+      "type": "string"
+    },
+    "TemplateSize": {
+      "description": "",
+      "enum": [
+        "text",
+        "small"
+      ],
+      "title": "TemplateSize",
+      "type": "string"
+    },
+    "TemplateStyle": {
+      "additionalProperties": false,
+      "description": "Оформление текста записи при чтении и правке.",
+      "properties": {
+        "font": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateFont"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateWidth"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "title": "TemplateStyle",
+      "type": "object"
+    },
     "TemplateTarget": {
       "description": "",
       "enum": [
@@ -3010,6 +3085,16 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateStyle"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "widgets": {
@@ -3087,6 +3172,15 @@
         "children"
       ],
       "title": "TemplateWidget",
+      "type": "string"
+    },
+    "TemplateWidth": {
+      "description": "",
+      "enum": [
+        "text",
+        "wide"
+      ],
+      "title": "TemplateWidth",
       "type": "string"
     },
     "Value": {

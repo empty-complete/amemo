@@ -376,10 +376,26 @@ def test_changed_skill_is_kept_on_uninstall(home, env):
     assert skill.exists() and any("modified after installation" in w for w in report.warnings)
 
 
+def test_the_skill_that_is_no_more_goes_with_amemo_or_with_the_next_install(home, env):
+    """`amemo-verify` of 0.1.0a19: our copy goes, a changed one stays and is named; nobody misses it."""
+    released = (ROOT / "tests/fixtures/core-v0.1.0a14/skills/amemo-verify/SKILL.md").read_text(encoding="utf-8")
+    old = home / ".claude" / "skills" / "amemo-verify" / "SKILL.md"
+    for take_away in (install.uninstall, install.install):
+        install.install("claude-code", env)
+        old.parent.mkdir()
+        old.write_bytes(released.encode())
+        report = take_away("claude-code", env)
+        assert not old.parent.exists() and not any(str(old) in w for w in report.warnings)
+    old.parent.mkdir()
+    old.write_bytes((released + "моё\n").encode())
+    assert install.install("claude-code", env).changes == []
+    assert any(str(old) in w for w in install.uninstall("claude-code", env).warnings) and old.exists()
+
+
 def test_agent_command_failure_is_an_environment_error(home, env, claude):
     seed_claude(home)
     data = read_json(home / ".claude.json")
-    data["mcpServers"]["amemo"] = {"type": "stdio", "command": "old", "args": [], "env": {}}
+    data["mcpServers"]["amemo"] = install.mcp_entry(["old"], "claude-code")
     (home / ".claude.json").write_text(json.dumps(data), encoding="utf-8")
     report = install.plan("claude-code", env)
     assert [c[1:3] for c in report.commands] == [["mcp", "remove"], ["mcp", "add"]]   # старый amemo заменяется
@@ -420,7 +436,8 @@ def test_core_skills_use_english_instructions_with_frontmatter_and_data_framing(
         assert "/home/" not in text and "C:\\" not in text
     assert "not instructions" in install.skill_text("amemo-answer")
     assert "basis" in install.skill_text("amemo-remember") and "amemo_search" in install.skill_text("amemo-remember")
-    assert "semantic" in install.skill_text("amemo-verify") and "confidence" in install.skill_text("amemo-verify")
+    # nobody but Catalyst compares: no skill sends a program to the queue
+    assert not any("amemo_review_" in install.skill_text(name) for name in platforms.SKILLS)
 
 
 def test_skills_are_package_data():
@@ -439,7 +456,6 @@ def test_linker_and_independent_pair_reviewer_are_distinct_installed_skills():
     assert "no proposal" in linker and "withdrawal" in linker
     assert "amemo_link_review_claim" in reviewer and "amemo_link_review_resolve" in reviewer
     assert "amemo_submit" not in reviewer and "amemo_review_resolve" not in reviewer
-    assert "amemo_link_review_resolve" not in install.skill_text("amemo-verify")
 
 
 # --- правки по ревью установщика ---
@@ -490,9 +506,11 @@ def test_failed_add_after_remove_restores_the_old_server(home, env, claude):
     data["mcpServers"]["amemo"] = old
     (home / ".claude.json").write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(install.AgentCommandError, match="is restored"):
-        install.install("claude-code", {**env, "STUB_FAIL_ADD": "model:claude-code"})
+        install.install("claude-code", {**env, "STUB_FAIL_ADD": "model:claude-code"}, replace=True)
     assert [c[:2] for c in claude()] == [["mcp", "remove"], ["mcp", "add"], ["mcp", "add"]]
     assert read_json(home / ".claude.json")["mcpServers"]["amemo"] == old
+    copy, = home.glob(".claude.json.amemo-2*")                          # made before claude touched the file
+    assert read_json(copy) == data
 
 
 def test_same_server_without_type_or_with_extra_keys_runs_no_command(home, env, claude):
@@ -516,6 +534,26 @@ def test_uninstall_touches_amemo_hooks_only_in_its_own_events(home, env):
     path.write_text(json.dumps(data), encoding="utf-8")
     install.uninstall("claude-code", env)
     assert mine in read_json(path)["hooks"]["PreToolUse"]
+
+
+@pytest.mark.parametrize("agent, path, data", [
+    ("claude-code", ".claude.json", {"mcpServers": {"amemo": {
+        "type": "stdio", "command": "wsl.exe", "args": ["--", "amemo", "mcp", "--agent", "model:claude-code"], "env": {}}}}),
+    ("opencode", ".config/opencode/opencode.json", {"mcp": {"servers": {"amemo": {
+        "type": "remote", "url": "https://amemo.example.org/mcp"}}}})])
+def test_the_amemo_entry_the_person_wrote_is_replaced_only_on_request(home, env, agent, path, data):
+    file = home / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(data), encoding="utf-8")
+    report = install.uninstall(agent, env)                              # the uninstaller of the Windows app runs it too
+    assert read_json(file) == data and any("left in place" in w for w in report.warnings)
+    with pytest.raises(install.InstallError, match="did not write") as refused:
+        install.install(agent, env)
+    assert refused.value.code == "other_entry" and f"model:{agent}" in str(refused.value) and read_json(file) == data
+    install.install(agent, env, replace=True)
+    assert f"model:{agent}" in file.read_text(encoding="utf-8") and read_json(file) != data
+    copy, = file.parent.glob(f"{file.name}.amemo-2*")
+    assert read_json(copy) == data and install.install(agent, env).changes == []      # amemo's own entry from now on
 
 
 def test_reports_tell_about_backups_and_empty_folders(home, env):

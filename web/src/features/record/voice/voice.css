@@ -1,0 +1,153 @@
+/* The idle microphone follows the last field. Only a recording needs a strip in view. */
+.voice-start {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--s-md);
+}
+.voice-anchor {
+  position: fixed;
+  z-index: 3;
+  /* above the status bar, whose height is 32 px where nothing else is said (write.css) */
+  bottom: calc(max(var(--keyboard), var(--status-height, 32px)) + var(--s-md));
+  translate: -50% 0;
+  width: min(var(--text-width), var(--column));
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.voice-anchor[aria-hidden="true"] {
+  translate: none;
+}
+.rec__page[data-turn] .voice-anchor {
+  visibility: visible;
+}
+.rec__page--still .voice-anchor {
+  display: none;
+}
+.voice {
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s-xs);
+  min-height: 4rem;
+  padding-inline: var(--s-md);
+  color: var(--foreground);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r-panel) + var(--s-2xs));
+  pointer-events: auto;
+}
+/* it takes the keys when it opens, and nothing in it is chosen by that */
+.voice:focus {
+  outline: none;
+}
+.voice > :is(.smallbtn, .pillbtn) {
+  height: 2rem;
+  padding-inline: var(--s-md);
+  min-width: 7rem;
+  justify-content: center;
+}
+.rec__col .voice-preview [data-at] {
+  outline: none;
+}
+.voice .dictation__mic {
+  height: 3.5rem;
+  width: 3.5rem;
+}
+.voice__time,
+.voice__modes {
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+.voice__time {
+  font-variant-numeric: tabular-nums;
+}
+.voice__words {
+  min-width: 0;
+  flex: 1;
+  max-height: 30dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.voice__words > strong {
+  display: block;
+  font-weight: 600;
+}
+.voice__words > [role="status"] {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.voice__modes {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--s-3xs);
+  padding: var(--s-3xs);
+  border-radius: calc(var(--radius) + var(--s-3xs));
+  background: var(--select);
+}
+.voice__modes .chosen-mark {
+  background: var(--surface);
+}
+.voice__modes > button {
+  position: relative;
+  min-height: 1.5rem;
+  padding-inline: var(--s-xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.voice__modes > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.voice__modes [aria-pressed="true"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.voice-preview + .cm--edit {
+  display: none;
+}
+.voice-preview__plain {
+  white-space: break-spaces;
+}
+.rec[data-room="phone"] .voice-anchor {
+  width: min(calc(100vw - 2 * var(--s-sm)), calc(var(--column) + 2 * var(--s-2xs)));
+}
+.rec[data-room="phone"] .voice {
+  gap: var(--s-2xs);
+}
+.rec[data-room="phone"] .voice > :is(.smallbtn, .pillbtn) {
+  height: 2.75rem;
+}
+.rec[data-room="phone"] .voice .iconbtn {
+  height: 2.5rem;
+  width: 2.5rem;
+}
+.rec[data-room="phone"] .voice:has(.voice__modes) {
+  padding: var(--s-2xs) var(--s-xs);
+}
+.rec[data-room="phone"] .voice__modes > button {
+  min-height: 2rem;
+  padding-inline: var(--s-2xs);
+}
+.rec[data-room="phone"] .voice:has(.pillbtn) {
+  flex-wrap: wrap;
+  padding-block: var(--s-xs);
+  justify-content: flex-end;
+}
+.rec[data-room="phone"] .voice:has(.pillbtn) .voice__words {
+  flex-basis: 100%;
+}
+@media print {
+  .voice-start,
+  .voice-anchor {
+    display: none;
+  }
+}

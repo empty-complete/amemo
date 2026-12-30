@@ -22,7 +22,8 @@ skills/*.md (тексты для агентов — раздаёт устано�
 - пути правил ведут на настоящие поля схемы (check_path), коды selector_types, kinds, links — из словарей;
 - ключи блока ui.fields — пути правил шаблона, его предков по extends и интерфейсов его target, поля, которые
   форма показывает всегда (UI_BASE), или величина content.values[property=X] / qualifiers[property=X] из словаря
-  property (_check_ui); required в ui.fields — только у величины; блок ui бывает только у atom.
+  property (_check_ui); required в ui.fields — только у величины; блок ui бывает только у atom. Ключи и значения
+  ui.style проверяет сама модель Template при чтении файла.
 
 Старый формат пакета читается как новый (спецификация objects-as-atoms, разд. 4.1): vocab/entity_class.yaml — виды
 kind семьи object, пары видов связей — atom>atom; шаблон target entity проверяется как шаблон атома, расширяющий
@@ -401,6 +402,21 @@ SHIPPED_LEGACY: dict[tuple[str, str, str], frozenset[str]] = {
         "251eaad01f78e203c721018db69aa28ff0a83eac1066c25715227c46a96982dd",    # v0.1.0a16
     }),
 }
+
+
+# Ядро, в котором против выпуска коды те же, а поменялись слова или правило шаблона (patch, packs/README.md):
+# (имя, версия) → версия и дайджест выпуска с теми же кодами. Подборка и схема кристалла называют его: иначе прежний
+# amemo отказался бы от них.
+SAME_CODES: dict[tuple[str, str], tuple[str, str]] = {
+    ("core", "2.2.3"): ("2.2.0", "531c779624f34b7e318537f4cb581fb4156553b2ee3c5a39ee7191412cc86344"),    # v0.1.0a19
+    ("team", "1.0.1"): ("1.0.0", "216c2c59f9c6a0aeb544418001578d2d15ba23ca78f409927fbb9753463e22f1"),    # v0.1.0a19
+}
+
+
+def as_released(row: dict) -> dict:
+    """Строка пакета для подборки: пакет с новыми словами называет выпуск, коды которого он повторяет."""
+    version, digest = SAME_CODES.get((row["name"], row["version"]), (row["version"], row["digest"]))
+    return {**row, "version": version, "digest": digest}
 
 
 def same_content(pack: Pack, stored: str) -> bool:

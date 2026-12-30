@@ -93,6 +93,9 @@ async def main(client: str, argv: list[str]) -> int:
         print(json.dumps({"type": "turn.started"}))
         print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}))
     elif client == "opencode":
+        for r in results:
+            print(json.dumps({"type": "tool_use", "part": {"type": "tool", "tool": "amemo_" + r["tool"], "state": {
+                "status": "error" if r["error"] else "completed"}}}))
         print(json.dumps({"type": "text", "part": {"text": "ready"}}))
     elif client == "claude":
         # like the real client: every run has its own session, so two runs never print the same bytes

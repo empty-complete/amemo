@@ -117,6 +117,39 @@ def test_random_editors_with_losses_and_a_restart_end_with_one_text_and_no_lost_
         assert len(room.marks) == len(str(room.text))
 
 
+OLD = {"kind": "fact", "label": {"ru": "Мачта"}, "description": {"ru": "Стоит.\nНа бетоне.", "en": "It stands."}}
+
+
+def test_the_words_of_description_are_the_live_text_and_every_revision_is_read_so():
+    """An older record: its words stood outside the shared text, and an edit there left them behind."""
+    room = live_room.Room(RECORD, {**BASE, "payload": OLD}, *live_room.opened(OLD, "ru"), 0.0)
+    assert str(room.text) == "Стоит.\nНа бетоне."
+    anna = _in(room, "anna", "c1", 101)
+    room.change("c1", anna.edit(5, 0, " крепко"))
+    # two saves of an app that leaves the words in description
+    tagged = OLD | {"tags": ["мачта"]}
+    room.merge_in(tagged, OLD, live_room.BASE, revision=4)
+    room.merge_in(tagged | {"description": {"ru": "Стоит.\nНа сваях.", "en": "It stands."}}, tagged, live_room.BASE,
+                  revision=5)
+    assert not room.left and room.payload() == {
+        "kind": "fact", "label": OLD["label"], "tags": ["мачта"],
+        "body": {"ru": "Стоит крепко.\nНа сваях.", "en": "It stands."}}
+
+
+def test_an_app_that_shows_no_text_names_another_language_than_the_words_have():
+    assert live_room.opened({"description": {"ru": "Стоит."}}, "en") == ({"body": {"ru": "Стоит."}}, "ru")
+    assert live_room.opened(BASE["payload"], "en")[1] == "en"             # an empty text begins where it is typed
+
+
+def test_a_copy_of_an_older_room_keeps_description_beside_its_text():
+    doc, text = live_room._document()
+    text.insert(0, "Проверена.")
+    made = [live_room.Room.again(RECORD, {**BASE, "payload": OLD}, doc.get_update(), fields, "ru", 0.0, key="k",
+                                 origin=ORIGIN) for fields in (OLD, {k: OLD[k] for k in ("kind", "label")})]
+    assert [str(room.text) for room in made] == ["Проверена."] * 2
+    assert made[0].fields["description"] == OLD["description"] and "description" not in made[1].fields
+
+
 def test_a_word_typed_during_a_break_is_not_lost():
     room = _room("Мачта стоит.")
     anna, boris = _in(room, "anna", "c1", 1), _in(room, "boris", "c2", 2)
@@ -541,6 +574,20 @@ def test_a_line_both_changed_keeps_the_words_of_both_by_resume_and_by_a_revision
     assert str(room.text) == "строка Веры\n\nстрока Анны\n" and room.left == {}
 
 
+def test_first_doubled_line_follows_earlier_edits_and_is_sent_to_later_editors():
+    def note(text):
+        return {**BASE["payload"], "body": {"ru": text}}
+
+    room = _room("one\n\nsecond\nown\n")
+    room.merge_in(note("one\n\nsecond\nother\n"), note("one\n\nsecond\nold\n"), 1)
+    assert room.variant_info() == {"variants": 1, "variant_line": 4}
+    anna = _in(room, "anna", "a", 2)
+    room.change("a", anna.edit(0, 0, "heading\n"))
+    assert room.state("a")["variant_line"] == 5
+    room.saved(room.base)
+    assert "variant_line" not in room.state("a")
+
+
 def test_a_version_frozen_before_a_revision_from_outside_cannot_be_saved():
     """read-6 live-moved-5: freeze, a revision written from outside, then the save: 409 room_moved."""
     hub, clock = _hub()
@@ -847,8 +894,8 @@ def test_a_resume_answers_the_id_of_the_room_also_when_it_was_made_again():
 
 def test_the_fields_of_the_later_copy_stand_in_a_room_made_again_from_an_older_one():
     """read-24 room-1: Boris left at step 2, Anna set the title and the tags after that and left too; the room closed
-    and Boris came first. Her copy went further in the same room, so her values stand, but where he has changed the
-    field since; an older copy, or one of another room, changes nothing."""
+    and Boris came first. Her copy went further in the same room, so her values stand, and a list he has changed since
+    has the tags of both; an older copy, or one of another room, changes nothing."""
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
     b, pb = _stream(hub, "boris", "t2")
@@ -865,9 +912,10 @@ def test_the_fields_of_the_later_copy_stand_in_a_room_made_again_from_an_older_o
     _back(hub, a, pa, ("k", ORIGIN), anna, _based(""), fields=new, room="other", version=9)
     assert room.fields["label"] == {"ru": "Мачта"}
     _back(hub, a, pa, ("k", ORIGIN), anna, _based(""), fields=new, room="R", version=5)
-    assert room.fields == {"kind": "fact", "label": {"ru": "Мачта М-2"}, "tags": ["иней"], "about": ["atm:1"]}
+    # his «снег» taken out stays out, her «лёд» goes in: as lists join in the room and in the app (a20)
+    assert room.fields == {"kind": "fact", "label": {"ru": "Мачта М-2"}, "tags": ["иней", "лёд"], "about": ["atm:1"]}
     sent = {e["key"]: e["value"] for name, e in _events(b) if name == "room.set"}
-    assert sent == {"label": {"ru": "Мачта М-2"}, "about": ["atm:1"]}
+    assert sent == {"label": {"ru": "Мачта М-2"}, "about": ["atm:1"], "tags": ["иней", "лёд"]}
     assert _events(a)[-2][1]["fields"]["label"] == {"ru": "Мачта М-2"}
     _back(hub, b, pb, ("k", ORIGIN), boris, _based(""), fields=old, room="R", version=3)
     assert room.fields["label"] == {"ru": "Мачта М-2"}
@@ -893,6 +941,81 @@ def test_the_copy_a_room_was_made_from_adds_nothing_again_and_a_newer_one_does()
     anna.edit(len(str(anna)), 0, "Four.\n")
     _back(hub, a, pa, ("k", ORIGIN), anna, base)
     assert str(room.text) == typed + "Four.\n"
+
+
+M2 = {"label": {"ru": "Мачта М-2"}}
+
+
+def _copies(four: dict, *, at: int = 3, hold=(), old=None, **base):
+    """The room of revision 3 is gone, revision 4 (four — its fields) is the current one. Boris comes first, with the
+    copy of step 2 (old — its fields), and holds the fields of hold. The room, and later(fields, version, …): Anna
+    comes with a copy of that room, based on revision `at`; what the others heard of the fields."""
+    hub, clock = _hub()
+    clock.now += live.TIMES["settle"]
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    revisions = {3: _revision(3, "Строка"), 4: _revision(4, "Строка")}
+    revisions[4]["payload"].update(four)
+    boris, anna = _typed(5, "Строка"), Editor(7)
+    anna.take(boris.doc.get_update())
+
+    def back(stream, principal, editor, n, version, fields, room="R"):
+        rows = {"current": revisions[4], "ancestor": revisions[n]["payload"], "since": n, **base}
+        _back(hub, stream, principal, ("k", ORIGIN), editor, rows, at=revisions[n]["id"], room=room, version=version,
+              fields={"kind": "fact", "label": {"ru": "Мачта"}, **fields})
+    back(b, pb, boris, 3, 2, old or {})
+    room = hub.rooms[RECORD]
+    if hold:
+        room.hold(b.id, list(hold))
+
+    def later(fields, version=5, *, by=(a, pa, anna), room="R"):
+        _events(b)
+        back(*by, at, version, fields, room)
+        return [e for e in _events(b) if e[0] in ("room.set", "room.revision")]
+    return room, later, (b, pb, boris)
+
+
+def test_the_later_copy_brings_its_title_also_over_a_revision_written_in_between():
+    """a20 live-3: Vera set the title at step 5 and left for good, Anna heard it. Then a revision was written elsewhere,
+    and Boris came first with an older copy: the title was gone from every screen without a word."""
+    room, later, _ = _copies({"tags": ["лёд"]})
+    [(name, event)] = later({**M2, "tags": ["снег"]})[:1]
+    assert (name, event["key"], event["value"]) == ("room.set", "label", M2["label"])
+    assert room.fields == {"kind": "fact", **M2, "tags": ["лёд", "снег"]} and room.places() == []
+    assert later({**M2, "tags": ["снег"]}) == []                         # the same copy again
+    assert later({"label": {"ru": "Чужая"}}, 9, room="other") == []      # of another room
+    assert room.fields["label"] == M2["label"]
+
+
+@pytest.mark.parametrize("four, hold", [({"label": {"ru": "Мачта Веры"}}, ()), ({}, ("label",))],
+                         ids=["the revision changed it", "somebody is in it"])
+def test_a_title_of_the_later_copy_that_cannot_go_in_is_shown_to_everyone(four, hold):
+    room, later, _ = _copies(four, hold=hold)
+    room.variants = 2
+    stands, sent = room.fields["label"], later(M2)
+    place = {"field": "label", "revision": None, "by": None, "name": None, "value": M2["label"]}
+    assert room.fields["label"] == stands and room.places() == [place]
+    [(name, event)] = sent
+    assert name == "room.revision" and "update" not in event
+    assert (event["left"], event["places"], event["by"]["uid"]) == (["label"], [place], "anna")
+    assert (event["revision"], event["variants"], event["fields"]) == (4, 2, room.fields)      # nothing else moves
+
+
+def test_what_the_later_copy_took_out_after_a_save_of_the_room_stays_out():
+    """Anna's copy holds revision 4, written from the room after Boris left it: the tag of 4 she took out since goes,
+    and so does the one that 4 did not have any more."""
+    room, later, _ = _copies({"tags": ["ветер", "лёд"]}, at=4, old={"tags": ["старый"]})
+    assert sorted(room.fields["tags"]) == ["ветер", "лёд", "старый"]
+    [(name, event)] = later({"tags": ["ветер"]})
+    assert (name, event["value"], room.fields["tags"]) == ("room.set", ["ветер"], ["ветер"])
+
+
+def test_a_copy_from_before_a_save_of_the_room_brings_nothing():
+    """A tag was set at step 3, taken out at step 4, and the text saved at step 5: who comes with step 3 does not
+    bring it back. The app may come again with a copy of another tab (the same editor)."""
+    saved = _revision(4, "Строка", together={"room": "R", "version": 5, "with": [], "more": False})
+    room, later, boris = _copies({}, shared=True, last=saved)
+    assert later({"tags": ["лёд"]}, 3, by=boris) == [] and "tags" not in room.fields
 
 
 # --- reading 15 ---

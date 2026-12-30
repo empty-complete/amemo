@@ -1,19 +1,18 @@
 import type { Template } from "../write/proposal";
-import { personKinds, plainMeaning, sentence } from "./shown";
+import { kindRows, plainMeaning, sentence } from "./shown";
 
-const kind = (code: string, pack: string, records: number | undefined, editable = false): Template => ({
+const kind = (code: string, family: Template["family"] = "work", editable = false): Template => ({
   code,
-  pack,
+  pack: editable ? "mine" : "core",
   label: { ru: code },
   target: "atom",
   applies_to: code,
   description: null,
-  family: "work",
+  family,
   form: [],
   body: "wanted",
   widgets: [],
   editable,
-  records,
 });
 
 test("kind names are written in sentence case whatever the pack wrote", () => {
@@ -28,19 +27,14 @@ test("the pack's own code in brackets is not shown to a person", () => {
   expect(plainMeaning("Величина (с единицей).")).toBe("Величина (с единицей).");
 });
 
-test("pack kinds without records are hidden; notes, own kinds and kinds in use stay", () => {
-  const all = [
-    kind("note", "core", 0),
-    kind("decision", "core", 0),
-    kind("calculation", "ksg-facade", 0),
-    kind("norm", "ksg-facade", 4),
-    kind("field_reading", "mine", 0, true),
-    kind("fact", "core", undefined),
-  ];
-  expect(personKinds(all).map((x) => x.code)).toEqual(["note", "norm", "field_reading", "fact"]);
-});
-
-test("preset object kinds (project, person, …) stay in the list even without records", () => {
-  const project = { ...kind("project", "core", 0), family: "object" as const };
-  expect(personKinds([kind("decision", "core", 0), project]).map((x) => x.code)).toEqual(["project"]);
+test("every kind stands in the list, «Заметка» first and the rest by name, whoever made it", () => {
+  const all = [kind("note"), kind("project", "object"), kind("decision"), kind("zamer", "work", true)];
+  const label = { note: "Заметка", project: "проект", decision: "решение", zamer: "Замер" };
+  for (const x of all) x.label = { ru: label[x.code as keyof typeof label] };
+  expect(kindRows(all, "ru").map((x) => x.name)).toEqual(["Заметка", "Замер", "Проект", "Решение"]);
+  // a kind without a name is known by its code
+  expect(kindRows([kind("x_ray"), { ...kind("fact"), label: {} }], "en").map((x) => x.name)).toEqual([
+    "Fact",
+    "X_ray",
+  ]);
 });

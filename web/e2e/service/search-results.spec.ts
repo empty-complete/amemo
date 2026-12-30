@@ -1,28 +1,25 @@
 import { expect, test } from "@playwright/test";
+import { searchAll, searchField } from "../find";
 
 const query = "датчик";
 const text = {
   ru: {
     filters: "Фильтры",
-    scope: "Чьи записи",
-    crystal: "Кристалл",
+    kind: "Вид",
     fact: "Факт",
     decision: "Решение",
-    verified: "Проверено",
-    draft: "Черновик",
+    on: "выбрано",
     reset: "Сбросить фильтры",
-    empty: "Под эти фильтры ничего не подходит.",
+    empty: "Ничего не нашлось",
   },
   en: {
     filters: "Filters",
-    scope: "Whose records",
-    crystal: "Crystal",
+    kind: "Kind",
     fact: "Fact",
     decision: "Decision",
-    verified: "Verified",
-    draft: "Draft",
+    on: "on",
     reset: "Clear filters",
-    empty: "Nothing matches these filters.",
+    empty: "Nothing found",
   },
 };
 
@@ -31,51 +28,39 @@ for (const locale of ["ru", "en"] as const) {
     const labels = text[locale];
     await page.setViewportSize({ width: locale === "en" ? 390 : 1280, height: 700 });
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
-    await page.goto(`./search?q=${query}&limit=7`);
+    await page.goto(`./search?q=${query}`);
     const main = page.getByRole("main");
-    const rows = main.getByRole("list").getByRole("link");
+    const rows = main.locator(".sres .rowgrid a");
     const title = "МС-1 поставляется с мачтой М-2 и тремя датчиками";
-    const row = rows.filter({ has: page.getByText(title, { exact: true }) });
-    const snippet = "В комплекте станции мачта, три датчика и блок питания.";
-    await expect(row).toContainText(snippet);
-    await expect(rows.getByText(labels.verified, { exact: true })).toHaveCount(0);
-    // the filters open in the panel of the «Фильтры» pill; chosen ones stand beside it as chips
-    const disclosure = main.getByRole("button", { name: new RegExp(`^${labels.filters}`) });
-    const chips = main.locator(".search-tools");
-    const fact = page.getByRole("button", { name: labels.fact, exact: true });
-    await expect(disclosure).toBeVisible();
-    await expect(fact).toBeHidden();
+    const row = rows.filter({ hasText: title });
+    await expect(row.locator("b")).toHaveText(query);
+    // the menu stays open while the kinds are ticked; chosen ones stand under the title as chips
+    const filters = main.getByRole("button", { name: labels.filters, exact: true });
+    const chips = main.locator(".sres__sub");
+    const option = (name: string) => page.getByRole("option", { name, exact: true });
     await main.getByRole("heading", { level: 1 }).focus();
     await page.keyboard.press("Tab");
-    await expect(main.getByRole("button", { name: new RegExp(labels.scope) })).toBeFocused();
-    await page.keyboard.press("Tab");
-    // the crystal switcher stands next to the author filter
-    await expect(main.getByRole("button", { name: new RegExp(labels.crystal) })).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(disclosure).toBeFocused();
+    await expect(filters).toBeFocused();
     await page.keyboard.press("Enter");
-    await fact.press("Space");
-    await page.getByRole("button", { name: labels.verified, exact: true }).press("Space");
+    await option(labels.kind).press("Enter");
+    await option(labels.fact).press("Enter");
+    await expect(option(`${labels.fact}, ${labels.on}`)).toBeVisible();
+    const kinds = rows.locator(".rowgrid__kind:not([data-value])");
+    await expect(kinds.filter({ hasNotText: labels.fact })).toHaveCount(0);
     await expect(row).toBeVisible();
-    await expect(rows).toHaveCount(1);
-    await page.getByRole("button", { name: labels.decision, exact: true }).press("Space");
-    await page.getByRole("button", { name: labels.draft, exact: true }).press("Space");
+    await option(labels.decision).press("Enter");
     await page.keyboard.press("Escape");
-    await expect(disclosure).toBeFocused();
-    await expect(rows).toHaveCount(2);
+    await expect(filters).toBeFocused();
+    await expect(kinds.filter({ hasText: labels.decision })).not.toHaveCount(0);
     await expect(chips).toContainText(labels.fact);
-    await expect(chips).toContainText(labels.verified);
+    await expect(chips).toContainText(labels.decision);
     const url = page.url();
     const search = new URL(url).searchParams;
     expect(search.getAll("kind")).toEqual(["fact", "decision"]);
-    expect(search.getAll("status")).toEqual(["verified", "draft"]);
     expect(search.get("q")).toBe(query);
-    expect(search.get("limit")).toBe("7");
     await page.reload();
     await expect(chips).toContainText(labels.fact);
-    await expect(chips).toContainText(labels.verified);
     await expect(chips).toContainText(labels.decision);
-    await expect(chips).toContainText(labels.draft);
     await row.press("Enter");
     await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await page.goBack();
@@ -83,30 +68,33 @@ for (const locale of ["ru", "en"] as const) {
     await expect(row).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    await page.goto(`./search?q=${query}&kind=fact&kind=decision&status=rejected&status=deprecated&limit=7`);
-    await expect(main.getByText(labels.empty)).toBeVisible();
+    // No sample with these words has either kind. Reset keeps the words and Back restores both kinds.
+    await page.goto(`./search?q=${query}&kind=lesson&kind=requirement`);
+    await expect(main.getByText(labels.empty, { exact: true })).toBeVisible();
     await expect(rows).toHaveCount(0);
-    await expect(main.getByRole("button", { name: labels.reset, exact: true })).toBeVisible();
     await main.getByRole("button", { name: labels.reset, exact: true }).click();
     await expect(row).toBeVisible();
-    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ q: query, limit: "7" });
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ q: query });
     await page.goBack();
     await expect(main.getByRole("button", { name: labels.reset, exact: true })).toBeVisible();
     const restored = new URL(page.url()).searchParams;
-    expect(restored.getAll("kind")).toEqual(["fact", "decision"]);
-    expect(restored.getAll("status")).toEqual(["rejected", "deprecated"]);
+    expect(restored.getAll("kind")).toEqual(["lesson", "requirement"]);
   });
 }
 
-test("an empty or unmatched query returns the keyboard to search", async ({ page }) => {
-  for (const path of ["./search", "./search?q=zzzzz-no-such-sample-record"]) {
-    await page.goto(path);
-    const action = page.getByRole("main").getByRole("button", { name: "Найти в памяти" });
-    await action.press("Enter");
-    const input = page.getByRole("search").getByRole("combobox");
-    await expect(input).toBeFocused();
-    await input.fill(query);
-    await input.press("Enter");
-    await expect(page.getByRole("main").getByRole("list").getByRole("link").first()).toBeVisible();
-  }
+test("without words the search opens over all records; unmatched words are searched again", async ({
+  page,
+}) => {
+  const first = page.getByRole("main").locator(".sres .rowgrid a").first();
+  await page.goto("./search");
+  await expect(page).toHaveURL(/\/records(\?|$)/);
+  await expect(searchField(page)).toBeFocused();
+  await searchField(page).fill(query);
+  await searchField(page).press("Shift+Enter");
+  await expect(first).toBeVisible();
+  await page.goto("./search?q=zzzzz-no-such-sample-record");
+  await expect(page.getByRole("main").getByText("Ничего не нашлось", { exact: true })).toBeVisible();
+  // the window opens with the words of the page
+  await searchAll(page, query);
+  await expect(first).toBeVisible();
 });

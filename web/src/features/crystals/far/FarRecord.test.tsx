@@ -2,11 +2,14 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
+import { picturesMock } from "../../../mocks/pictures";
+import { dayOf } from "../../../test/day";
 import { renderWithApp } from "../../../test/render";
 import { FarRecord } from "./FarRecord";
 import ru from "./i18n/ru.json";
 
 const F = ru.far;
+const OPENED = dayOf("2026-12-21T10:00:00Z");
 const ID = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b";
 const WIRE = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5c";
 const MINE = "atm:0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5d";
@@ -39,7 +42,7 @@ test("a record just read has no strip; a kept one without connection says the da
   first.unmount();
   server.use(record(shown("no_connection")));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  expect(await screen.findByText("от 21 декабря · Нет связи")).toBeInTheDocument();
+  expect(await screen.findByText(`от ${OPENED} · Нет связи`)).toBeInTheDocument();
 });
 
 test("the page shows the text of the record once, its sources and its files", async () => {
@@ -71,7 +74,11 @@ test("the page shows the text of the record once, its sources and its files", as
   server.use(record(note));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
   expect(await screen.findByText("Режет хлеб и не тупится.")).toBeInTheDocument();
-  expect(screen.getAllByText("Нож из стекла")).toHaveLength(1);
+  const title = screen.getByText("Нож из стекла");
+  expect(title).toHaveClass("rec__title");
+  expect(title.closest(".rec__page .rec__col")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: F.refresh }).closest(".rec__tools")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
   // the file of a source opens from the server while it holds it; an older server names none: the plain name stays
   expect(screen.getByText("Каталог ножей.pdf")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Каталог ножей.pdf" })).toBeNull();
@@ -79,12 +86,54 @@ test("the page shows the text of the record once, its sources and its files", as
   expect(manual).toHaveAttribute("href", `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(S)}`);
   expect(manual).toHaveAttribute("download", "Руководство.pdf");
   expect(screen.getByText("с. 10")).toBeInTheDocument();
-  expect(screen.getByText("Угол заточки 20 градусов.")).toBeInTheDocument();
+  expect(screen.getByText("«Угол заточки 20 градусов.»")).toHaveClass("rec__quote");
   expect(screen.getByText("стр. файла 3")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "чертёж.png" })).toHaveAttribute(
-    "href",
-    `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`,
-  );
+  const file = screen.getByRole("link", { name: "чертёж.png" });
+  expect(file).toHaveAttribute("href", `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`);
+  for (const link of [manual, file]) {
+    expect(link).toHaveClass("golink");
+    expect(link.closest(".rec__sources .rec__from")).toBeInTheDocument();
+  }
+});
+
+test("the heading of a network record keeps a number with its sign", async () => {
+  const far = shown("fresh");
+  if (!far.page) throw new Error("Missing page");
+  far.page.payload.label.ru = "Погрешность ±2 %";
+  server.use(record(far));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(heading.textContent).toBe("Погрешность ±2\u00a0%");
+  expect(screen.getByRole("article")).toHaveAttribute("aria-label", "Погрешность ±2 %");
+});
+
+test("both texts of a deviation stand under their names", async () => {
+  const far = shown("fresh");
+  far.page = {
+    payload: {
+      kind: "deviation",
+      label: { ru: "Анкер" },
+      body: { ru: "М10 не держит." },
+      description: { ru: "Поставили М12." },
+    },
+  } as never;
+  server.use(record(far));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  expect(await screen.findByText("М10 не держит.")).toBeInTheDocument();
+  expect(await screen.findByText("Поставили М12.")).toBeInTheDocument();
+  const text = document.querySelector(".prose");
+  expect(text?.textContent).toMatch(/^Что не так\s*М10 не держит\.\s*Решили\s*Поставили М12\.\s*$/);
+});
+
+test("a picture by its address waits here, whoever wrote it, and names no record of this base", async () => {
+  const far = shown("fresh");
+  far.page = {
+    payload: { kind: "note", label: { ru: "Нож" }, body: { ru: "![Вид](https://example.org/a.png)" } },
+  } as never;
+  server.use(record(far));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  expect(await screen.findByText("Картинка: example.org/a.png")).toBeInTheDocument();
+  expect(picturesMock.asked.map((x) => x.ref)).toEqual([undefined]);
 });
 
 test("a file the server does not give says so beside its name", async () => {
@@ -111,18 +160,18 @@ test("a file the server does not give says so beside its name", async () => {
 test("gone, closed and never opened say so", async () => {
   server.use(record(shown("gone")));
   const a = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  expect(await screen.findByText("Записи там больше нет · от 21 декабря")).toBeInTheDocument();
+  expect(await screen.findByText(`Записи там больше нет · от ${OPENED}`)).toBeInTheDocument();
   a.unmount();
   server.use(record(shown("closed")));
   const b = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  expect(await screen.findByText("Доступ закрыт · от 21 декабря")).toBeInTheDocument();
+  expect(await screen.findByText(`Доступ закрыт · от ${OPENED}`)).toBeInTheDocument();
   b.unmount();
   server.use(record(shown("no_connection", false)));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
   expect(await screen.findByText(F.no_link)).toBeInTheDocument();
 });
 
-test("«Своя версия» names what is left out first, then takes the text", async () => {
+test("«Сохранить у себя» names what is left out first, then takes the text", async () => {
   const sent: unknown[] = [];
   server.use(
     record(shown("fresh")),
@@ -151,11 +200,15 @@ test("«Своя версия» names what is left out first, then takes the tex
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
   await userEvent.click(await screen.findByRole("button", { name: F.own }));
   expect(await screen.findByText("Не войдут: ссылки 3, источники 2")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: F.own }));
+  expect(screen.getByRole("alertdialog", { name: "Сохранить у себя" })).toHaveTextContent(
+    /Отмена\s*Сохранить/,
+  );
+  expect(sent).toEqual([{ sure: false }]);
+  await userEvent.click(screen.getByRole("button", { name: F.save }));
   await waitFor(() => expect(sent).toEqual([{ sure: false }, { sure: true }]));
 });
 
-test("«Своя версия» names the chats that read the personal crystal before it takes the text", async () => {
+test("«Сохранить у себя» names the apps that can read the personal crystal", async () => {
   const sent: unknown[] = [];
   server.use(
     record({
@@ -175,6 +228,16 @@ test("«Своя версия» names the chats that read the personal crystal b
   expect(sent).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Взять" }));
   await waitFor(() => expect(sent).toEqual([{ sure: false }]));
+});
+
+test("a link of its text by address opens the record of the same crystal", async () => {
+  const note = shown("fresh");
+  const body = { ru: `Точить о [[${MINE}|камень]]` };
+  note.page = { payload: { kind: "note", label: { ru: "Нож из стекла" }, body } } as never;
+  server.use(record(note));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  const link = await screen.findByRole("link", { name: "камень" });
+  expect(link).toHaveAttribute("href", `/far/${ID}/${MINE.slice(4)}`);
 });
 
 test("an own version that exists opens with «Открыть мою»", async () => {

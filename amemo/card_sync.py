@@ -7,9 +7,9 @@ card_exists при отправке.
 
 same, changed, newer, clash — пара карточек сравнивается по полям в виде для отправки (cards.wire): смена
 происхождения, новая метка, местная аннотация — не отличие. Отличие, сделанное машиной, не даёт вопроса: сводка
-кристалла считает строки «Документы: N изменено» (своя ушла вперёд), «Документы: N новее» (облачная ушла вперёд),
-«Нужно посмотреть: N» (обе стороны изменили одно поле по-разному). Изменённые с обеих сторон разные поля
-объединяются по полям (merged) и идут в «изменено»."""
+кристалла считает строки «Документы изменены у вас: N» (своя ушла вперёд), «Документы новее в кристалле: N»
+(облачная ушла вперёд), «Документы, нужно посмотреть: N» (обе стороны изменили одно поле по-разному). Изменённые
+с обеих сторон разные поля объединяются по полям (merged) и идут в «Документы изменены у вас»."""
 from __future__ import annotations
 
 import uuid
@@ -179,13 +179,6 @@ def _key(payload: dict | None) -> str:
     return json.dumps(_wire(payload), sort_keys=True, ensure_ascii=False, default=str)
 
 
-def _present(atom: str) -> str:
-    """SQL: the present revision (atom_current) of one record. For a few records: a join with the view reads and
-    sorts every revision of the base, also when the crystal holds no card."""
-    return (f"LATERAL (SELECT r.id, r.n, r.origin, r.payload FROM atom_revision r WHERE r.atom_id = {atom} "
-            "AND r.review_state <> 'declined' ORDER BY (r.review_state = 'pending'), r.n DESC LIMIT 1)")
-
-
 def rows(conn, crystal) -> list[dict]:
     """Пары карточек облачного кристалла (своя карточка дома, облачная — в копии), не помеченные «разные», живые с
     обеих сторон, своя не закрыта (scope.visibility private: её не шлёт ни «Отправить», ни подсчёт; export-lists-5): pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify; kept — «Оставить мою»). Основа — новейший текст
@@ -197,7 +190,7 @@ def rows(conn, crystal) -> list[dict]:
         "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status, c.status, oc.id, "
         "coalesce(cc.origin, cc.id) FROM version_pair p JOIN atom o ON o.id = p.mine "
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal "
-        f"JOIN {_present('o.id')} oc ON true JOIN {_present('c.id')} cc ON true "
+        f"JOIN {records.present_sql('o.id')} oc ON true JOIN {records.present_sql('c.id')} cc ON true "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
         "AND oc.payload ? 'bib' AND cc.payload ? 'bib' AND NOT o.status = ANY(%s) AND NOT c.status = ANY(%s) "
         "AND coalesce(oc.payload->'scope'->>'visibility', '') <> 'private' "
@@ -292,11 +285,11 @@ def _cloud_head(conn, cloud) -> uuid.UUID | None:
 def pair_ids(conn, crystal) -> set[uuid.UUID]:
     """Пары кристалла, у которых своя запись — карточка: их считают строки «Документы», а не строки записей."""
     return {r[0] for r in conn.execute(
-        f"SELECT p.id FROM version_pair p JOIN atom o ON o.id = p.mine JOIN {_present('o.id')} oc ON true "
+        f"SELECT p.id FROM version_pair p JOIN atom o ON o.id = p.mine JOIN {records.present_sql('o.id')} oc ON true "
         "WHERE p.crystal = %s AND o.kind = 'document' AND oc.payload ? 'bib'", (uuid.UUID(str(crystal)),)).fetchall()}
 
 
-LOOK_MAX = 200          # карточек в списке «Нужно посмотреть»
+LOOK_MAX = 200          # карточек в списке «Документы, нужно посмотреть»
 
 
 def summary(conn, crystal) -> dict:
@@ -391,15 +384,11 @@ def _signature(conn, text_signatures, home, state, ids, crystal, row: dict, reco
         return None
 
 
-def _push(sync, conn, transport, remote, offered, records_: list) -> tuple[dict, dict | None]:
+def _push(sync, conn, transport, remote, state, records_: list) -> tuple[dict, dict | None]:
     """One unit of card edits to the server: (unit, its answer or None)."""
     from .ids import uuid7
     unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
-    answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
-        "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-        "features": list(sync.CLIENT_FEATURES),
-        **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
-        **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+    answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body=sync.push_body(conn, remote, [unit], state))
     return unit, next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]),
                       None)
 
@@ -422,8 +411,9 @@ def _refused_at(report: dict | None, size: int) -> set[int]:
 def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     """«Отправить»: изменённые свои карточки уходят правками облачных карточек одним запросом (до SEND_MAX в
     единице), каждая от своей основной ревизии; изменённая с обеих сторон — объединением по полям, и своя карточка
-    получает поля облачной. clash не уходит: «Нужно посмотреть». Только с сетью: в очередь ничего не встаёт.
-    {sent, accepted, rejected}."""
+    получает поля облачной. clash не уходит: «Документы, нужно посмотреть». Только с сетью: в очередь ничего не встаёт.
+    {sent, accepted, rejected}. Поля облачной карточки, которых она не шлёт, сервер оставляет сам; прежний сервер
+    стёр бы их: такая карточка не уходит (rejected), а если уходить больше нечему — отказ card_home_old."""
     from . import outgoing, person_keys, sync, text_signatures
     from .sync_ids import Ids
     from .ids import uuid7
@@ -433,7 +423,8 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     ids = Ids(conn, remote.id, remote.crystal)
     chosen = [r for r in rows(conn, remote.crystal) if r["what"] == "changed"]
     sent = accepted = rejected = 0
-    offered = state.get("ontology")
+    held = False                                           # a card an older server would cut stayed here
+    keeps = "card_home" in (state.get("features") or [])
     signs = text_signatures.can_sign(state)
     for start in range(0, len(chosen), SEND_MAX):
         part = chosen[start:start + SEND_MAX]
@@ -447,6 +438,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 base_n, lost = row["cloud_n"], True
             if lost:
                 rejected += 1
+                continue
+            if not keeps and sync.would_lose(sync.home_there(conn, remote, row["cloud"], base_n)):
+                held, rejected = True, rejected + 1
                 continue
             body = merged(row["base"], row["own"], row["cloud_body"])
             # «Проверено» and the signature belong to the text the person has: a merge by fields carries a field of
@@ -476,6 +470,8 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             by_wire[str(revision)] = (row, body)
             record = {"id": wire_id, "revision": str(revision), "n": base_n + 1, "base": base_n,
                       "payload": ids.body_out(text),
+                      # nothing is taken out: the own card has its own such fields, they are never compared
+                      **({"home_removed": []} if keeps else {}),
                       # the person marked the own card as right: the server keeps «Проверено», as the push does
                       **({"checked": True} if row["own_status"] == "verified" and whole else {})}
             if signs and whole:
@@ -489,7 +485,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         if not records_:
             continue
         sent += len(records_)
-        unit, got = _push(sync, conn, transport, remote, offered, records_)
+        unit, got = _push(sync, conn, transport, remote, state, records_)
         if got is not None and got.get("state") != "accepted":
             # one card the server does not take does not hold back the others (documents-pages-2): the records the
             # report names stay refused, the rest is sent once more as a new unit, as the push splits a unit
@@ -499,7 +495,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 rejected += len(records_) - len(rest)
                 records_ = rest
                 by_wire = {k: v for k, v in by_wire.items() if k in {r["revision"] for r in rest}}
-                unit, got = _push(sync, conn, transport, remote, offered, records_)
+                unit, got = _push(sync, conn, transport, remote, state, records_)
         if got is None or got.get("state") != "accepted":
             rejected += len(records_)
             continue
@@ -516,6 +512,8 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                         shared(conn, row["pair"], wire_revision)
             except Exception:                      # noqa: BLE001 — the cloud card is sent; the own one waits
                 pass
+    if held and not sent:
+        raise sync.card_home_old()
     if sent:
         try:                                       # the new revisions, or what a refusal names, come into the copy
             sync.pull(conn, name, transport, store=store)

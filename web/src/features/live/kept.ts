@@ -203,6 +203,15 @@ async function put(record: string, text: string): Promise<boolean> {
   }
 }
 
+/** The text of that room lies elsewhere by now, whole: its copies go, in this browser and with the own service. */
+export async function forgetRoom(ref: string, room: string, service: boolean) {
+  const record = ref.replace(/^(atm|ent):/, "");
+  const first = localKept(record);
+  for (const copy of [...(first ? [first] : []), ...asideKept(record)])
+    if (copy.room === room) dropLocal(record, { origin: copy.origin ?? null });
+  if (service) await api.DELETE("/live/drafts/{ref}", { params: at(ref) });
+}
+
 /** The copy to offer when the editor opens. The service joins the one of this browser with its own and says whether
  * it is written already; without a service the browser's copy is offered unless the record holds it. One that lies
  * aside comes after the others: the service keeps one text of a record, so it goes there only when there is none. */

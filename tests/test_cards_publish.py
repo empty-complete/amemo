@@ -1,7 +1,7 @@
 """Карточка публикуется копией (литература 10.8; lit-14b; П10.30, П10.37). Тесты с базой идут только в CI."""
 import inspect
 
-from amemo import bundle, cards, crystals, outgoing, records, reference_list, sync
+from amemo import bundle, cards, crystals, folders, outgoing, records, reference_list, sync
 from sync_support import publish
 from test_service_write import MD, QUOTE, fact
 
@@ -120,13 +120,33 @@ def test_the_author_edits_a_published_record_that_cites_a_card(two):
 def test_a_card_published_by_itself_leaves_as_a_copy_and_stays_at_home(two):
     a = two["a"]
     card, _ = own_card_and_fact(a)
+    folders.move(a.conn, f"atm:{card}", "Нормы", agent=a.agent)
     preview = sync.publish_preview(a.conn, a.name, [f"atm:{card}"])
     assert [d["ref"] for d in preview["documents"]] == [f"atm:{card}"] and preview["records"] == []
+    assert all("folder" not in i["removed"] for i in preview["outgoing"])      # it does not move, so it keeps its place
     [copy] = [c[4:] for c in publish(a, [card])["documents"]]
     assert copy != card
-    home, keyword = a.conn.execute("SELECT a.crystal, c.payload->'bib'->>'keyword' FROM atom a JOIN atom_current c "
-                                   "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
-    assert str(home) == str(a.personal) and keyword == HOME["keyword"]
+    home, folder, keyword = a.conn.execute(
+        "SELECT a.crystal, a.folder, c.payload->'bib'->>'keyword' FROM atom a JOIN atom_current c "
+        "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
+    assert (str(home), folder, keyword) == (str(a.personal), "Нормы", HOME["keyword"])
+
+def test_a_checked_card_with_the_words_of_a_program_leaves_as_the_person_who_marked_it(two):
+    """The server takes «Верно» only from a person: under the name of the program the whole unit was refused."""
+    a, server = two["a"], two["server"]
+    card, _ = own_card_and_fact(a)
+    records.set_status(a.conn, "atom", uuid_of(card), "verified", agent=a.agent)
+    [copy] = [uuid_of(c[4:]) for c in publish(a, [card])["documents"]]
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (copy,)).fetchone()[0]
+    with sync.local_writes(a.conn, sync.get(a.conn, a.name)):       # accepted by the person before the exchange
+        records.commit(a.conn, [records.Item("atom", {**body, "bib": {**body["bib"], "edition": "2"}}, copy,
+                                             status="verified")], agent="model:claude")
+    a.exchange()
+    assert a.conn.execute("SELECT agent, state FROM sync_outbox WHERE %s = ANY(records)",
+                          (copy,)).fetchall() == [(a.agent, "accepted")]
+    assert server.execute("SELECT a.status, c.payload->'bib'->>'edition' FROM atom a JOIN atom_current c "
+                          "ON c.atom_id = a.id WHERE a.id = %s", (copy,)).fetchone() == ("verified", "2")
+
 
 def test_the_road_of_a_record_with_a_card_between_two_computers(two):
     """Автор публикует запись, что цитирует документ с карточкой, правит её; читатель видит запись и карточку; автор
@@ -198,10 +218,10 @@ def test_read5_pages2_a_published_copy_does_not_take_the_file_from_the_own_card(
     assert body["sources"][0]["edition"] == f"atm:{card}"
 
 
-def _second_file(member, name="Снег.md"):
+def _second_file(member, name="Снег.md", more=""):
     from amemo import objects
     (member.docs / "Заметки").mkdir(parents=True, exist_ok=True)
-    (member.docs / "Заметки" / name).write_text(f"# Снег\n\n## Кронштейн\n\n{QUOTE}\n", encoding="utf-8")
+    (member.docs / "Заметки" / name).write_text(f"# Снег\n\n## Кронштейн\n\n{QUOTE}\n{more}", encoding="utf-8")
     return objects.ingest(member.conn, member.store, member.docs, f"Заметки/{name}", agent=member.agent)
 
 
@@ -220,6 +240,25 @@ def test_documents_pages_5_more_file_joins_the_machine_card_of_that_file(two):
     assert cards_fill.second_file(a.conn, a.store, card, version.ref, agent=a.agent) is True
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (spare,)).fetchone()[0] == "superseded"
     assert cards.holder(a.conn, version.object_id, version.n) == f"atm:{card}"
+
+
+def test_documents_pages_5_a_card_with_more_files_is_not_joined_with_the_file(two):
+    """The other card of the file holds another file too, so it is another work: it stays, the two are a pair."""
+    from amemo import cards_fill, check
+    a = two["a"]
+    card, _ = own_card_and_fact(a)
+    shared, scan = _second_file(a), _second_file(a, "Снег, приложение.md", "\nПриложение А.\n")
+    made = check.submit(a.conn, a.store, a.docs, [check.Proposal("atom", {
+        "kind": "document", "label": {"ru": "Снег"}, "bib": {"type": "document", "title": "Снег"},
+        "sources": [{"object": v.ref, "object_version": v.n, "digest": v.digest} for v in (shared, scan)]})],
+        agent="model:amemo-files", crystal=a.personal)
+    assert made.state == "approved", made.report["issues"]
+    other = made.records[0]["record_id"]
+    assert cards_fill.second_file(a.conn, a.store, card, shared.ref, agent=a.agent) is True
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (other,)).fetchone()[0] != "superseded"
+    pairs = a.conn.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate' AND state = 'queued' AND "
+                           "%s::text IN (record_id::text, substr(details->>'pair', 5))", (str(other),)).fetchone()[0]
+    assert pairs == 1
 
 
 def test_documents_pages_5_a_published_card_joined_into_another_keeps_its_file_at_home(two):

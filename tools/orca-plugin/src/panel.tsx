@@ -1,6 +1,6 @@
 import {
   atom, Badge, Box, Button, Callout, Code, CodeView, EmptyState, env, Input, KeyValue,
-  List, ListItem, plugin, read, Row, Select, set, Spinner, Stack, Tab, Tabs, Text
+  List, ListItem, plugin, read, Select, set, Spinner, Stack, Tab, Tabs, Text
 } from 'orca'
 import type { LocalizedText, MemoryStatus, RecordView, SearchItem } from './protocol'
 import { preparePrompt, workflows } from './workflows'
@@ -58,17 +58,20 @@ function localized(value: LocalizedText | null | undefined) {
   return value[env.locale] || value[language] || Object.values(value).find(Boolean) || ''
 }
 
-function Record({ value }: { value: RecordView }) {
+/** A state is named only when the record is no longer in use. */
+const RETIRED: Record<string, string> = { rejected: 'Rejected', deprecated: 'Deprecated', superseded: 'Superseded' }
+
+function RecordPage({ value }: { value: RecordView }) {
   return (
     <Stack gap="sm">
       <Button variant="ghost" onPress={() => set(record, null)}>Back to results</Button>
       <Text weight="semibold">{localized(value.payload.label) || value.ref}</Text>
-      <Text muted><Code>{value.ref}</Code> · revision {value.revision}</Text>
-      <Text>{value.status}{value.review_state ? ` · ${value.review_state}` : ''}</Text>
+      <Text muted><Code>{value.ref}</Code> · version {value.revision}</Text>
+      {RETIRED[value.status] && <Text>{RETIRED[value.status]}</Text>}
       <Text>{localized(value.payload.summary_plain ?? value.payload.description)}</Text>
       {value.payload.body && <Text>{localized(value.payload.body)}</Text>}
       <Text weight="semibold">Sources</Text>
-      {value.sources.length === 0 && <Text muted>No sources listed for this revision.</Text>}
+      {value.sources.length === 0 && <Text muted>No sources listed for this version.</Text>}
       {value.sources.map((source, index) => {
         const locator = source.selectors?.find(selector => selector.type === 'page')
         const page = source.page || locator?.label || locator?.value
@@ -134,7 +137,7 @@ export default function Panel() {
       {error && <Callout tone="danger">{error}</Callout>}
       <Tabs label="amemo">
         <Tab value="search" label="Search">
-          {value ? <Record value={value} /> : (
+          {value ? <RecordPage value={value} /> : (
             <Stack gap="sm">
               <Input label="Search memory" type="search" value={read(query)}
                 placeholder="A term or record code" maxLength={500}
@@ -146,10 +149,7 @@ export default function Panel() {
                   {items.map(item => (
                     <ListItem key={item.ref} title={item.label || item.ref} description={item.snippet}
                       disabled={busy} onPress={() => openRecord(item)}>
-                      <Row gap="xs" wrap>
-                        <Badge>{item.status}</Badge>
-                        <Text muted>{item.review_state}</Text>
-                      </Row>
+                      {RETIRED[item.status] && <Badge>{RETIRED[item.status]}</Badge>}
                     </ListItem>
                   ))}
                 </List>
@@ -162,8 +162,7 @@ export default function Panel() {
             <Button icon="refresh" disabled={busy} onPress={refreshStatus}>Check service</Button>
             {connection && <KeyValue items={[
               { label: 'Base', value: connection.base },
-              { label: 'Semantic search', value: connection.semantic },
-              { label: 'Queued for review', value: String(connection.queued) }
+              { label: 'Semantic search', value: connection.semantic }
             ]} />}
           </Stack>
         </Tab>

@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles/app.css";
 import "./setup.css";
+import { Hints } from "../app/shell/Hint";
+import { watchMove } from "../ui/motion/effects";
 import { bridge } from "./bridge";
 import { setupI18n } from "./i18n";
 import { Start } from "./Start";
@@ -14,6 +16,7 @@ async function boot() {
   const defaults = await b.defaults();
   await setupI18n(defaults.lang);
   if (b.inApp) document.documentElement.dataset.app = "tauri";
+  watchMove();
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(
@@ -25,6 +28,7 @@ async function boot() {
             <Wizard bridge={b} defaults={defaults} />
           </UpdateGate>
         )}
+        <Hints />
       </StrictMode>,
     );
 }

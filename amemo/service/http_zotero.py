@@ -1,20 +1,21 @@
 """HTTP of Zotero, optional (literature design 4.8 and 9; plan part lit-34a).
 
 GET /zotero — what the settings section remembers; with check=1 and the switch on also one line about Zotero (9.1);
-PUT /zotero — the switch and the choice; GET /zotero/collections — the collections to pick from; POST /zotero/pick —
-the picked collections or the whole library; POST /zotero/read — «Прочитать»: checks at once, then reads in the
-background as the work «zotero» (doc_job), answered 202 with the work; POST /zotero/read-file — «Открыть» on a card
-whose file amemo has not read yet: its attachments only, at once.
+PUT /zotero — the switch and the choice; GET /zotero/collections — the collections and the groups to pick from; POST
+/zotero/pick — the picked collections or the whole library, the ticked groups; POST /zotero/read — «Прочитать»: checks
+at once, then reads in the background as the work «zotero» (doc_job), answered 202 with the work; POST
+/zotero/read-file — «Открыть» on a card whose file amemo has not read yet: its attachments only, at once.
 
 Zotero is off by default and every request to it comes from a press or from the open section with the switch on:
 nothing at start, nothing on a schedule. The calls go from the service only, never from the page (Zotero drops a
-request with Origin). A person's actions of their own amemo (session.person_only); on a team server these routes are
-off (access.OWN).
+request with Origin), and the section holds no connection of the database while it waits for Zotero (_ask). A
+person's actions of their own amemo (session.person_only); on a team server these routes are off (access.OWN).
 """
 from __future__ import annotations
 
 import threading
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -64,19 +65,22 @@ def _guard(operation):
     return run
 
 
+async def _ask(operation):
+    """operation(base=…) asks Zotero in the thread pool without a connection of the database: Zotero may be silent for
+    seconds, and the pool is small — a few such waits would stop every page of amemo, the switch itself too."""
+    return await run_in_threadpool(_guard(lambda _conn: operation(**_base())), None)
+
+
 async def get_zotero(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     from ..zotero import read
 
-    check = request.query_params.get("check") == "1"
-
-    def operation(conn):
-        out = read.settings(conn)
-        # the line of 9.1 only when the page asks (the section is open) and the switch is on: switched off, amemo
-        # sends Zotero nothing
-        out["zotero"] = read.connect(**_base()) if out["enabled"] and check else None
-        return out
-    return JSONResponse(await _call(request, _guard(operation)))
+    out = await _call(request, read.settings)
+    # the line of 9.1 only when the page asks (the section is open) and the switch is on: switched off, amemo sends
+    # Zotero nothing
+    asked = out["enabled"] and request.query_params.get("check") == "1"
+    out["zotero"] = await _ask(read.connect) if asked else None
+    return JSONResponse(out)
 
 
 async def put_zotero(request: Request) -> JSONResponse:
@@ -87,20 +91,24 @@ async def put_zotero(request: Request) -> JSONResponse:
 
 
 async def pick(request: Request) -> JSONResponse:
-    """{picked: [keys]} or {whole: true}: one replaces the other."""
+    """{picked: [keys]} or {whole: true}: one replaces the other; {groups: [group:<id>]}: all the ticked groups. What
+    is not sent stays as it was."""
     session.person_only(request, PERSON)
     from ..zotero import read
     body = await _body(request)
-    whole = body.get("whole") is True
-    picked = body.get("picked", [])
-    return JSONResponse(await _call(request, _guard(lambda conn: read.set_settings(
-        conn, {"whole": whole, "picked": [] if whole else picked}))))
+    choice = {k: body[k] for k in ("whole", "picked", "groups") if body.get(k) is not None}
+    if choice.get("whole") is True:
+        choice["picked"] = []
+    elif "picked" in choice:
+        choice["whole"] = False
+    return JSONResponse(await _call(request, _guard(lambda conn: read.set_settings(conn, choice))))
 
 
 async def get_collections(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     from ..zotero import read
-    return JSONResponse({"collections": await _call(request, _guard(lambda conn: read.collections(conn, **_base())))})
+    await _call(request, _guard(read.require_on))
+    return JSONResponse(await _ask(lambda **at: {"collections": read.collections(**at), "groups": read.groups(**at)}))
 
 
 async def read_now(request: Request) -> JSONResponse:
@@ -109,12 +117,15 @@ async def read_now(request: Request) -> JSONResponse:
     state = request.app.state
     agent, store, docs, pool = request.state.agent, state.store, state.settings.docs, state.pool
     base = _base()
-    job = await _call(request, _guard(lambda conn: read.start(conn, agent=agent, **base)))
+    include_files = request.query_params.get("files") == "1"
+    await _call(request, _guard(read.ready))
+    await _ask(read.reach)
+    job = await _call(request, _guard(lambda conn: read.start(conn, agent=agent)))
 
     def work():
         try:
             with pool.connection() as conn:
-                read.read(conn, store, docs, agent=agent, job=job, **base)
+                read.read(conn, store, docs, agent=agent, job=job, include_files=include_files, **base)
         except Exception:       # the work row says failed and why; nobody waits for this thread
             pass
     threading.Thread(target=work, name="amemo-zotero-read", daemon=True).start()
@@ -166,10 +177,9 @@ def _send_body(body) -> dict:
     records = body.get("records")
     if records is not None and not (isinstance(records, list) and all(isinstance(r, str) for r in records)):
         raise ReadError("bad_request", "records: a list of record ids", 400)
-    library = body.get("library", "user")
-    if not isinstance(library, str) or not (library == "user" or library.startswith("group:")):
-        raise ReadError("bad_request", "library: user or group:<id>", 400)
-    out = {"library": library}
+    if body.get("library", "user") != "user":
+        raise ReadError("bad_request", "library: user; sending to a group is not in this release", 400)
+    out: dict = {"library": "user"}
     if records is not None:
         import uuid as _uuid
         try:
@@ -180,7 +190,7 @@ def _send_body(body) -> dict:
 
 
 async def send_preview(request: Request) -> JSONResponse:
-    """«Отправить» (lit-37): «Создать 28» and «Уже есть: 12» before anything is written."""
+    """«Отправить» (lit-37): «Отправить 28» and «Уже есть: 12» before anything is written."""
     session.person_only(request, PERSON)
     from ..zotero import send
     body, store = await _body(request), request.app.state.store
@@ -189,7 +199,7 @@ async def send_preview(request: Request) -> JSONResponse:
 
 
 async def send_now(request: Request) -> JSONResponse:
-    """«Создать 28»: only by this press; Zotero shows its own window of permission; the key lives in memory only."""
+    """«Отправить 28»: only by this press; Zotero shows its own window of permission; the key lives in memory only."""
     session.person_only(request, PERSON)
     from ..zotero import send
     body, store = await _body(request), request.app.state.store

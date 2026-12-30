@@ -32,9 +32,24 @@ def spec() -> dict:
     return yaml.safe_load(PATH.read_text(encoding="utf-8"))
 
 
+def _part(node: dict) -> dict:
+    """Часть allOf: поля других частей для неё не лишние, поэтому закрыта не она, а весь allOf."""
+    while "$ref" in node:
+        found = spec()
+        for name in node["$ref"].removeprefix("#/").split("/"):
+            found = found[name]
+        node = found
+    closed = _strict(node)
+    return {key: value for key, value in closed.items()
+            if key in node or key not in ("additionalProperties", "unevaluatedProperties")}
+
+
 def _strict(node):
     """Копия схемы, где у объектов со списком properties лишние поля запрещены (если контракт не задал иначе)."""
     if isinstance(node, dict):
+        if isinstance(node.get("allOf"), list):
+            rest = {key: _strict(value) for key, value in node.items() if key != "allOf"}
+            return {"unevaluatedProperties": False, **rest, "allOf": [_part(part) for part in node["allOf"]]}
         node = {key: _strict(value) for key, value in node.items()}
         if isinstance(node.get("properties"), dict) and "additionalProperties" not in node:
             node["additionalProperties"] = False

@@ -226,7 +226,7 @@ def test_init_refuses_empty_store_of_a_base_with_files(run, kb, store, docs, tmp
 def test_base_summary_and_name(run, base, start):
     code, out, _ = run("base", "--json")
     assert code == 0
-    assert js(out) == start().get(f"{V1}/base").json()
+    assert js(out) == start(page=True).get(f"{V1}/base").json()
     code, out, _ = run("base", "name", "Рабочая база")
     assert code == 0 and "Рабочая база" in out
     assert js(run("base", "name", "--json")[1]) == {"name": "Рабочая база"}
@@ -349,7 +349,7 @@ def test_doctor_checks_installed_agents_globally_and_in_project(run, env, kb, tm
     detail = next(c["detail"] for c in js(out)["checks"] if c["name"] == "агент codex")
     assert "MCP" in detail and "codex mcp list" in detail
 
-    (project / ".claude" / "skills" / "amemo-verify" / "SKILL.md").unlink()       # нет части — warn
+    (project / ".claude" / "skills" / "amemo-link" / "SKILL.md").unlink()       # нет части — warn
     assert statuses(run("doctor", "--json")[1])[f"агент claude-code (проект {project})"] == "warn"
 
     mcp = project / ".mcp.json"                                  # команда не существует — fail, код 1
@@ -493,7 +493,7 @@ def test_search_text_json_and_journal(run, base, start, tmp_path):
     assert code == 0 and "Анкер М10 держит кронштейн КБ-14" in out and base["@anchor"] in out
     code, out, _ = run("search", "анкер М10", "--json", "--limit", "5")
     mine = js(out)
-    client = start({"AMEMO_STATE": str(tmp_path / "state")})
+    client = start({"AMEMO_STATE": str(tmp_path / "state")}, page=True)
     http = client.get(f"{V1}/search", params={"q": "анкер М10", "limit": 5}).json()
     for body in (mine, http):
         assert body.pop("retrieval_id")
@@ -526,7 +526,7 @@ def test_journal_only_for_explicit_search(run, base, tmp_path):
 def test_get_timeline_card(run, base, start):
     code, out, _ = run("get", base["@bracket"], "--json")
     assert code == 0
-    http = start().get(f"{V1}/records/{base['@bracket']}").json()
+    http = start(page=True).get(f"{V1}/records/{base['@bracket']}").json()
     assert js(out) == [http]
     code, out, _ = run("get", base["@bracket"], base["@node"])
     assert code == 0 and "Кронштейн крепится к закладной анкером" in out and "Узел крепления" in out
@@ -540,7 +540,7 @@ def test_get_timeline_card(run, base, start):
     assert "depends_on" in out and "Анкер М10" in out
 
     code, out, _ = run("card", base["@node"], "--json")
-    assert code == 0 and js(out) == start().get(f"{V1}/entities/{base['@node']}/card").json()
+    assert code == 0 and js(out) == start(page=True).get(f"{V1}/entities/{base['@node']}/card").json()
     code, out, _ = run("card", "Узел крепления")                 # текст с явным лидером
     assert code == 0 and "Узел крепления  [artifact]" in out
 
@@ -549,10 +549,11 @@ def test_ambiguous_text_exits_3_with_candidates(run, base):
     code, out, err = run("get", "кронштейн")
     assert code == 3 and "no clear leader" in err
     assert base["@bracket"] in err and base["@anchor"] in err and out == ""     # всё об ошибке — в stderr
-    code, out, _ = run("timeline", "кронштейн", "--json")
-    body = js(out)
-    assert code == 3 and body["code"] == "ambiguous"
-    assert {c["ref"] for c in body["candidates"]} >= {base["@bracket"], base["@anchor"]}
+    for command in ("timeline", "card"):
+        code, out, _ = run(command, "кронштейн", "--json")
+        body = js(out)
+        assert code == 3 and body["code"] == "ambiguous"
+        assert {c["ref"] for c in body["candidates"]} >= {base["@bracket"], base["@anchor"]}
 
 
 def test_not_found_exits_4(run, base):
@@ -602,6 +603,14 @@ def test_submit_rejected_exits_5_with_report(run, kb, tmp_path):
     assert code == 5 and body["code"] == "check_rejected" and body["issues"] and body["changeset_id"]
 
 
+def test_submit_judges_how_a_program_writes(run, kb, tmp_path):
+    path = tmp_path / "long.json"
+    path.write_text(json.dumps({"proposals": [{"target": "atom", "payload": fact(label="К" * 81)}]}), encoding="utf-8")
+    code, _, err = run("submit", str(path), "--agent", "model:author")
+    assert code == 5 and "violation  label_long  @a: label.ru" in err
+    assert run("submit", str(path))[0] == 0                                       # человека не судят
+
+
 def test_submit_text_uses_english_rule_messages_with_russian_records(run, kb, start, tmp_path):
     payload = fact(label="Размер １２ мм")
     del payload["sources"]
@@ -616,7 +625,7 @@ def test_submit_text_uses_english_rule_messages_with_russian_records(run, kb, st
     assert any(issue["message"] == localized for issue in stored["issues"])
     code, out, _ = run("submit", str(path), "--lang", "ru", "--json")
     assert code == 5 and js(out)["code"] == "check_rejected"
-    response = start().post(f"{V1}/submit", json=body, headers={"Accept-Language": "ru"})
+    response = start(person=True).post(f"{V1}/submit", json=body, headers={"Accept-Language": "ru"})
     assert response.status_code == 422 and response.json()["issues"] == js(out)["issues"]
     assert any(issue["message"] == localized for issue in js(out)["issues"])
 
@@ -679,7 +688,7 @@ def test_submit_text_and_secret_like_warning(run, kb, tmp_path):
     assert "Warning secret_like  @a: summary_plain.ru — Looks like a secret" in out
     assert "Warning private_removed  @a: summary_plain.ru" in out and key not in out and "скрыто" not in out
     stored, why = kb.execute("SELECT ar.payload, c.reason FROM atom_revision ar "
-                             "JOIN changeset c ON c.id = ar.changeset_id").fetchone()
+                             "JOIN changeset c ON c.id = ar.changeset_id WHERE ar.payload->>'kind' = 'fact'").fetchone()
     assert (stored["label"]["ru"], stored["summary_plain"]["ru"], stored["sources"][0]["quote"], why) == (
         title, summary, QUOTE, reason)
 
@@ -745,42 +754,47 @@ def test_review_list_claim_release_resolve_stats(run, kb, store, docs, start):
     item = queued(by_bot, "semantic")
     judge = {"AMEMO_AS_MODEL": "judge"}
     code, out, _ = run("review", "list", "--json", "--reason", "semantic")
-    assert code == 0 and js(out) == start().get(f"{V1}/review/items", params={"reason": "semantic"}).json()
+    http = start(page=True).get(f"{V1}/review/items", params={"reason": "semantic"}).json()
+    assert code == 0 and js(out) == http
     assert f"{item}  semantic  queued  Анкер ставят в бетон класса B25" in run("review", "list", "--lang", "ru")[1]
     assert run("review", "list", "--state", "done")[1] == "No review items.\n"
 
-    code, out, _ = run("review", "claim", "--json", extra=judge)
+    # a program gets nothing to confirm here and decides nothing: Catalyst compares, the person confirms
+    assert run("review", "claim", "--json", extra=judge)[:2] == (0, "[]\n")
+    assert run("review", "claim", extra=judge)[1] == "No review items available for this agent.\n"
+    code, _, err = run("review", "resolve", item, "confirmed", "--confidence", "0.95", extra=judge)
+    assert code == 2 and "Catalyst compares records" in err                         # review_forbidden (403)
+    assert kb.execute("SELECT count(*) FROM verification").fetchone() == (0,)
+
+    code, out, _ = run("review", "claim", "--json")
     [claimed] = js(out)
-    assert code == 0 and claimed["id"] == item and claimed["claimed_by"] == "model:judge"
+    assert code == 0 and claimed["id"] == item and claimed["claimed_by"] == PERSON
     assert claimed["payload"]["label"]["ru"] == "Анкер ставят в бетон класса B25" and claimed["sources"]
     assert claimed["payload"]["sources"][0]["quote"] == QUOTE
-    assert "No review items available for this agent." in run("review", "claim", extra={"AMEMO_AS_MODEL": "other"})[1]
-    code, _, _ = run("review", "release", item, extra={"AMEMO_AS_MODEL": "other"})
+    code, _, _ = run("review", "release", item, extra=judge)
     assert code == 2                                            # держит другой — review_forbidden (403)
-    assert run("review", "release", item, extra=judge)[:2] == (0, f"Returned item {item} to the queue.\n")
+    assert run("review", "release", item)[:2] == (0, f"Returned item {item} to the queue.\n")
     assert kb.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0] == "queued"
 
-    code, _, err = run("review", "resolve", item, "confirmed", extra=judge)
-    assert code == 2 and "confidence" in err                    # модели нужна уверенность — review_bad
-    code, out, _ = run("review", "claim", extra=judge)
+    code, out, _ = run("review", "claim")
     assert code == 0 and "Анкер ставят в бетон класса B25" in out and "until " in out
-    code, out, _ = run("review", "resolve", item, "confirmed", "--confidence", "0.95", "--json", extra=judge)
-    assert code == 0 and js(out)["status"]
+    code, out, _ = run("review", "resolve", item, "confirmed", "--json")
+    assert code == 0 and js(out)["status"] == "verified"
     code, _, err = run("review", "resolve", item, "refuted")
-    assert code == 6 and "resolved by model:judge" in err             # пункт уже решён
+    assert code == 6 and f"resolved by {PERSON}" in err              # пункт уже решён
     assert run("review", "resolve", "019a0000-0000-7000-8000-000000000000", "confirmed")[0] == 4
     assert run("review", "resolve", "не-uuid", "confirmed")[0] == 2
 
     code, out, _ = run("review", "stats", "--json")
-    mine, http = js(out), start().get(f"{V1}/review/stats").json()
+    mine, http = js(out), start(page=True).get(f"{V1}/review/stats").json()
     mine.pop("now"), http.pop("now")
     assert code == 0 and mine == http
     assert "days: 7" in run("review", "stats")[1]
 
     second = queued(written(kb, store, docs, fact(label="Крепление анкера")), "semantic")
     note = "Сверено  по цитате."
-    code, out, err = run("review", "resolve", second, "uncertain", "--confidence", "0.5", "--note", note, extra=judge)
-    assert code == 0 and "Resolved. Record status: needs_review. New review items:" in out, err
+    code, out, err = run("review", "resolve", second, "refuted", "--note", note)
+    assert code == 0 and out == "Resolved. Record status: rejected\n", err
     assert kb.execute("SELECT note FROM verification WHERE review_item_id = %s", (second,)).fetchone() == (note,)
 
 
@@ -793,7 +807,7 @@ def test_tasks_list_and_cancel(run, kb, store, docs, start):
     task, _ = tasks.create(kb, "parse", version.object_id, version.n, agent="model:bot", note="разобрать узел")
     task_id = str(task["id"])
     code, out, _ = run("tasks", "list", "--json")
-    assert code == 0 and js(out) == start().get(f"{V1}/tasks").json()
+    assert code == 0 and js(out) == start(page=True).get(f"{V1}/tasks").json()
     assert task_id in run("tasks")[1] and "(created by model:bot) — разобрать узел" in run("tasks", "list")[1]
     tasks.claim(kb, task_id, agent="model:reader")
     assert "claimed by model:reader until " in run("tasks", "list", "--state", "claimed")[1]
@@ -817,8 +831,9 @@ def test_tasks_list_and_cancel(run, kb, store, docs, start):
 
 def test_folders(run, base, start):
     code, out, _ = run("folders", "--json")
-    assert code == 0 and js(out) == start().get(f"{V1}/folders").json()
+    assert code == 0 and js(out) == start(page=True).get(f"{V1}/folders").json()
     tree = run("folders", "tree")[1]
+    # карточка документа — в «Документах», не в библиотеке: счёт папок её не называет
     assert "Проекты  (0)" in tree and "Unfiled: 3" in tree and "Total records: 3" in tree
     assert run("folders", "create", "Проекты/Узлы")[:2] == (0, "Created folder: Проекты/Узлы\n")
     code, _, err = run("folders", "create", "Проекты/Узлы")
@@ -859,7 +874,7 @@ def test_export_inspect_import(run, base, pg2, tmp_path):
     out_zip = tmp_path / "out" / "подборка.zip"
     code, out, _ = run("export", str(out_zip), "--json")
     made = js(out)
-    assert code == 0 and out_zip.is_file() and made["summary"]["counts"]["atoms"] == 3   # с объектом @node
+    assert code == 0 and out_zip.is_file() and made["summary"]["counts"]["atoms"] == 4   # с объектом @node и карточкой
     assert not any((tmp_path / "state" / api.BUNDLES).iterdir())     # папка состояния убрана
     assert run("export", str(out_zip))[0] == 2                         # файл не перезаписывается
 
@@ -882,7 +897,7 @@ def test_export_inspect_import(run, base, pg2, tmp_path):
     assert code == 2 and "only a person" in err
     code, out, _ = run("import", str(out_zip), "--apply", extra=other)
     assert code == 0 and "Imported in changeset" in out
-    assert pg2.execute("SELECT count(*) FROM atom").fetchone()[0] == 3
+    assert pg2.execute("SELECT count(*) FROM atom").fetchone()[0] == 4
     assert not any((tmp_path / "state" / api.UPLOADS).iterdir())
 
     anthology = tmp_path / "антология.zip"
@@ -1015,6 +1030,15 @@ def test_token_rules(run, tmp_path):
     assert code == 2 and "chmod 600" in err
 
 
+def test_the_options_of_export_make_a_selection():
+    from amemo.cli.commands import bundles
+
+    args = cli.parser().parse_args(["export", "b.zip", "--crystal", "c1", "--project", "atm:p", "--project", "atm:q",
+                                    "--author", "mine", "--author", "agents", "--tag", "x", "--tag", "y", "--all-tags"])
+    assert bundles._selection(args) == {"crystals": ["c1"], "projects": ["atm:p", "atm:q"], "tags": ["x", "y"],
+                                        "authors": ["mine", "agents"], "tags_mode": "all"}
+
+
 # --- таблица кодов ---
 
 @pytest.mark.parametrize("exc, code", [
@@ -1033,6 +1057,7 @@ def test_token_rules(run, tmp_path):
     (folders.FolderError("x", code="invalid"), 2),
     (bundle.BundleError("x", code="bundle_key_collision"), 6),
     (bundle.BundleError("x", code="bundle_pack_missing"), 1),
+    (bundle.BundleError("x", code="bundle_empty"), 2),
     (bundle.BundleError("x"), 2),
     (api.StoreUnavailable("x", where="w"), 1),
     (api.QuotaExceeded("x"), 1),
@@ -1112,8 +1137,8 @@ def test_anthology_report_does_not_overwrite_html_zip(run, base, tmp_path):
 
 
 @pytest.mark.parametrize("language,title,group,basis,page,sheet,sources,lead", [
-    ("en", "Anthology", "No object", "basis", "p.", "sheet", "Sources", "2 records · verified and preferred"),
-    ("ru", "Антология", "Без объекта", "основание", "с.", "лист", "Источники",
+    ("en", "Anthology", "Other", "basis", "p.", "sheet", "Sources", "2 records · verified and preferred"),
+    ("ru", "Антология", "Прочее", "основание", "с.", "лист", "Источники",
      "2 записи · проверенное и предпочтительное"),
 ], ids=["English", "Russian"])
 def test_offline_anthology_report_language(run, kb, store, docs, tmp_path, language, title, group, basis,

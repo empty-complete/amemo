@@ -13,7 +13,8 @@ from psycopg.pq import TransactionStatus
 
 from ontology_support import activate_library
 
-from amemo import authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs, records, review
+from amemo import (api, authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs,
+                   records, review)
 from amemo.check import Proposal, level2
 from amemo.ocfl_store import ObjectStore, StoreError
 from amemo.ontology import registry
@@ -128,7 +129,12 @@ def test_trust_review(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     r = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="review")
     assert lookup.get(pg2, "atom", refs["@n"])["status"] == "needs_review"
     assert lookup.get(pg2, "atom", refs["@s"])["status"] == "needs_review"
-    assert len([q for q in r.queued if q["reason"] == "imported"]) == 3 and not r.complete
+    queued = {str(q["id"]) for q in r.queued if q["reason"] == "imported"}
+    assert len(queued) == 3 and not r.complete
+    # Вопросы после импорта: все три пункта, хотя один сравнит Каталист, а двум сравнить не с чем
+    page = api.review_queue_page(pg2, owner=True, reason="imported")
+    assert {str(i["id"]) for i in page["items"]} == queued and page["counts"]["person"] == 3
+    assert api.review_queue_page(pg2, owner=True)["counts"]["person"] == 0                 # без причины — не вопросы
     with pytest.raises(bundle.BundleError, match="trust"):
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="all")
 
@@ -182,6 +188,7 @@ def test_pack_without_copy_in_bundle_still_refuses(pg, pg2, monkeypatch, store, 
     with pytest.raises(bundle.BundleError) as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert e.value.code == "bundle_pack_missing"
+    assert "ontology" in e.value.details["pack_names"]
     assert not (packs.installed_root() / "ontology").exists()
 
 
@@ -802,17 +809,21 @@ def test_write_transaction_holds_shared_object_lock(pg, pg2, monkeypatch, store,
     assert r.counts["created"] == 3
 
 
+def _weigh_again(file: Path) -> None:
+    """Файл исправили: цитаты записи @m («Масса 3 кг») в нём больше нет."""
+    file.write_text(file.read_text(encoding="utf-8").replace("Масса 3 кг", "Масса 35 кг"), encoding="utf-8")
+
+
 def test_new_version_between_objects_and_write_gives_source_changed(pg, pg2, monkeypatch, store, store2, docs,
                                                                     tmp_path):
     """Новая версия объекта, принятая параллельным ingest после приёма объектов подборки и до транзакции записи,
-    не теряется: ревизия со ссылкой на прежнюю версию получает пункт source_changed."""
+    не теряется: ревизия, чьей цитаты в новой версии нет, получает пункт source_changed."""
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
     # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
     _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
-    with (docs / "заметка.md").open("a", encoding="utf-8") as f:
-        f.write("\nДобавлено позже.\n")
+    _weigh_again(docs / "заметка.md")
     adopt, versions = objects.adopt, []
     with same_database(pg2, autocommit=True) as other:
         other.execute("SET lock_timeout = '5s'")      # импорт, держащий блокировку объектов, — отказ, а не зависание
@@ -958,8 +969,7 @@ def test_ingest_during_write_waits_and_marks_written_revision(pg, pg2, monkeypat
     _export(pg, store, tmp_path / "b")
     # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
     _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
-    with (docs / "заметка.md").open("a", encoding="utf-8") as f:
-        f.write("\nДобавлено позже.\n")
+    _weigh_again(docs / "заметка.md")
     app = f"amemo-ingest-{time.monotonic_ns()}"
     versions, errors, started = [], [], []
     commit = records.commit
@@ -1012,7 +1022,6 @@ def _own_kind_record(conn, store, docs) -> str:
     from amemo import mine
 
     mine.put(conn, "weighing", _kind(), agent=PERSON)
-    activate_library(conn)
     r = check.submit(conn, store, docs, [Proposal("atom", atom("@w", kind="weighing", tags=["shared"], basis="author",
                                                                 sources=None,
                                                                 content={"values": [value("mass", 2, "kg")]}))],
@@ -1028,15 +1037,17 @@ def _mine_kinds(conn) -> list[str]:
 def test_own_kind_travels_with_packs(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     rid = _own_kind_record(pg, store, docs)
-    activate_library(pg2, source=pg)
+    schema = registry.state(pg2, crystals.main_id(pg2))
     _export(pg, store, tmp_path / "b", with_packs=True)
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert plan.kinds == ["weighing"] and plan.counts["kinds"] == 1 and plan.complete, plan.report
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0                       # dry_run ничего не пишет
     assert pg2.execute("SELECT count(*) FROM pack WHERE name = 'mine'").fetchone()[0] == 0
+    assert registry.state(pg2, crystals.main_id(pg2)) == schema
     got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert got.kinds == ["weighing"] and got.counts["created"] == 1 and got.complete
     assert _mine_kinds(pg2) == ["weighing"]
+    assert registry.concept(pg2, None, "kind", "weighing")                          # вид работает в кристалле сразу
     assert lookup.get(pg2, "atom", rid)["kind"] == "weighing"
     # повтор: вид уже есть с тем же содержимым — добавлять нечего
     again = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
@@ -1066,6 +1077,7 @@ def test_own_kind_without_packs_is_pack_missing(pg, pg2, monkeypatch, store, sto
     with pytest.raises(bundle.BundleError, match="mine") as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert e.value.code == "bundle_pack_missing" and "with_packs" in str(e.value)
+    assert e.value.details["pack_names"] == ["mine"]
     # в свою же базу — без packs/: пакет mine той же версии и digest уже есть
     assert bundle.import_(pg, store, tmp_path / "b", agent=PERSON).counts["unchanged"] == 1
 
@@ -1099,6 +1111,19 @@ def test_own_kind_failing_the_pack_check_is_a_dry_run_collision(pg, pg2, monkeyp
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert e.value.code == "bundle_pack_conflict"
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0
+
+
+def test_a_crystal_being_written_is_not_a_conflict_of_own_kinds(monkeypatch):
+    """Вид подборки не дождался записи в кристалл: импорт, пробный тоже, просит повторить, а не искать разницу видов."""
+    from amemo import mine
+
+    def busy(*args, **kwargs):
+        raise mine.MineError("records are being written in a crystal of yours: try again", code="ontology_changed")
+    monkeypatch.setattr(mine, "adopt", busy)
+    for dry_run in (True, False):
+        with pytest.raises(mine.MineError) as e:
+            bundle._adopt_kinds(None, [], agent=PERSON, crystal=None, dry_run=dry_run)
+        assert e.value.code == "ontology_changed"
 
 
 def test_owner_withdrawn_link_is_not_resurrected_by_import(pg, pg2, monkeypatch, store, store2, docs, tmp_path):

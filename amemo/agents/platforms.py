@@ -35,9 +35,10 @@ loader/README.md, ext/skills/src/host_roots.rs; https://developers.openai.com/co
 docs/superpowers/plans/2026-12-15-amemo-connections.md):
 - Claude Desktop (https://modelcontextprotocol.io/docs/develop/connect-local-servers) — claude_desktop_config.json,
   mcpServers.ИМЯ = {command, args, env}, только команда. macOS — ~/Library/Application Support/Claude, Windows —
-  %APPDATA%\\Claude; приложение из пакета MSIX читает копию в %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\
-  Roaming\\Claude (виртуализация файлов MSIX; anthropics/claude-code issues 26073, 25579) — пишется она. Под Linux
-  приложения нет;
+  %APPDATA%\\Claude или копия MSIX в %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude.
+  В Claude 20.5529 из Microsoft Store замечен переезд в %LOCALAPPDATA%\\Claude-Data\\<семейство строчными>:
+  там настройки и rpm с плагинами, в прежней папке метка .user-data-left.<семейство>. Это не документировано.
+  Под Linux приложения нет;
 - Gemini CLI (github.com/google-gemini/gemini-cli docs/tools/mcp-server.md) — ~/.gemini/settings.json,
   mcpServers.ИМЯ = {httpUrl, headers} для Streamable HTTP;
 - Cursor (cursor.com/docs, MCP) — ~/.cursor/mcp.json, mcpServers.ИМЯ = {url, headers};
@@ -63,7 +64,11 @@ CLAUDE_DOCS = ("https://code.claude.com/docs/en/mcp", "https://code.claude.com/d
 CODEX_DOCS = ("https://developers.openai.com/codex/config-reference", "https://github.com/openai/codex")
 
 SERVER = "amemo"                                 # имя сервера MCP у агента
-SKILLS = ("amemo-remember", "amemo-answer", "amemo-verify", "amemo-link", "amemo-link-review")
+SKILLS = ("amemo-remember", "amemo-answer", "amemo-link", "amemo-link-review")
+# навыки, которых больше нет (amemo-verify — до 0.1.0a19 включительно): установщик
+# убирает копию, которую положил сам, — узнаёт её по sha256 текста
+RETIRED_SKILLS = {"amemo-verify": ("b52770385df685fa14a0f37754e6425812a2a5ef7a150da97f6ab14da848797f",
+                                   "82a42ed07e803a08f9f33d3f107cb64a6e8c38a8ed1e5a65de1ad47292c6b6c1")}
 CODEX_STARTUP = 60                              # с; startup_timeout_sec у Codex
 DESKTOP_FORMAT = "claude-desktop/2026-12-15"
 SERVERS_FORMAT = "mcp-servers-json/2026-12-15"
@@ -105,27 +110,44 @@ def system_name(system: str | None = None) -> str:
 
 
 MSIX_FAMILY = "Claude_pzs8sxrjxfjjc"           # семейство пакета Claude из Microsoft Store (точное имя)
+DESKTOP_CONFIG = "claude_desktop_config.json"
 
 
 class Unclear(ValueError):
     """amemo не может сказать, какой файл настроек читает программа: ничего не пишется, строка говорит об этом."""
 
 
-def desktop_configs(env: Mapping[str, str], system: str | None = None) -> tuple[Path | None, Path | None]:
-    """Файлы настроек Claude Desktop: (обычный, копия пакета MSIX). Первый — None под Linux, второй — None, если пакета
-    MSIX с семейством MSIX_FAMILY нет. Приложение из MSIX читает второй."""
+def desktop_data(env: Mapping[str, str], system: str | None = None) -> Path | None:
+    """Новая папка приложения Claude из Microsoft Store. В ней могут быть только плагины."""
+    if system_name(system) != "windows":
+        return None
+    local = Path(env.get("LOCALAPPDATA") or _home(env) / "AppData" / "Local")
+    return local / "Claude-Data" / MSIX_FAMILY.lower()
+
+
+def desktop_files(env: Mapping[str, str], system: str | None = None) -> tuple[Path | None, Path | None, Path | None]:
+    """Обычный файл, копия MSIX и файл после переезда. Прежние нужны только при удалении."""
     system = system_name(system)
     home = _home(env)
     if system == "darwin":
-        return home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json", None
-    if system != "windows":
-        return None, None
+        return home / "Library" / "Application Support" / "Claude" / DESKTOP_CONFIG, None, None
+    data = desktop_data(env, system)
+    if data is None:
+        return None, None, None
     roaming = Path(env.get("APPDATA") or home / "AppData" / "Roaming")
     local = Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local")
-    plain = roaming / "Claude" / "claude_desktop_config.json"
+    plain = roaming / "Claude" / DESKTOP_CONFIG
     package = local / "Packages" / MSIX_FAMILY
-    msix = package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json" if package.is_dir() else None
-    return plain, msix
+    msix = package / "LocalCache" / "Roaming" / "Claude" / DESKTOP_CONFIG if package.is_dir() else None
+    moved = (data / DESKTOP_CONFIG).is_file() or any(
+        mark.is_file() for p in (msix, plain) if p is not None for mark in p.parent.glob(".user-data-left.*"))
+    return plain, msix, data / DESKTOP_CONFIG if moved else None
+
+
+def desktop_configs(env: Mapping[str, str], system: str | None = None) -> tuple[Path | None, Path | None]:
+    """Файлы, которые может читать приложение: после переезда только новый, до него — обычный и копия MSIX."""
+    plain, msix, moved = desktop_files(env, system)
+    return (moved, None) if moved is not None else (plain, msix)
 
 
 def _servers(path: Path) -> dict | None:
@@ -147,7 +169,8 @@ def _servers(path: Path) -> dict | None:
 def desktop_target(env: Mapping[str, str], system: str | None = None) -> tuple[Path, Path | None]:
     """Файл, который читает Claude Desktop, и файл, с которого его начать (всегда None: копию не начинаем).
 
-    Приложение из пакета MSIX (https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)
+    После переезда в Claude-Data прежние файлы не сравниваются. До переезда приложение из пакета MSIX
+    (https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)
     читает и меняет настоящий файл в %APPDATA%, пока личной копии пакета нет; только когда копия есть, сначала
     открывается она. Поэтому:
     - macOS и Windows без пакета MSIX — обычный файл;
@@ -158,7 +181,9 @@ def desktop_target(env: Mapping[str, str], system: str | None = None) -> tuple[P
     - в Packages есть Claude_*, но не MSIX_FAMILY — Unclear: какой файл читает приложение, сказать нельзя.
     Linux — Unclear: приложения нет."""
     system = system_name(system)
-    plain, msix = desktop_configs(env, system)
+    plain, msix, moved = desktop_files(env, system)
+    if moved is not None:
+        return moved, None
     if plain is None:
         raise Unclear("Claude Desktop has no Linux build: there is nothing to set up on this computer")
     if system == "windows" and msix is None:

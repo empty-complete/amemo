@@ -1,5 +1,5 @@
-// net-2: records whose version the crystal holds already are not published again: «Уже есть в кристалле: N», and
-// «Отправить версию» opens «Версии» of the record, where the own text is sent as a version.
+// The records the crystal holds already: each opens in its versions. When it is the only thing to do here, its button
+// stands in the foot of the window (PublishDialog).
 import { Button } from "@heroui/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -14,31 +14,52 @@ export function thereOf(preview: { there?: There[] } | undefined, error: unknown
   return preview?.there ?? [];
 }
 
-export function PublishThere({ items, onLeave }: { items: There[]; onLeave: () => void }) {
-  const { t } = useTranslation();
+/** Leaves the window for the versions of the record. */
+export function useVersions(onLeave: () => void) {
   const navigate = useNavigate();
-  if (!items.length) return null;
+  return (ref: string) => {
+    onLeave();
+    void navigate({
+      to: "/atom/$ref",
+      params: { ref: atomRef(ref) },
+      search: { view: "versions" } as never,
+    });
+  };
+}
+
+export function PublishThere({
+  items,
+  cards,
+  alone,
+  busy,
+  onVersions,
+}: {
+  items: There[];
+  cards: There[];
+  /** The button is in the foot. */
+  alone: boolean;
+  busy: boolean;
+  onVersions: (ref: string) => void;
+}) {
+  const { t } = useTranslation();
+  if (!items.length && !cards.length) return null;
   return (
     <div className="teampub__there">
-      <p>{t("team.publish.there", { count: items.length })}</p>
-      <ul aria-label={t("team.publish.there", { count: items.length })}>
+      <p>{t("team.publish.there")}</p>
+      <ul aria-label={t("team.publish.there")}>
         {items.map((r) => (
           <li key={r.ref}>
             <span>{r.label || r.ref}</span>
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                onLeave();
-                void navigate({
-                  to: "/atom/$ref",
-                  params: { ref: atomRef(r.ref) },
-                  search: { view: "versions" } as never,
-                });
-              }}
-            >
-              {t("team.publish.send_version")}
-            </Button>
+            {!alone && (
+              <Button size="sm" variant="outline" isDisabled={busy} onPress={() => onVersions(r.ref)}>
+                {t("team.publish.send_version")}
+              </Button>
+            )}
+          </li>
+        ))}
+        {cards.map((card) => (
+          <li key={card.ref}>
+            <span>{card.label || card.ref}</span>
           </li>
         ))}
       </ul>

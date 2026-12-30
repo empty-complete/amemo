@@ -37,15 +37,15 @@ def compare(previous, present, checked_resolution):
 def projection(conn, owner, report, *, detail=True):
     header = conn.execute(
         "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
-        "j.version,j.proposal,j.ended,j.switch,j.offered,r.declined,r.structural_first FROM catalyst_report r "
+        "j.version,j.proposal,j.ended,j.switch,j.offered,j.held,r.declined,r.structural_first FROM catalyst_report r "
         "JOIN catalyst_job j ON j.id=r.job "
         "WHERE r.id=%s AND r.owner=%s",
         (report, owner),
     ).fetchone()
     if not header:
         raise Refused("not_found", 404)
-    (selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered, declined,
-     first) = header
+    (selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered, held,
+     declined, first) = header
     granted = frozenset(UUID(c) for c in selected["crystals"])
     with scope.operation(
         conn,
@@ -158,8 +158,15 @@ def projection(conn, owner, report, *, detail=True):
             "findings": values,
             "scope_key": key,
             "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
-                    "switch": switch, "offered": offered, "ended": ended, "session": _live()},
+                    "switch": switch, "offered": offered, "ended": ended, "held": lost(state, proposal) or held,
+                    "session": _live()},
         }
+
+
+def lost(state, proposal):
+    """The steps of a check stay inside, so the job itself says that the answer of a paid one did not come: nothing
+    else asks the person without a question."""
+    return "unconfirmed_dispatch" if state == "waiting_user" and not proposal else None
 
 
 def _live():

@@ -3,6 +3,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ["web/**", "docs/api/**", "amemo/**", "pyproject.toml", "tools/seed_sample.py", "tools/check_ui_wheel.py", ".github/workflows/web.yml"]
+  workflow_dispatch:
 
 # A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
 # get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
@@ -34,7 +35,8 @@ jobs:
       # errors alone: twenty warnings in front would hide which file is wrong
       - run: npm run lint -- --diagnostic-level=error --max-diagnostics=200
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-      - run: npm run api:check
+      - name: npm run api:check, and what differs
+        run: npm run api:check || { npm run api:types; git diff src/api/schema.d.ts | head -200; exit 1; }
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
       - run: npm run typecheck
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}

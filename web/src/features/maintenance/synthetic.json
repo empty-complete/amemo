@@ -45,7 +45,11 @@
       "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "idle": {
     "allow_clarity": false,
@@ -130,10 +134,14 @@
       "enabled": false,
       "budget": 100,
       "open_semantic": 586,
-      "open_other": 310,
+      "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "running": {
     "allow_clarity": false,
@@ -195,10 +203,14 @@
       "enabled": false,
       "budget": 100,
       "open_semantic": 586,
-      "open_other": 310,
+      "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "paused": {
     "allow_clarity": false,
@@ -283,10 +295,14 @@
       "enabled": false,
       "budget": 100,
       "open_semantic": 586,
-      "open_other": 310,
+      "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "waiting": {
     "allow_clarity": false,
@@ -359,10 +375,14 @@
       "enabled": false,
       "budget": 100,
       "open_semantic": 586,
-      "open_other": 310,
+      "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "failed": {
     "allow_clarity": false,
@@ -431,9 +451,13 @@
       "enabled": false,
       "budget": 100,
       "open_semantic": 586,
-      "open_other": 310,
+      "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   }
 }

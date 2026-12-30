@@ -12,6 +12,7 @@ add — принять приглашение сервера (POST /api/v1/join)
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import ipaddress
@@ -360,68 +361,104 @@ def public_address(address: str) -> bool:
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local)
 
 
-def _resolve(host: str, port: int, timeout: float) -> list[str]:
+def _socket_call(call, timeout: float, cancel, *args, **kwargs):
+    """getaddrinfo и connect могут не прерваться по shutdown. В их потоке нет ни запроса, ни ключа."""
+    result: list = []
+
+    def run():
+        try:
+            result.append(call(*args, **kwargs))
+        except (OSError, UnicodeError) as exc:
+            result.append(exc)
+
+    if cancel is not None and cancel.is_set():
+        raise TimeoutError("the request was cancelled")
+    end = time.monotonic() + timeout
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    if cancel is None:
+        worker.join(timeout)
+    else:
+        while worker.is_alive() and (left := end - time.monotonic()) > 0 and not cancel.is_set():
+            worker.join(min(0.05, left))
+        if cancel.is_set():
+            raise TimeoutError("the request was cancelled")
+    if not result:
+        raise TimeoutError("the deadline of the request has passed")
+    if isinstance(result[0], Exception):
+        raise result[0]
+    return result[0]
+
+
+def _resolve(host: str, port: int, timeout: float, *, cancel=None) -> list[str]:
     """Все адреса имени, один раз (getaddrinfo), не дольше timeout: getaddrinfo своего срока не знает и идёт в
     отдельном потоке; адрес в URL — он сам."""
     try:
         return [str(ipaddress.ip_address(host))]
     except ValueError:
         pass
-    result: list = []
-
-    def look():
-        try:
-            result.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
-        except (OSError, UnicodeError) as e:
-            result.append(e)
-    worker = threading.Thread(target=look, daemon=True)
-    worker.start()
-    worker.join(timeout)
-    if not result:
-        raise RemoteError(f"no connection to {host}: the name resolves too slowly", code="unreachable", status=503)
-    if isinstance(result[0], Exception):
-        raise RemoteError(f"no connection to {host}: the name does not resolve ({result[0]})", code="unreachable",
-                          status=503)
-    return list(dict.fromkeys(row[4][0] for row in result[0]))
+    try:
+        rows = _socket_call(socket.getaddrinfo, timeout, cancel, host, port, type=socket.SOCK_STREAM)
+    except TimeoutError:
+        raise RemoteError(f"no connection to {host}: the name resolves too slowly", code="unreachable",
+                          status=503) from None
+    except (OSError, UnicodeError) as e:
+        raise RemoteError(f"no connection to {host}: the name does not resolve ({e})", code="unreachable",
+                          status=503) from None
+    return list(dict.fromkeys(row[4][0] for row in rows))
 
 
 class _Pinned(http.client.HTTPSConnection):
-    """HTTPS ровно на проверенные адреса: имя второй раз не разрешается, сертификат сверяется с именем из URL
-    (server_hostname). Адреса пробуются по порядку в одном сроке, следующий — только когда соединение не
-    установилось (не после TLS и не после отправки запроса). Сырой сокет отдаётся сторожу сразу после соединения —
-    до TLS; отказ TLS закрывает его сразу."""
+    """HTTPS (на loopback также HTTP) ровно на проверенные адреса: имя второй раз не разрешается, сертификат
+    сверяется с именем из URL (server_hostname). Следующий адрес пробуется, только когда соединение не установилось
+    (не после TLS и не после отправки запроса). При «Стоп» сторож знает сокеты ещё до соединения и рукопожатия."""
 
-    def __init__(self, host: str, port: int, addresses: list[str], context, end: float, guard):
+    def __init__(self, host: str, port: int, addresses: list[str], context, end: float, guard, *,
+                 plain=False, cancel=None):
         super().__init__(host, port, timeout=min(TIMEOUT, max(end - time.monotonic(), 0.001)), context=context)
         self._addresses, self._tls, self._end, self._guard = addresses, context, end, guard
+        self._plain = plain
+        self._cancel = cancel
+        if plain:
+            self.default_port = 80
 
     def connect(self):
         failed: OSError | None = None
         for address in self._addresses:
             left = self._end - time.monotonic()
-            if left <= 0:
+            if left <= 0 or (self._cancel is not None and self._cancel.is_set()):
                 break
             # сокет на сам адрес: create_connection разрешил бы его ещё раз через getaddrinfo
             family = socket.AF_INET6 if ipaddress.ip_address(address.split("%")[0]).version == 6 else socket.AF_INET
             sock = socket.socket(family, socket.SOCK_STREAM)
             try:
-                sock.settimeout(min(TIMEOUT, left))
-                sock.connect((address, self.port))
+                timeout = min(TIMEOUT, left)
+                sock.settimeout(timeout)
+                if self._cancel is None:
+                    sock.connect((address, self.port))
+                else:
+                    self._guard(sock)
+                    _socket_call(sock.connect, timeout, self._cancel, (address, self.port))
             except OSError as e:
                 sock.close()
                 failed = e
                 continue
             try:
-                self._guard(sock)
-                # TLS — на остаток того же срока: сокет наследует таймаут, а сторож до конца рукопожатия не видит
-                # сокета TLS (detach), так что без этого рукопожатие шло бы ещё до TIMEOUT после соединения
+                if self._cancel is None:
+                    self._guard(sock)
+                if self._plain:
+                    self.sock = sock
+                    return
+                # После detach сторожу нужен сам сокет TLS. При «Стоп» даём его до рукопожатия.
                 left = self._end - time.monotonic()
                 if left <= 0:
                     raise TimeoutError("the deadline of the request has passed")
                 sock.settimeout(min(TIMEOUT, left))
-                self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
-                # TLS забирает файл у сырого сокета (detach): сторож должен знать и новый, иначе срок его не закроет
+                options = {"do_handshake_on_connect": False} if self._cancel is not None else {}
+                self.sock = self._tls.wrap_socket(sock, server_hostname=self.host, **options)
                 self._guard(self.sock)
+                if self._cancel is not None:
+                    self.sock.do_handshake()
             except BaseException:
                 sock.close()
                 if self.sock is not None:
@@ -429,6 +466,63 @@ class _Pinned(http.client.HTTPSConnection):
                 raise
             return
         raise failed or TimeoutError("the deadline of the request has passed")
+
+
+def request_path(parts) -> str:
+    """Путь и запрос адреса (urlsplit) — по правилам URL: буквы не ASCII и пробелы закодированы, «%» уже
+    закодированного не трогается."""
+    return quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~") + \
+        (f"?{quote(parts.query, safe='/%:@!$&()*+,;=?-._~')}" if parts.query else "")
+
+
+LOOPBACK = {"localhost": ["127.0.0.1", "::1"], "127.0.0.1": ["127.0.0.1"], "::1": ["::1"]}
+
+
+@contextlib.contextmanager
+def checked(url: str, host: str, port: int, end: float, *, private: tuple[str, ...] = (), context=None,
+            loopback=False, cancel=None):
+    """Соединение HTTPS ровно на проверенный адрес (outside, pictures): имя разрешается один раз; хоть один его адрес
+    не общий (частная сеть, loopback, IPv4 внутри IPv6) — отказ address_private без запроса, если имени нет в private.
+    Только при loopback местный адрес берётся из LOOPBACK без DNS и допускает HTTP. В срок end (time.monotonic)
+    или по «Стоп» сторож закрывает сокет. Даёт соединение и список, непустой, когда сторож сработал."""
+    local = loopback and host in LOOPBACK
+    addresses = LOOPBACK[host] if local else _resolve(host, port, max(end - time.monotonic(), 0.0), cancel=cancel)
+    if not addresses:
+        raise RemoteError(f"no connection to {host}: the name has no address", code="unreachable", status=503)
+    if not local and host not in private and not all(public_address(a) for a in addresses):
+        raise RemoteError(f"the address {url!r} leads into a private network: it is not asked",
+                          code="address_private", status=400)
+    lock, sockets, expired = threading.Lock(), [], []
+
+    def guard(sock):
+        with lock:
+            sockets.append(sock)
+            if expired or (cancel is not None and cancel.is_set()):
+                _shut(sock)
+                raise TimeoutError("the deadline of the request has passed")
+
+    done = threading.Event()
+
+    def watch():
+        while (left := end - time.monotonic()) > 0 and not (cancel and cancel.is_set()):
+            if done.wait(min(left, 0.05) if cancel else left):
+                return
+        with lock:
+            expired.append(True)
+            for sock in sockets:
+                _shut(sock)
+
+    left = end - time.monotonic()
+    if left <= 0:
+        raise RemoteError(f"no connection to {host}: the server answers too slowly", code="unreachable", status=503)
+    connection = _Pinned(host, port, addresses, context or ssl.create_default_context(), end, guard,
+                         plain=local and urlsplit(url).scheme == "http", cancel=cancel)
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        yield connection, expired
+    finally:
+        done.set()
+        connection.close()
 
 
 def outside(method: str, url: str, body: dict | None = None, *, private: tuple[str, ...] | None = None,
@@ -452,61 +546,28 @@ def outside(method: str, url: str, body: dict | None = None, *, private: tuple[s
     if private is None:
         private = settings.load().outside_private
     end = time.monotonic() + limits.OUTSIDE_DEADLINE
-    addresses = _resolve(host, port, limits.OUTSIDE_DEADLINE)
-    if not addresses:
-        raise RemoteError(f"no connection to {host}: the name has no address", code="unreachable", status=503)
-    if host not in private and not all(public_address(a) for a in addresses):
-        raise RemoteError(f"the address {url!r} leads into a private network: it is not asked",
-                          code="address_private", status=400)
-    # путь и запрос — по правилам URL: буквы не ASCII и пробелы закодированы, «%» уже закодированного не трогается
-    path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~") + \
-        (f"?{quote(parts.query, safe='/%:@!$&()*+,;=?-._~')}" if parts.query else "")
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    lock, sockets, expired = threading.Lock(), [], []
-
-    def guard(sock):
-        with lock:
-            sockets.append(sock)
-            if expired:
-                _shut(sock)
-                raise TimeoutError("the deadline of the request has passed")
-
-    def kill():
-        with lock:
-            expired.append(True)
-            for sock in sockets:
-                _shut(sock)
-
-    left = end - time.monotonic()
-    if left <= 0:
-        raise RemoteError(f"no connection to {host}: the server answers too slowly", code="unreachable", status=503)
-    connection = _Pinned(host, port, addresses, context or ssl.create_default_context(), end, guard)
-    timer = threading.Timer(left, kill)
-    timer.daemon = True
-    timer.start()
     slow = f"the server answers too slowly (over {limits.OUTSIDE_DEADLINE:g} s)"
-    try:
-        connection.request(method, path, body=data, headers=headers)
-        response = connection.getresponse()
-        raw = read_bounded(response, limits.OUTSIDE_MAX, deadline=end)
-        status = response.status
-    except Unbounded as e:
-        if e.what == "too_large":
-            raise RemoteError(f"{host} answered too much: {e}", code="bad_answer", status=502) from None
-        reason = slow if e.what == "too_slow" or expired else str(e)
-        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
-    except ssl.SSLError as e:
-        reason = slow if expired else f"the certificate is not valid ({getattr(e, 'reason', None) or e})"
-        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
-    except (OSError, http.client.HTTPException) as e:
-        reason = slow if expired else f"{type(e).__name__}: {e}"
-        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
-    finally:
-        timer.cancel()
-        connection.close()
+    with checked(url, host, port, end, private=private, context=context) as (connection, expired):
+        try:
+            connection.request(method, request_path(parts), body=data, headers=headers)
+            response = connection.getresponse()
+            raw = read_bounded(response, limits.OUTSIDE_MAX, deadline=end)
+            status = response.status
+        except Unbounded as e:
+            if e.what == "too_large":
+                raise RemoteError(f"{host} answered too much: {e}", code="bad_answer", status=502) from None
+            reason = slow if e.what == "too_slow" or expired else str(e)
+            raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+        except ssl.SSLError as e:
+            reason = slow if expired else f"the certificate is not valid ({getattr(e, 'reason', None) or e})"
+            raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+        except (OSError, http.client.HTTPException) as e:
+            reason = slow if expired else f"{type(e).__name__}: {e}"
+            raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
     if expired:
         raise RemoteError(f"no connection to {host}: {slow}", code="unreachable", status=503)
     try:
@@ -746,7 +807,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
         label = free_label(conn, crystal.get("name") or final)
     again = rebuilt(conn, url, crystal.get("id"), seen.get("records"))
     _keep_preview(url, code, seen)
+    count = seen.get("record_count")
     return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
+            **({"record_count": count} if type(count) is int and 0 <= count <= 2**53 - 1 else {}),
             **({"rebuilt": again} if again else {}),
             "label": label,
             "device": bool(seen.get("device")), "expires_at": seen.get("expires_at"),
@@ -754,7 +817,7 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
             "repeat": bool(seen.get("repeat")),
-            # визитки: прежний сервер их не знает — переключателя «Показать визитку» нет
+            # визитки: прежний сервер их не знает — переключателя «Показать Pass Card» нет
             "people": seen.get("people") is True,
             # «Вы автор 412 записей» и «Вы там: Анна» — как назвал сервер (прежний сервер их не называет)
             **({"you": seen["you"]} if isinstance(seen.get("you"), dict) else {}),
@@ -844,11 +907,17 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         made = _join(url, asked, opener)
     except RemoteError as e:
         if e.code == "identity_mismatch":
-            # приглашение устройства другого человека: этот amemo — тот же человек под другим id. Отказ — до того,
-            # как код потрачен: после «Ввести ключ» с файлом ключа первого устройства тот же код подходит
+            from . import keyfile
+            # приглашение сделано для другого id (второе устройство, автор записей). Код цел: после «Ввести» с файлом
+            # ключа того id он подходит. Но если файл здесь uid уже не принесёт, а введённый id стал бы прежним, совет
+            # о файле вредит: нужно приглашение для нового участника
+            if not keyfile.takes_uid(conn):
+                raise RemoteError("this invitation is for another id, and this computer is known under its own one "
+                                  "already: ask for an invitation for a new member (the code is not spent)",
+                                  code="identity_remote", status=409) from None
             raise RemoteError("this invitation is for another device of a person with another id: enter the key file "
-                              "of the first device here first (Settings, Profile: Enter key), then connect again "
-                              "with the same code", code="identity_mismatch", status=409) from None
+                              "of the first device here first (Settings, Profile, Private key: Enter), then connect "
+                              "again with the same code", code="identity_mismatch", status=409) from None
         # обрыв, оборванное или чужое тело, 5xx (фронт без службы за ним): сервер мог принять код, а ответ не дошёл
         if e.code not in ("unreachable", "bad_answer") and e.status < 500:
             raise
@@ -1130,9 +1199,10 @@ def remove(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
             revoked = True
         except RemoteError:
             revoked = False
-    # its question «Ваш id сделан …» goes with it: no exchange would take it back
-    conn.execute("DELETE FROM meta WHERE key = (SELECT 'keys_ask:' || crystal::text FROM remote WHERE name = %s)",
-                 (name,))
+    # its question «Ваш id сделан …» goes with it: no exchange would take it back; and the name the server gave this
+    # person (sync.member_key): the next connection asks for it again
+    conn.execute("DELETE FROM meta WHERE key IN (SELECT k || crystal::text FROM remote, "
+                 "unnest(ARRAY['keys_ask:', 'member_agent:']) k WHERE name = %s)", (name,))
     copy = conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom a JOIN remote r ON r.crystal = a.crystal WHERE r.name = %s)",
         (name,)).fetchone()[0] if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] else False

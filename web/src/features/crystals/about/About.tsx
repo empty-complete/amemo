@@ -11,10 +11,15 @@ import { q } from "../../../api/queries";
 import { aboutApi, teamQ } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
+import { Unfold } from "../../../ui/Fold";
+import { dayText } from "../../../ui/format";
 import { RegionState } from "../../../ui/RegionState";
+import { DoorCode } from "../../settings/identity/DoorCode";
+import { Group, Item, PageRow, Row } from "../../settings/Row";
 import { NeighbourAsk } from "../../team/Asks";
 import { roleName } from "../../team/words";
 import { FarRecent, FarTopic } from "../far/FarTopic";
+import { Handover } from "./Handover";
 import { MovedSign } from "./Moved";
 import "./i18n/load";
 import "./about.css";
@@ -42,17 +47,15 @@ export function About({ crystal }: { crystal: string }) {
       <RegionState state="loading" />
     );
   const admin = page.role === "admin";
-  const date = page.fetched_at
-    ? new Date(page.fetched_at).toLocaleDateString(i18n.language, {
-        day: "numeric",
-        month: "long",
-      })
-    : null;
+  const date = page.fetched_at ? dayText(page.fetched_at, i18n.language) : null;
+  const reread = () => qc.invalidateQueries({ queryKey: ["crystal-about", crystal] });
+  const topicKey = (topic: Page["topics"][number]) => JSON.stringify([topic.tag, topic.folder, topic.name]);
+  const selected = page.brief ? page.topics.find((topic) => topicKey(topic) === opened) : undefined;
   const refresh = async () => {
     setBusy(true);
     try {
       setFresh(await aboutApi.fresh(crystal));
-      await qc.invalidateQueries({ queryKey: ["crystal-about", crystal] });
+      await reread();
     } finally {
       setBusy(false);
     }
@@ -63,75 +66,92 @@ export function About({ crystal }: { crystal: string }) {
         <h1>{page.crystal.name}</h1>
         {page.role && <span className="about__role">{roleName(t, page.role)}</span>}
       </header>
-      <p className="about__meta">
-        {date && <span>{t("about.of", { date })}</span>}
-        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void refresh()}>
-          {t("about.refresh")}
-        </Button>
-        {page.no_connection && <span>{t("about.no_link")}</span>}
-        {page.closed && <span>{t("about.closed")}</span>}
-      </p>
-      {page.about && (
-        <div>
-          <h2>{t("about.what")}</h2>
-          <p className="about__text">{page.about}</p>
-        </div>
-      )}
-      <p>{t("about.records", { count: page.records })}</p>
-      {page.owner && <p>{t("about.owner", { name: page.owner.name ?? "" })}</p>}
-      {page.topics.length > 0 && (
-        <div>
-          <h2>{t("about.topics")}</h2>
-          <ul className="about__topics">
-            {page.topics.map((topic) => (
-              <li key={`${topic.tag ?? ""}/${topic.folder ?? ""}`}>
-                {page.brief ? (
-                  // «кратко» (net-9): the list of the topic comes from the server when the person opens it
-                  <Button
-                    size="sm"
-                    variant={opened === topic.name ? "secondary" : "ghost"}
-                    aria-expanded={opened === topic.name}
-                    onPress={() => setOpened(opened === topic.name ? null : topic.name)}
-                  >
-                    {topic.name} · {topic.n}
-                  </Button>
-                ) : (
-                  <Link
-                    to="/records"
-                    search={topic.folder ? { folder: topic.folder } : { tag: [topic.tag ?? topic.name] }}
-                  >
-                    {topic.name} · {topic.n}
-                  </Link>
-                )}
-                {page.brief && opened === topic.name && (
-                  <FarTopic
-                    crystal={crystal}
-                    tag={topic.folder ? null : (topic.tag ?? topic.name)}
-                    folder={topic.folder}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {page.brief && <FarRecent crystal={crystal} />}
-      {admin && <Edit crystal={crystal} page={page} onDone={setFresh} />}
-      <Neighbours crystal={crystal} page={page} admin={admin} onChange={() => void refresh()} />
-      {admin &&
-        page.url &&
-        (page.brief && !links ? (
-          // in brief every request to the server is a press: the page itself asks nothing (spec, rule 7)
-          <Button size="sm" variant="ghost" onPress={() => setLinks(true)}>
-            {t("about.links")}
-          </Button>
+      <Group>
+        {admin ? (
+          <Edit crystal={crystal} page={page} onDone={setFresh} />
         ) : (
-          <Links crystal={crystal} base={page.url} />
-        ))}
-      {/* the members' amemo accepts a new address only from the owner's id it remembered: a later owner cannot sign */}
-      {admin && page.owner?.id === kept.data?.owner_id && (
-        <MovedSign crystal={crystal} owner={page.owner?.id} />
-      )}
+          page.about && (
+            <Row label={t("about.what")} hint={<span className="about__text">{page.about}</span>} />
+          )
+        )}
+        {page.owner && <Row label={t("about.owner_label")} value={page.owner.name} />}
+        <Row label={t("about.record_count")} value={page.records} />
+        {admin && page.owner && page.handover && (
+          <Handover
+            crystal={crystal}
+            owner={page.owner.uid}
+            change={page.handover}
+            onDone={(signed) => {
+              setFresh(signed);
+              void reread();
+            }}
+          />
+        )}
+        {page.topics.length > 0 && (
+          <div className="setblock">
+            <h2>{t("about.topics")}</h2>
+            <ul className="about__topics">
+              {page.topics.map((topic) => (
+                <li key={topicKey(topic)}>
+                  {page.brief ? (
+                    // «кратко» (net-9): the list of the topic comes from the server when the person opens it
+                    <Button
+                      size="sm"
+                      variant={selected === topic ? "secondary" : "ghost"}
+                      aria-expanded={selected === topic}
+                      onPress={() => setOpened(selected === topic ? null : topicKey(topic))}
+                    >
+                      {topic.name} · {topic.n}
+                    </Button>
+                  ) : (
+                    <Link
+                      to="/records"
+                      search={topic.folder ? { folder: topic.folder } : { tag: [topic.tag ?? topic.name] }}
+                    >
+                      {topic.name} · {topic.n}
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <Unfold open={!!selected}>
+              {selected && (
+                <FarTopic
+                  key={topicKey(selected)}
+                  crystal={crystal}
+                  tag={selected.folder ? null : (selected.tag ?? selected.name)}
+                  folder={selected.folder}
+                />
+              )}
+            </Unfold>
+          </div>
+        )}
+        <Row
+          label={t("about.updated")}
+          value={date}
+          fault={page.closed ? t("about.closed") : page.no_connection && t("about.no_link")}
+        >
+          <Button size="sm" variant="ghost" isPending={busy} onPress={() => void refresh()}>
+            {t("about.refresh")}
+          </Button>
+        </Row>
+        {page.brief && <FarRecent crystal={crystal} />}
+        <Neighbours crystal={crystal} page={page} admin={admin} onChange={() => void refresh()} />
+        {admin &&
+          page.url &&
+          (!links ? (
+            // in brief every request to the server is a press: the page itself asks nothing (spec, rule 7)
+            <PageRow label={t("about.links")} onOpen={() => setLinks(true)} />
+          ) : (
+            <Links crystal={crystal} base={page.url} />
+          ))}
+        {/* Members trust the next owner's address only after a signed handover. */}
+        {admin && page.owner?.id === kept.data?.owner_id && (
+          <MovedSign crystal={crystal} owner={page.owner?.id} />
+        )}
+      </Group>
+      {/* a plain browser: «Подписать» of either form asks for the code of this computer once */}
+      {admin && <DoorCode />}
     </section>
   );
 }
@@ -145,20 +165,24 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
   const [failure, setFailure] = useState("");
   if (!open)
     return (
-      <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
-        {t("about.edit")}
-      </Button>
+      <Row label={t("about.what")} hint={page.about && <span className="about__text">{page.about}</span>}>
+        <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+          {t("about.edit")}
+        </Button>
+      </Row>
     );
   const names = page.topics.map((x) => x.name).slice(0, 40);
   return (
     <form
-      className="about__edit"
+      className="setblock about__edit"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
         setFailure("");
         try {
-          onDone(await aboutApi.put(crystal, text.trim() || null, chosen));
+          // one line for the service: a line break in it is a hidden character
+          const about = text.trim().replace(/\s*\n\s*/g, " ");
+          onDone(await aboutApi.put(crystal, about || null, chosen));
           setOpen(false);
         } catch (err) {
           setFailure(errorText(err, t("about.no_link")));
@@ -167,10 +191,16 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
         }
       }}
     >
-      <label>
-        {t("about.what")}
-        <textarea maxLength={500} value={text} onChange={(e) => setText(e.target.value)} rows={3} />
-      </label>
+      <Row label={t("about.what")}>
+        <textarea
+          aria-label={t("about.what")}
+          className="fld"
+          maxLength={500}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+        />
+      </Row>
       <fieldset>
         <legend>{t("about.topics")}</legend>
         {names.map((name) => (
@@ -216,95 +246,104 @@ function Neighbours({
 }) {
   const { t } = useTranslation();
   const [seen, setSeen] = useState<Record<string, Public | string>>({});
+  const [adding, setAdding] = useState(false);
   const [paste, setPaste] = useState("");
   const [found, setFound] = useState<Public | null>(null);
   const [failure, setFailure] = useState("");
   const crystals = useQuery({ ...q.crystals(), retry: false });
   const list = page.neighbours ?? [];
   if (list.length === 0 && !admin) return null;
-  // a neighbour connected here already: «Открыть» instead of «Попросить» (a revoked or detached one may ask again)
+  // A connected neighbour opens here. A revoked or detached member may ask again.
   const connected = (id: string) =>
     (crystals.data?.crystals ?? []).some(
       (c) => c.id === id && c.remote && !STOPPED.includes(c.remote.state ?? ""),
     );
   return (
-    <div className="about__neighbours">
-      <h2>{admin ? t("about.seen_by_all") : t("about.neighbours")}</h2>
-      <ul>
+    <div className="setblock about__neighbours">
+      {admin ? (
+        <Row label={t("about.seen_by_all")}>
+          <Button size="sm" variant="ghost" aria-expanded={adding} onPress={() => setAdding(!adding)}>
+            {t(adding ? "about.cancel" : "about.add")}
+          </Button>
+        </Row>
+      ) : (
+        <h2>{t("about.neighbours")}</h2>
+      )}
+      <ul className="setlist">
         {list.map((n) => {
           const looked = seen[n.id];
           const here = connected(n.crystal);
+          const host = hostOf(n.url);
+          const topics = (n.topics ?? []).join(", ");
           return (
-            <li key={n.id}>
-              <span>
-                {t("about.row", {
-                  name: n.name ?? n.url,
-                  topics: (n.topics ?? []).join(", "),
-                  count: n.records ?? 0,
-                })}
-                <span className="about__host"> · {hostOf(n.url)}</span>
-              </span>
-              {!here && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={async () => {
-                    try {
-                      const p = await aboutApi.lookNeighbour(crystal, n.id);
-                      setSeen((s) => ({ ...s, [n.id]: p }));
-                    } catch (err) {
-                      setSeen((s) => ({
-                        ...s,
-                        [n.id]: errorText(err, t("about.no_link")),
-                      }));
-                    }
-                  }}
-                >
-                  {t("about.look")}
-                </Button>
-              )}
-              {admin && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={async () => {
-                    try {
-                      await aboutApi.removeNeighbour(crystal, n.id);
-                      onChange();
-                    } catch (err) {
-                      setSeen((s) => ({
-                        ...s,
-                        [n.id]: errorText(err, t("about.no_link")),
-                      }));
-                    }
-                  }}
-                >
-                  {t("about.remove")}
-                </Button>
-              )}
-              {here ? (
-                <Link to="/crystal/$id" params={{ id: n.crystal }} className="about__open">
-                  {t("about.open")}
-                </Link>
-              ) : (
-                <NeighbourAsk
-                  crystal={n.crystal}
-                  name={n.name ?? hostOf(n.url)}
-                  link={n.link}
-                  via={crystal}
-                />
-              )}
+            <Item
+              key={n.id}
+              name={n.name || host}
+              state={
+                <>
+                  {[topics, t("about.row", { count: n.records ?? 0 })].filter(Boolean).join(" · ")}{" "}
+                  {n.name && host && <span className="about__host">{host}</span>}
+                </>
+              }
+            >
+              <div className="about__actions">
+                {!here && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={async () => {
+                      try {
+                        const p = await aboutApi.lookNeighbour(crystal, n.id);
+                        setSeen((s) => ({ ...s, [n.id]: p }));
+                      } catch (err) {
+                        setSeen((s) => ({
+                          ...s,
+                          [n.id]: errorText(err, t("about.no_link")),
+                        }));
+                      }
+                    }}
+                  >
+                    {t("about.look")}
+                  </Button>
+                )}
+                {admin && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onPress={async () => {
+                      try {
+                        await aboutApi.removeNeighbour(crystal, n.id);
+                        onChange();
+                      } catch (err) {
+                        setSeen((s) => ({
+                          ...s,
+                          [n.id]: errorText(err, t("about.no_link")),
+                        }));
+                      }
+                    }}
+                  >
+                    {t("about.remove")}
+                  </Button>
+                )}
+                {here ? (
+                  <Link to="/crystal/$id" params={{ id: n.crystal }} className="about__open">
+                    {t("about.open")}
+                  </Link>
+                ) : (
+                  <NeighbourAsk crystal={n.crystal} link={n.link} via={crystal} />
+                )}
+              </div>
               {typeof looked === "string" && <p role="alert">{looked}</p>}
               {looked && typeof looked !== "string" && (
                 <p className="about__looked">
                   {looked.crystal.name} · {looked.about ?? ""} · {(looked.topics ?? []).join(", ")}
                 </p>
               )}
-            </li>
+            </Item>
           );
         })}
       </ul>
-      {admin && (
+      {admin && adding && (
         <form
           className="about__add"
           onSubmit={async (e) => {
@@ -318,15 +357,17 @@ function Neighbours({
               await aboutApi.addNeighbour(crystal, found);
               setFound(null);
               setPaste("");
+              setAdding(false);
               onChange();
             } catch (err) {
               setFailure(errorText(err, t("about.no_link")));
             }
           }}
         >
-          <label>
-            {t("about.crystal_link")}
+          <Row label={t("about.crystal_link")}>
             <input
+              aria-label={t("about.crystal_link")}
+              className="fld"
               type="url"
               value={paste}
               onChange={(e) => {
@@ -334,16 +375,18 @@ function Neighbours({
                 setFound(null);
               }}
             />
-          </label>
+          </Row>
           {found && (
             <p className="about__looked">
               {found.crystal.name} · {found.topics.join(", ")}
             </p>
           )}
           {failure && <p role="alert">{failure}</p>}
-          <Button size="sm" type="submit" variant="secondary" isDisabled={!paste.trim()}>
-            {found ? t("about.add") : t("about.look")}
-          </Button>
+          <div className="about__actions">
+            <Button size="sm" type="submit" variant="secondary" isDisabled={!paste.trim()}>
+              {found ? t("about.add") : t("about.look")}
+            </Button>
+          </div>
         </form>
       )}
     </div>
@@ -386,9 +429,9 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
     }
   };
   return (
-    <div className="about__links">
-      <h2>{t("about.links")}</h2>
+    <Group title={t("about.links")}>
       <form
+        className="setblock about__links"
         onSubmit={async (e) => {
           e.preventDefault();
           setFailure("");
@@ -404,13 +447,20 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
           }
         }}
       >
-        <label>
-          {t("about.whom")}
-          <input maxLength={80} value={whom} onChange={(e) => setWhom(e.target.value)} />
-        </label>
-        <Button size="sm" type="submit" variant="secondary">
-          {t("about.make")}
-        </Button>
+        <Row label={t("about.whom")}>
+          <input
+            aria-label={t("about.whom")}
+            className="fld"
+            maxLength={80}
+            value={whom}
+            onChange={(e) => setWhom(e.target.value)}
+          />
+        </Row>
+        <div className="about__actions">
+          <Button size="sm" type="submit" variant="secondary">
+            {t("about.make")}
+          </Button>
+        </div>
       </form>
       {made && (
         <p className="about__made">
@@ -425,34 +475,37 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
         </p>
       )}
       {failure && <p role="alert">{failure}</p>}
-      <ul>
+      <ul className="setlist">
         {(list.data ?? [])
           .filter((l) => !l.closed_at)
           .map((l) => (
-            <li key={l.id}>
-              <span>{l.label ?? new Date(l.created_at).toLocaleDateString()}</span>
-              {asking === l.id ? (
-                <span className="about__ask">
-                  <span>{t("about.close_asks", { count: l.asks })}</span>
-                  <Button size="sm" variant="ghost" onPress={() => void close(l.id, true)}>
-                    {t("about.keep")}
-                  </Button>
-                  <Button size="sm" variant="secondary" onPress={() => void close(l.id, false)}>
+            <Item
+              key={l.id}
+              name={l.label ?? new Date(l.created_at).toLocaleDateString()}
+              action={
+                asking === l.id ? (
+                  <span className="about__ask">
+                    <span>{t("about.close_asks", { count: l.asks })}</span>
+                    <Button size="sm" variant="ghost" onPress={() => void close(l.id, true)}>
+                      {t("about.keep")}
+                    </Button>
+                    <Button size="sm" variant="secondary" onPress={() => void close(l.id, false)}>
+                      {t("about.close")}
+                    </Button>
+                  </span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => ((l.asks ?? 0) > 0 ? setAsking(l.id) : void close(l.id, false))}
+                  >
                     {t("about.close")}
                   </Button>
-                </span>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => ((l.asks ?? 0) > 0 ? setAsking(l.id) : void close(l.id, false))}
-                >
-                  {t("about.close")}
-                </Button>
-              )}
-            </li>
+                )
+              }
+            />
           ))}
       </ul>
-    </div>
+    </Group>
   );
 }

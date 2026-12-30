@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from maintenance_support import run_id
+from maintenance_support import before_the_rule, cloud, run_id
 
 from amemo import db, link_review, records
 from amemo.records import Item
@@ -95,7 +95,7 @@ def active_links(kb, rel=None):
 
 @pytest.fixture
 def strict(kb):
-    """«Проверять другой моделью» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
+    """«Вторая модель проверяет» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
     kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
 
 
@@ -398,6 +398,10 @@ def test_publication_preserves_a_machine_edge_without_a_delegation(kb, pair):
     assert link_id == legacy and link_review.review_classes(kb) == {legacy: "unknown"}
     assert proposal_state(kb, pid)[:2] == ("pending", "external_link")
     assert review_rows(kb, pid)[0][:2] == ("void", "external_link")
+    # no model is asked about it again while the other link stands
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+    records.retire_link(kb, legacy, agent=OWNER, reason="wrong")
+    assert claims.waiting(kb)
 
 
 def test_manual_edge_written_meanwhile_is_kept_and_referenced(kb, pair, staged_pair):
@@ -503,6 +507,100 @@ def test_publication_with_real_maintenance_runs(kb, pair, reviewer_model, review
     assert proposal_state(kb, pid)[0] == ("published" if published else "pending")
 
 
+# --- a record of a connected cloud crystal ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("theirs", [0, 1])
+def test_a_link_with_a_cloud_record_starts_in_the_own_one(kb, pair, theirs):
+    """The ends of a symmetric proposal are stored in the order of their ids. Its link is turned round when it would
+    start in the cloud record, and an edit of the own record still finds it."""
+    ends = sorted(pair)
+    own = ends[1 - theirs]
+    cloud(kb, ends[theirs])
+    lnk, rev = running(kb, "linker"), running(kb)
+    q, a = pair
+    pid = link_review.propose(kb, principal=lnk, rel="see_also", src=end(kb, a, "закладке"), dst=end(kb, q, "в книге"),
+                              reason="the same reading habit", rules_version="linking/1")["proposal_id"]
+    staged_accept(kb, pid, rev)
+    assert seal_both(kb, lnk, rev)["published"] == 1
+    [(link_id, _rel, src, dst, _agent)] = active_links(kb, "see_also")
+    assert (src, dst) == (uuid.UUID(own[4:]), uuid.UUID(ends[theirs][4:]))
+    edit(kb, own, "Теперь о другом.")
+    assert active_links(kb) == [] and proposal_state(kb, pid)[:3] == ("stale", "stale_revision", link_id)
+
+
+def test_a_directed_link_from_a_cloud_record_is_not_offered(kb, pair):
+    cloud(kb, pair[1])
+    with pytest.raises(link_review.Conflict) as e:
+        propose(kb, pair)
+    assert e.value.code == "cloud_record"
+    with before_the_rule():
+        pid = propose(kb, pair)["proposal_id"]
+        assert claims.waiting(kb)
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+    assert link_review.withdraw_unwritable(kb) == 1 and link_review.withdraw_unwritable(kb) == 0
+    assert proposal_state(kb, pid) == ("withdrawn", "cloud_record", None, None)
+
+
+def test_the_guard_refuses_one_verdict_and_the_next_is_published(kb, pair):
+    """The database has the last word (0036): nothing of the refused verdict stays, and the run goes on."""
+    q, a = pair
+    own = note(kb, "third", "Два слова помогли в рассказе.")
+    cloud(kb, a)
+    lnk, rev = running(kb, "linker"), running(kb)
+    with before_the_rule():
+        refused = propose(kb, pair, lnk)["proposal_id"]
+        good = link_review.propose(kb, principal=lnk, rel="refines", src=end(kb, own, "Два слова"),
+                                   dst=end(kb, q, "в книге"), reason="a case of the same question",
+                                   rules_version="linking/1")["proposal_id"]
+        for pid in (refused, good):
+            staged_accept(kb, pid, rev)
+        out = seal_both(kb, lnk, rev)
+    assert out["void"] == {"cloud_record": 1} and out["published"] == 1
+    assert proposal_state(kb, refused) == ("withdrawn", "cloud_record", None, None)
+    assert review_rows(kb, refused)[0][:2] == ("void", "cloud_record")
+    assert [row[2] for row in active_links(kb)] == [uuid.UUID(own[4:])]
+
+
+@pytest.mark.parametrize("gone", ["relation", "correction"])
+def test_a_verdict_closed_for_good_is_no_work_done(kb, pair, monkeypatch, gone):
+    """The vocabulary lost the relation, or the reviewer's correction can never be opened: the reason is one the
+    counters of a pass leave out and the history has words for."""
+    from datetime import datetime, timezone
+
+    from amemo.maintenance import progress, runner
+
+    def unavailable(*_args, **_kwargs):
+        raise link_review.Conflict("proposal_unavailable", "proposal unavailable")
+
+    q, a = pair
+    lnk, rev = running(kb, "linker"), running(kb)
+    pid = propose(kb, pair, lnk)["proposal_id"]
+    if gone == "relation":
+        staged_accept(kb, pid, rev)
+        monkeypatch.setattr(link_review, "_recheck", lambda *_: "rel_not_allowed")
+    else:
+        staged_accept(kb, pid, rev, verdict="counter", reason="it only narrows the question", counter={
+            "rel": "refines", "src": end(kb, a, "два слова"), "dst": end(kb, q, "в книге"), "reason": "it narrows it"})
+        monkeypatch.setattr(link_review, "_insert_proposal", unavailable)
+    assert runner._handled(kb, rev.run_id, "reviewer") == 1
+    assert seal_both(kb, lnk, rev)["void"] == {"not_written": 1}
+    assert proposal_state(kb, pid) == ("withdrawn", "not_written", None, None)
+    assert review_rows(kb, pid)[0][:2] == ("void", "not_written")
+    assert runner._handled(kb, rev.run_id, "reviewer") == 0
+    counts = progress._events(kb, [lnk.run_id, rev.run_id], datetime.now(timezone.utc))[1]
+    assert counts == {"links": 0, "groups": 0, "other": 0, "verdicts": 0}
+
+
+def test_a_relation_that_left_the_vocabulary_holds_up_no_reviewer(kb, pair, monkeypatch):
+    propose(kb, pair)
+
+    def gone(_conn, rel):
+        raise link_review.Invalid("rel_not_allowed", rel)
+
+    monkeypatch.setattr(link_review, "_concept", gone)
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+
+
 # --- stale reconciliation, waiting, owner withdrawal, history ---------------------------------------------------
 
 @pytest.fixture
@@ -528,11 +626,69 @@ def test_editing_an_atom_makes_its_pending_proposals_stale_at_once(kb, pair):
     assert link_review.reconcile(kb) == {"stale": 0, "hidden": 0}
 
 
+@pytest.mark.parametrize("away", ["deprecated", "rejected"])
+def test_links_and_proposals_of_a_record_out_of_use_rest_and_are_back_with_it(kb, pair, published, away):
+    """Nothing is retired by it: a retired row never comes back, and a closed proposal is never made again."""
+    from amemo import api, lookup
+    from amemo.maintenance import status
+
+    pid, link_id = published
+    q, a = pair
+    again = link_review.propose(kb, principal=linker(kb), rel="refines", src=end(kb, a, "закладке"),
+                                dst=end(kb, q, "в книге"), reason="it narrows it", rules_version="linking/1")
+    records.commit(kb, [], [{"rel": "example_of", "src": a, "dst": q}], agent=OWNER)      # a link of the person
+
+    def seen():
+        return (sorted(x["rel"] for x in lookup.links(kb, q[4:])), set(link_review.review_classes(kb).values()),
+                api.base(kb)["counts"]["links"], claims.waiting(kb), sum(status._pending(kb).values()))
+
+    whole = seen()
+    assert whole == (["answers", "example_of"], {"manual", "accepted"}, 2, True, 1)
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), away, agent=OWNER)
+    assert seen() == (["example_of"], {"manual"}, 1, False, 0)
+    assert link_review.reconcile(kb) == {"stale": 0, "hidden": 0}                         # nor by the sweep
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), "needs_review", agent=OWNER)
+    assert seen() == whole and proposal_state(kb, pid)[:3] == ("published", None, link_id)
+    assert proposal_state(kb, again["proposal_id"])[0] == "pending"
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), away, agent=OWNER)
+    edit(kb, q, QUESTION + " И утром тоже.")                         # its other end says something else meanwhile
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), "needs_review", agent=OWNER)
+    assert seen() == (["example_of"], {"manual"}, 1, False, 0)
+    assert proposal_state(kb, pid)[:2] == ("stale", "stale_revision")
+
+
+@pytest.mark.parametrize("meanwhile", ["nothing", "edited", "withdrawn"])
+def test_a_link_that_a19_retired_with_its_record_is_back_as_a_new_one(kb, pair, published, meanwhile):
+    """0.1.0a19 retired the link when an end went out of use. «Вернуть» gives the decision a new one while both texts
+    are the reviewed ones and the owner did not withdraw the relation."""
+    from amemo import away
+
+    pid, link_id = published
+    q, a = pair
+    assert away.put_away(kb, [a], agent=OWNER)["done"] == [a]
+    with kb.transaction():
+        link_review._retire(kb, link_id, agent=link_review.PUBLISHER, reason="as 0.1.0a19 did")
+        kb.execute("UPDATE link_proposal SET pending_reason = 'stale_revision' WHERE id = %s", (pid,))
+    assert active_links(kb) == [] and proposal_state(kb, pid)[:3] == ("stale", "stale_revision", link_id)
+    if meanwhile == "edited":
+        edit(kb, q, QUESTION + " И утром тоже.")
+    if meanwhile == "withdrawn":
+        link_review.withdraw(kb, owner=OWNER, rel="answers", src=a, dst=q, reason="не об этом")
+    assert away.bring_back(kb, [a], agent=OWNER)["done"] == [a]
+    if meanwhile != "nothing":
+        assert active_links(kb) == []
+        return
+    [(new, *link)] = active_links(kb)
+    assert new != link_id and link == ["answers", uuid.UUID(a[4:]), uuid.UUID(q[4:]), link_review.PUBLISHER]
+    assert proposal_state(kb, pid) == ("published", None, new, None) and review_rows(kb, pid)[0][4] == new
+    assert link_review.review_classes(kb) == {new: "accepted"}
+
+
 def test_background_sweep_catches_a_change_that_skipped_the_writer(kb, pair, published):
     """A status set outside records (an old client, a restore) is caught by the full sweep, not by a scoped one."""
     pid, link_id = published
     other = note(kb, "other", "Несвязанная заметка.")
-    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (pair[1][4:],))
+    kb.execute("UPDATE atom SET status = 'superseded' WHERE id = %s", (pair[1][4:],))
     assert link_review.reconcile(kb, atoms=[uuid.UUID(other[4:])]) == {"stale": 0, "hidden": 0}
     assert len(active_links(kb)) == 1
     assert link_review.reconcile(kb) == {"stale": 1, "hidden": 1}
@@ -677,7 +833,7 @@ def test_unbound_legacy_run_cannot_publish_or_clear_staged_work_on_takeover(kb, 
 
 @pytest.mark.parametrize("mode", ["read", "deny"])
 def test_claim_skips_inaccessible_first_candidate_before_limit(kb, pair, mode):
-    from amemo import crystals
+    from amemo import crystals, rights
     from amemo.catalyst import scope
     from amemo.maintenance import runs
 
@@ -685,11 +841,12 @@ def test_claim_skips_inaccessible_first_candidate_before_limit(kb, pair, mode):
     restricted = note(kb, "restricted", ANSWER)
     kb.execute("UPDATE atom SET crystal=%s WHERE id=%s", (other, restricted[4:]))
     owner = runs.owner()
-    scope.update(kb, owner, {"version": scope.settings(kb, owner)["version"], "crystal": str(other),
-                             "mode": mode, "priority": "high"})
+    rights.choose(kb, owner, "catalyst", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode=mode)
     lnk = running(kb, "linker")
-    with pytest.raises(link_review.NotFound):
+    # a closed record is not there for him; one he only reads may be the other end of a link, never its start
+    with pytest.raises(link_review.NotFound if mode == "deny" else link_review.Conflict) as refused:
         propose(kb, (pair[0], restricted), lnk)
+    assert mode == "deny" or refused.value.code == "cloud_record"
     with scope.operation(kb, "person:second", service=True):
         foreign = propose(kb, (pair[0], restricted), running(kb, "linker"))["proposal_id"]
     visible = propose(kb, pair, lnk)["proposal_id"]

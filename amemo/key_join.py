@@ -252,11 +252,11 @@ def accepted(conn: psycopg.Connection, uid: uuid.UUID, crystal, id_: str, key: s
 def by_code(conn: psycopg.Connection, proof, *, server: str | None, code_hash: str,
             link_hash: str | None = None) -> dict | None:
     """Кто подписал вход по коду (`POST /join {code, proof}`) или заявку (`POST /asks`, link_hash — хэш секрета
-    ссылки): {uid, id, accepted, join}. accepted — id принят здесь у этого uid (функция accepted), а компьютер,
-    подписавший вход, заверен этим id. None — доказательства нет или прочесть его нельзя (набор незнаком, у сервера
-    нет public_url): тогда всё идёт как без него. Подпись не сошлась, другой сервер, кристалл, код или ссылка —
-    400 proof_invalid; у заявки сверяется и время, у входа вызов — сам код. Ничего не записывает: ключи чужого
-    человека в базе не остаются. Вызывать в транзакции."""
+    ссылки): {uid, id, proved, accepted, join}. proved — компьютер, подписавший вход, заверен этим id: id его, а не
+    чужой, который он назвал; accepted — и id принят здесь у этого uid (функция accepted). None — доказательства нет
+    или прочесть его нельзя (набор незнаком, у сервера нет public_url): тогда всё идёт как без него. Подпись не сошлась,
+    другой сервер, кристалл, код или ссылка — 400 proof_invalid; у заявки сверяется и время, у входа вызов — сам код.
+    Ничего не записывает: ключи чужого человека в базе не остаются. Вызывать в транзакции."""
     from . import person_keys, sync_docs
 
     if proof is None:
@@ -298,11 +298,11 @@ def by_code(conn: psycopg.Connection, proof, *, server: str | None, code_hash: s
             uid = uuid.UUID(claim.get("uid"))
         except (TypeError, ValueError):
             raise _invalid("uid") from None
-        fits = (accepted(conn, uid, crystal, id_, key)
-                and _statement(conn, statements, "cancel", id_, key) is None
-                and (person_keys.vouched(conn, id_, key)
-                     or _statement(conn, statements, "computer", id_, key) is not None))
-    return {"uid": uid, "id": id_, "accepted": fits,
+        proved = (_statement(conn, statements, "cancel", id_, key) is None
+                  and (person_keys.vouched(conn, id_, key)
+                       or _statement(conn, statements, "computer", id_, key) is not None))
+        fits = proved and accepted(conn, uid, crystal, id_, key)
+    return {"uid": uid, "id": id_, "proved": proved, "accepted": fits,
             "join": json.dumps({"signed": envelope["signed"], "sig": envelope["sig"]})}
 
 
@@ -433,8 +433,10 @@ def reads(answer: dict) -> bool:
 def proof_by_code(conn: psycopg.Connection, agent: str, *, server: str, crystal, code: str,
                   link: str | None = None) -> dict | None:
     """Доказательство рядом с кодом приглашения или в заявке — серверу, который его прочтёт (reads). None — ключа
-    здесь нет или он не работает: вход и заявка идут без него, как прежде. Нового ключа не делает."""
-    from . import identity, keyfile, person_keys
+    здесь нет или он не работает: вход и заявка идут без него, как прежде; о здешнем ключе ещё никто не знает, а
+    ключ этого человека — на другом компьютере (keyfile.loose): второй id серверу не называется. Нового ключа не
+    делает."""
+    from . import identity, keyfile, people, person_keys
 
     state = person_keys.HOME[0]
     if state is None or not crystal or not keyfile.works():
@@ -442,6 +444,8 @@ def proof_by_code(conn: psycopg.Connection, agent: str, *, server: str, crystal,
     try:
         uid = uuid.UUID(identity.show(conn, agent)["uid"])
         with conn.transaction():
+            if keyfile.loose(conn) is not None and people.key_elsewhere(conn, str(uid)):
+                return None
             return proof(conn, state, uid, server=server, crystal=crystal, code=code, link=link)
     except (ValueError, keyfile.KeyfileError, OSError) as e:     # RemoteError и KeysRefused — тоже ValueError
         log.info("no proof beside the code: %s", type(e).__name__)

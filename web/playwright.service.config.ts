@@ -33,8 +33,10 @@ const env = {
 const TOKEN_PORT = PORT + 1;
 const tokensFile = join(state, "tokens.toml");
 mkdirSync(state, { recursive: true });
-// the connection wizard opens by itself on a fresh service; e2e scenes start past it
+// the first launch («Ваша Pass Card», then «Где пользоваться amemo») opens by itself on a fresh service; e2e scenes
+// start past it
 mkdirSync(join(state, "state"), { recursive: true });
+writeFileSync(join(state, "state", "pass-card.json"), '{"card": 999}\n');
 writeFileSync(join(state, "state", "connections-wizard.json"), '{"wizard": 999}\n');
 const hash = (t: string) => `sha256:${createHash("sha256").update(t).digest("hex")}`;
 writeFileSync(

@@ -1,0 +1,28 @@
+{
+  "kindpage": {
+    "new": "New kind",
+    "name": "Name",
+    "text": "Text of a new record",
+    "prop": "Property name",
+    "add": "Property",
+    "remove": "Remove “{{name}}”",
+    "removed": "Removed",
+    "back": "Bring back",
+    "records_one": "{{count}} record",
+    "records_few": "{{count}} records",
+    "records_many": "{{count}} records",
+    "records_other": "{{count}} records",
+    "delete": "Delete",
+    "delete_title": "Delete the kind “{{name}}”?",
+    "delete_kind": "Delete kind",
+    "show_one": "Show {{count}} record",
+    "show_few": "Show {{count}} records",
+    "show_many": "Show {{count}} records",
+    "show_other": "Show {{count}} records",
+    "exists": "There is already a kind “{{name}}”",
+    "failed": "Not saved: {{why}}",
+    "other": "The kind was changed in another window. Your text is in the field",
+    "long": "The text is over 20,000 characters",
+    "marked": "Take out the mark <private>: this text goes into every new record"
+  }
+}

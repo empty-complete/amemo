@@ -1,10 +1,7 @@
-// lit-11: the text of pages. «Забыть текст» on the page of a document takes its text away for good (the box asks
-// first); in the settings «Текст документов: …» shows the stored text and «Очистить» forgets the text of versions no record
-// cites that are not the newest.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -14,7 +11,7 @@ const pdf = (text: string) =>
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
 
-test("«Забыть текст» on a document and «Очистить» in the settings", async ({ page }) => {
+test("«Забыть текст» on a file", async ({ page }) => {
   const folder = filesFolder("text");
   const file = join(folder, "wind-survey.pdf");
   writeFileSync(file, pdf("Wind survey of the site, three winter months"));
@@ -22,21 +19,10 @@ test("«Забыть текст» on a document and «Очистить» in the 
   await addByPath(page, file);
   // the card is named by the largest text of its first page (lit-20)
   await openDocument(page, "Wind survey of the site, three winter months");
-  const block = page.getByRole("region", { name: "Файл" });
-  await block.getByRole("button", { name: "Ещё", exact: true }).click();
-  await block.getByRole("button", { name: "Забыть текст" }).click();
+  await openFile(page, "wind-survey.pdf");
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Забыть текст" }).click();
   const forgotten = page.waitForResponse((r) => r.url().includes("/forget-text") && r.ok());
-  await block.getByRole("button", { name: "Забыть", exact: true }).click();
+  await page.getByRole("button", { name: "Забыть", exact: true }).click();
   expect((await (await forgotten).json()).forgotten).toBeGreaterThanOrEqual(0);
-
-  await page
-    .getByRole("navigation", { name: "Разделы" })
-    .getByRole("button", { name: /Профиль$/ })
-    .click();
-  const settings = page.getByRole("dialog", { name: "Настройки" });
-  await settings.getByRole("button", { name: "Документы и поиск", exact: true }).press("Enter");
-  await expect(settings.getByText(/^Текст документов: /)).toBeVisible();
-  const unused = page.waitForResponse((r) => r.url().endsWith("/documents/text/forget-unused") && r.ok());
-  await settings.getByRole("button", { name: "Очистить", exact: true }).click();
-  await unused;
 });

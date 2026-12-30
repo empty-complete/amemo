@@ -61,12 +61,12 @@ test("строка хода: что делает и сколько сделан�
   expect(screen.getByRole("img", { name: "Каталист: думает" })).toBeInTheDocument();
 });
 
-test("стадия проверки: сверяет записи с источниками и сколько из порции", async () => {
+test("стадия проверки: сравнивает записи с источниками и сколько из порции", async () => {
   const verifier = { ...run, role: "verifier" as const };
   await renderWithApp(
     <CatalystPass data={snap({ run: verifier, phase: "verifying", total: 25, seen: 7 })} />,
   );
-  expect(await screen.findByText("Сверяет записи с источниками · 7 из 25")).toBeInTheDocument();
+  expect(await screen.findByText("Сравнивает записи с источниками · 7 из 25")).toBeInTheDocument();
 });
 
 test("«выключены» — только строка хода, без кристалла и плашек", async () => {
@@ -98,6 +98,26 @@ test("неподвижный кадр для снимков: до трёх пл�
   await screen.findByText("Ищет связи · 34 из 120");
   const chips = [...container.querySelectorAll(".crpass__chip")].map((c) => c.textContent);
   expect(chips).toEqual(["Вторая", "Третья", "Вторая"]);
+});
+
+test("остановленный обход — не сбой: строка говорит, что он успел", async () => {
+  const over = snap({
+    running: false,
+    run: null,
+    events: [],
+    last: {
+      result: "partial",
+      reasons: ["stopped"],
+      finished_at: "2026-12-15T09:05:00Z",
+      proposed: { links: 1, groups: 0, other: 0, verdicts: 0 },
+    },
+  });
+  await renderWithApp(
+    <CrystalEnv.Provider value={{ still: 0.6 }}>
+      <CatalystPass data={over} />
+    </CrystalEnv.Provider>,
+  );
+  expect(await screen.findByText("Предложено: 1 связь")).toBeInTheDocument();
 });
 
 test("ход берётся из службы; пока обхода нет и итога этого сеанса нет — ничего не видно", async () => {

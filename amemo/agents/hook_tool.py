@@ -10,10 +10,12 @@
 - SessionStart после сжатия (source = compact) добавляет ссылки на записи, открытые в этой сессии MCP, и
   напоминание записать выводы — вместо указаний к сводке сжатия, которые умеет передать только хук-команда;
 - пути события — системы клиента: cwd и transcript_path переводит hostpath.local;
+- кристаллы, которые видит программа, уже ограничила служба (mcp._authorized_tool); hooks.seen это оставляет как есть;
 - значения приходят подстановкой `${поле}` из входа события: неподставленное `${…}` и пустая строка — как нет
   значения; stop_hook_active приходит и строкой «true».
 
-Любой сбой — {} и строка в hooks.log: ошибка инструмента показалась бы пользователю ошибкой хука."""
+Любой сбой — {} и строка в hooks.log: ошибка инструмента показалась бы пользователю ошибкой хука. Не нашлись только
+записи к запросу — текст начала сессии, который идёт с первым запросом, остаётся: второй раз он не придёт."""
 from __future__ import annotations
 
 import os
@@ -74,7 +76,8 @@ def _text(conn, event: str, data: Mapping, env: Mapping[str, str], opened: Itera
         parts = []
         if session and hooks._mark_reminded(env, session, "start"):
             parts.append(_start(conn, data, env, bind))
-        parts.append(hooks.prompt_submit(conn, _value(data, "prompt"), session, env))
+        prompt = _value(data, "prompt")
+        parts.append(hooks._records(env, event, lambda: hooks.prompt_submit(conn, prompt, session, env)))
         return "\n\n".join(part for part in parts if part)
     if event == "Stop":
         active = _value(data, "stop_hook_active")
@@ -90,7 +93,8 @@ def answer(conn, event: str, data: Mapping, env: Mapping[str, str], *, opened: I
     try:
         conn.execute(f"SET statement_timeout = {int(hooks.STATEMENT_TIMEOUT_MS)}")
         try:
-            text = _text(conn, event, data, env, opened, bind)
+            with hooks.seen(conn, event, env):
+                text = _text(conn, event, data, env, opened, bind)
         finally:
             conn.execute("RESET statement_timeout")
     except Exception as exc:              # noqa: BLE001 — хук не показывает агенту ошибку ни при каком сбое

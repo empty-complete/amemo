@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { components } from "../api/schema";
+import { MARKED, parseCallout, WIKI, wikiParts } from "./textMarks";
 
 // Значения, единицы, размеры и даты словами — одно место на весь интерфейс.
 
@@ -25,6 +26,9 @@ const UNITS: Record<string, { ru: string; en: string }> = {
   "m/s": { ru: "м/с", en: "m/s" },
   "1": { ru: "", en: "" },
 };
+
+/** The units that have a word of their own here. */
+export const UNIT_CODES: readonly string[] = Object.keys(UNITS);
 
 // составные единицы UCUM («m2.K/W», «W/(m2.K)», «kN/m2»): по атомам — словарь, степени — надстрочные цифры
 const ATOM: Record<string, { ru: string; en: string }> = {
@@ -122,11 +126,32 @@ export function formatDate(at: string, lang = "ru", withTime = false) {
   }).format(new Date(at));
 }
 
+/** A day in words, with the year only when it is not this year: «12 мая», «12 мая 2025 г.»; `parts` — a short month,
+ * the time. */
+export function dayText(at: Date | string | number, lang: string, parts: Intl.DateTimeFormatOptions = {}) {
+  const d = new Date(at);
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : ({ year: "numeric" } as const);
+  return d.toLocaleString(lang, { day: "numeric", month: "long", ...year, ...parts });
+}
+
+/** A day of the next weeks needs no year, also at the end of December: «3 января». */
+export const soonDay = (at: Date, lang: string) =>
+  at.toLocaleDateString(lang, { day: "numeric", month: "long" });
+
 export function formatTime(at: string, lang = "ru") {
   return new Intl.DateTimeFormat(lang.startsWith("en") ? "en" : "ru", {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(at));
+}
+
+/** So many names of what was left out are written; the rest is a number. */
+const NAMED = 5;
+
+/** Each name once: «a.pdf, b.pdf, c.pdf, d.pdf, e.pdf +2». */
+export function namesText(names: string[]) {
+  const once = [...new Set(names)];
+  return once.slice(0, NAMED).join(", ") + (once.length > NAMED ? ` +${once.length - NAMED}` : "");
 }
 
 type Person = { uid: string; name?: string | null } | null | undefined;
@@ -136,7 +161,7 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   if (!writer) return t("search.authorUnknown");
   if (writer.startsWith("person:")) return credit?.person?.name || writer.slice(7);
   if (!writer.startsWith("model:")) return t("search.authorUnknown");
-  const id = credit?.role ?? (writer === KEEPER_AGENT ? "catalyst" : null);
+  const id = credit?.role ?? (isKeeper(writer) ? "catalyst" : null);
   const role = id
     ? t(`search.writerRole.${id}`, { defaultValue: t("search.authorAgent") })
     : t("search.authorAgent");
@@ -144,15 +169,42 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   return [role, model].filter(Boolean).join(" · ");
 }
 
+/** On a server a program carries its member at the end: «model:claude-code.anna» → «model:claude-code». A number of a
+ * version stays (model:gpt-5.2), the address of a site (model:cloud-claude.ai-00dd) and the name of a person too
+ * (identity.at_home of the service). */
+export const programOf = (agent: string) =>
+  agent.replace(/^(model:cloud-.*?-[0-9a-f]{4}|model:(?!cloud-).*?)\.[a-z].*$/, "$1");
+
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";
 /** The agent of the merges the Catalyst makes itself (merges.CATALYST of the service): the same Catalyst on screen. */
-const MERGING_AGENT = "model:amemo-catalyst";
-export const isCatalyst = (agent: string | null | undefined) =>
-  agent === KEEPER_AGENT || agent === MERGING_AGENT;
+export const MERGING_AGENT = "model:amemo-catalyst";
+export const isKeeper = (agent: string | null | undefined) => !!agent && programOf(agent) === KEEPER_AGENT;
+export const isCatalyst = (agent: string | null | undefined) => isKeeper(agent) || agent === MERGING_AGENT;
+
+/** Имя чата по адресу, куда уходит вход (как oauth.KNOWN_HOSTS): имени, которым чат назвал себя, не верим. */
+const CHATS: Record<string, string> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+};
+export const chatName = (host: string): string => CHATS[host] ?? host;
+
+/** The address in an OAuth writer, without the suffix of this sign-in (oauth.agent_for). */
+export function siteName(client: string) {
+  const host = /^cloud-(?!key-)(.+)-[0-9a-f]{4}$/.exec(client)?.[1];
+  if (!host) return undefined;
+  return Object.hasOwn(CHATS, host) ? `${chatName(host)} Cloud` : host;
+}
+
+/** amemo itself (an update, the import of links): the names model:amemo-… belong to the program (identity.py). */
+export const isAmemo = (agent: string | null | undefined) =>
+  !!agent?.startsWith("model:amemo-") && !isCatalyst(agent);
 
 /** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
 export function agentTitle(name: string): string {
+  const site = siteName(name);
+  if (site) return site;
   const known: Record<string, string> = {
     opencode: "OpenCode",
     openai: "OpenAI",
@@ -168,11 +220,42 @@ export function agentTitle(name: string): string {
 
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
+/** Подпись справа не повторяет название строки. */
+export function besideTitle(title: string, word?: string) {
+  const clean = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return word && clean(word) !== clean(title) ? word : "";
+}
+
+// Keep case in units (mW and MW differ), and signs and thousands attached to their number.
+const quantity = (s: string) =>
+  s
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/ [‐‑–-] /g, " — ")
+    .replace(/[−‐‑–]/g, "-")
+    .replace(/\+\/-/g, "±")
+    .replace(/\.{3}/g, "…")
+    .replace(/([±+…<>≤≥≈-]) (?=\d)/g, "$1")
+    .replace(/(\d) (?=\d{3}(?!\d)|[%°\p{L}…])/gu, "$1");
+
+export function valueBesideTitle(title: string, value?: string) {
+  if (!value) return "";
+  const name = quantity(title);
+  const end = quantity(value);
+  if (!end || !name.endsWith(end)) return value;
+  const before = name.slice(0, -end.length);
+  if (before && !/[:= ]$/.test(before)) return value;
+  if (/(?:^| )(?:до|от|from|to) $/i.test(before)) return value;
+  return "";
+}
+
 /** A model id as people say it: claude-opus-5-6 → «Opus 5.6», gpt-5.2-codex → «GPT-5.2 Codex»; unknown ids stay. */
 export function modelTitle(id: string | null | undefined): string {
   if (!id) return "";
   const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(id);
-  if (claude?.[1] && claude[2]) return `${cap(claude[1])} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  if (claude?.[1] && claude[2]) {
+    return `${cap(claude[1])}\u00a0${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  }
   const gpt = /^gpt-(\d+(?:\.\d+)?)(?:-(.+))?$/i.exec(id);
   if (gpt?.[1]) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
   return id;
@@ -191,11 +274,11 @@ export function effortTitle(effort: string | null | undefined): string {
   return known[effort.toLowerCase()] ?? effort;
 }
 
-/** What wrote, for the «AI» bubble: the model with its effort («Opus 5.6 XHigh»); without a model, the client
+/** What wrote, for the «агент» bubble: the model with its effort («Opus 5.6 XHigh»); without a model, the client
  * («Claude Code»). */
 export function writerTitle(agent: string | null | undefined, model?: string | null, effort?: string | null) {
   if (model) return [modelTitle(model), effortTitle(effort)].filter(Boolean).join(" ");
-  return agent?.startsWith("model:") ? agentTitle(agent.slice("model:".length)) : "";
+  return agent?.startsWith("model:") ? agentTitle(programOf(agent).slice("model:".length)) : "";
 }
 
 /** Plain text of an author (tooltips, aria, search): «person:anna» → «anna», «model:extractor» → «Extractor».
@@ -211,7 +294,8 @@ export function agentName(
   if (!agent) return "";
   // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
   if (isCatalyst(agent)) return lang.startsWith("en") ? "Catalyst" : "Каталист";
-  const [kind, name] = agent.split(":", 2);
+  if (isAmemo(agent)) return "amemo";
+  const [kind, name] = programOf(agent).split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {
     const what = writerTitle(agent, model, effort);
@@ -220,6 +304,23 @@ export function agentName(
     return model ? `${client}, ${what}` : client;
   }
   return shown || (name ?? agent);
+}
+
+/** Who wrote, in a line of grey words: a person by name; a program by its own name, with the first name of the person it
+ * wrote for in brackets when that is another one than the reader (hint — the full name); «Каталист»; «amemo». */
+export function writerLine(
+  agent: string | null | undefined,
+  person: Person,
+  me: string | null | undefined,
+  lang = "ru",
+): { text: string; hint?: string } {
+  const name = person?.name?.trim() ?? "";
+  if (!agent?.startsWith("model:") || isCatalyst(agent) || isAmemo(agent))
+    return { text: agentName(agent, lang, person) || name };
+  const program = agentTitle(programOf(agent).slice("model:".length));
+  if (!name || person?.uid === me) return { text: program };
+  const first = name.split(/\s+/)[0] ?? name;
+  return { text: `${program} (${first})`, ...(first === name ? {} : { hint: `${program} (${name})` }) };
 }
 
 /** Money in US dollars from cents, as a person reads it: «$5», «$0,75». */
@@ -282,7 +383,12 @@ function dropTex(text: string) {
 /** A block of a formula goes when it is closed, or when it is cut off and formula source follows its mark. */
 const block = (all: string, before: string, body: string, end: string) =>
   end || hasTex(body) ? `${before} ` : all;
-const words = (_: string, target: string, shown?: string) => shown ?? target;
+const linkWords = (all: string, inside: string) => wikiParts(inside).words || all;
+/** The head of a callout is a line of its own, as a heading is. */
+const calloutHead = (all: string, line: string) => {
+  const callout = parseCallout(line);
+  return callout ? `## ${callout.lead}${callout.title}` : all;
+};
 
 /** A preview line of a record without its markup: formula source (TeX, closed or cut off) and the marks of Markdown
  * go, the words stay, and so do paths, money, «C#» and «T > 5». Used by the record card and by the search results. */
@@ -296,8 +402,11 @@ export function plainPreview(text: string) {
     .replace(/(?<!\w)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (all, x: string) => (inDollars(x) ? " " : all));
   const plain = dropTex(formulas)
     // links leave their words: [[record|words]], [words](address)
-    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
+    .replace(WIKI, linkWords)
     .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
+    .replace(/(?<=^|\s)(?:>[ \t]*)*(\[![^\n]*)/g, calloutHead)
+    .replace(/(?<=(?:^|\s)(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\][ \t]+/g, "")
+    .replace(MARKED, "$1")
     // a heading is a line of its own: a full stop keeps it apart from the text under it
     .replace(/(?<=^|\s)#{1,6}[ \t]+([^\n]*[\p{L}\p{N}»)])[ \t]*\n+(?=\s*\S)/gu, "$1.\n")
     // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation

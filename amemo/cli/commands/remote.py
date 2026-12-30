@@ -8,7 +8,8 @@ add АДРЕС [КОД] [--name ИМЯ] — принять приглашени�
 
 sync [ИМЯ] — обменяться сейчас (без имени — со всеми); --on — включить синхронизацию (копия скачивается), --off
 --confirm [--move-to КРИСТАЛЛ] — выключить и удалить копию (неотправленные — в личный кристалл). status — состояние
-связи, неотправленные, отклонённые и расхождения (amemo/sync.py).
+связи, неотправленные, отклонённые и расхождения (amemo/sync.py). Программа видит и обменивает только кристаллы,
+которые человек ей открыл (amemo/rights.py): прочие обменивает служба.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from . import add, group
 
 
 def register(sub, shared) -> None:
-    _, inner = group(sub, shared, "remote", "Connect team crystals: accept an invitation, list, remove.")
+    _, inner = group(sub, shared, "remote", "Connect cloud crystals: accept an invitation, list, remove.")
     p = add(inner, shared, "add", "Accept an invitation of a team server and remember its crystal.", run_add)
     p.add_argument("address", metavar="ADDRESS", help="the server, https://team.example.org")
     p.add_argument("code", metavar="CODE", nargs="?", default="-",
@@ -34,7 +35,7 @@ def register(sub, shared) -> None:
                             "same crystal made again (the copy stays readable, its pairs move to the new crystal)")
     again.add_argument("--not-rebuilt", dest="rebuilt", action="store_const", const=False,
                        help="it is another crystal: connect it as a new cloud crystal")
-    p = add(inner, shared, "list", "List the connected team crystals.", run_list)
+    p = add(inner, shared, "list", "List the connected cloud crystals.", run_list)
     p.add_argument("--check", action="store_true", help="ask each server for the role and the connection state")
     p = add(inner, shared, "remove", "Revoke this device's token on the server and forget the crystal.", run_remove)
     p.add_argument("name", metavar="NAME")
@@ -47,12 +48,12 @@ def register(sub, shared) -> None:
     p.add_argument("--move-to", metavar="CRYSTAL", help="a personal crystal for records that are not sent (with --off)")
     p.add_argument("--resend-lost", action="store_true",
                    help="send again the revisions the server lost (after it was restored from a backup)")
-    add(inner, shared, "status", "Show the exchange state of the connected team crystals.", run_status)
+    add(inner, shared, "status", "Show the exchange state of the connected cloud crystals.", run_status)
 
 
 def _person(ctx) -> None:
     if not ctx.is_person:
-        raise CliError(f"only a person (person:) connects team crystals, not {ctx.agent}", exit=USAGE,
+        raise CliError(f"only a person (person:) connects cloud crystals, not {ctx.agent}", exit=USAGE,
                        code="forbidden")
 
 
@@ -89,14 +90,22 @@ def run_add(ctx, args) -> int:
     return 0
 
 
+def _shown(conn) -> list[dict]:
+    """The connections of the crystals this caller sees."""
+    from ... import remote, visibility
+
+    seen = visibility.current()
+    return [r for r in remote.listing(conn) if seen is None or r["crystal"] in {str(c) for c in seen}]
+
+
 def run_list(ctx, args) -> int:
     from ... import remote
 
     conn = ctx.connect()
-    found = remote.listing(conn)
+    found = _shown(conn)
     if args.check:
         found = [remote.check(conn, r["name"]) for r in found]
-    ctx.emit(found, lambda rows: "\n".join(map(_line, rows)) or "No team crystals.")
+    ctx.emit(found, lambda rows: "\n".join(map(_line, rows)) or "No cloud crystals.")
     return 0
 
 
@@ -128,12 +137,12 @@ def run_status(ctx, args) -> int:
     from ... import api
 
     rows = [c for c in api.crystal_list(ctx.connect())["crystals"] if c.get("remote")]
-    ctx.emit(rows, lambda rs: "\n".join(map(_status_line, rs)) or "No team crystals.")
+    ctx.emit(rows, lambda rs: "\n".join(map(_status_line, rs)) or "No cloud crystals.")
     return 0
 
 
 def run_sync(ctx, args) -> int:
-    from ... import sync
+    from ... import remote, sync
 
     conn = ctx.connect()
     if args.resend_lost:
@@ -142,7 +151,8 @@ def run_sync(ctx, args) -> int:
             raise CliError("name the crystal whose lost revisions to send again", exit=USAGE, code="usage")
         done = sync.resend_lost(conn, args.name, agent=ctx.settings.agent, store=ctx.store())
         ctx.emit(done, lambda d: f"{d['name']}: sent again {', '.join(d['resent']) or 'nothing'}" + "".join(
-            f"\n{f['ref']}: not sent — {f['message']}" for f in d.get("failed") or []))
+            [f"\n{f['ref']}: not sent — {f['message']}" for f in d["failed"]]
+            + [f"\n{ref}: a version of it stays only on this computer" for ref in d["skipped"]]))
         return 0
     if args.on or args.off:
         _person(ctx)
@@ -156,8 +166,14 @@ def run_sync(ctx, args) -> int:
         return 0
     names = [args.name] if args.name else [n for (n,) in conn.execute(
         "SELECT name FROM remote WHERE sync ORDER BY name").fetchall()]
+    if not ctx.is_person:
+        shown = {r["name"] for r in _shown(conn)}
+        if args.name and args.name not in shown:         # closed to this program: as one that was never connected
+            raise remote.RemoteError(f"no connected crystal {args.name!r}: amemo remote list", code="not_found",
+                                     status=404)
+        names = [n for n in names if n in shown]
     results = [sync.exchange(conn, name, store=ctx.store()) for name in names]
     ctx.emit(results, lambda rs: "\n".join(
         f"{r['name']}: sent {r.get('sent', 0)}, accepted {r.get('accepted', 0)}, refused {r.get('rejected', 0)}, "
-        f"received {r.get('applied', 0)} documents — {r['state']}" for r in rs) or "No team crystals to exchange.")
+        f"received {r.get('applied', 0)} documents — {r['state']}" for r in rs) or "No cloud crystals to exchange.")
     return 0

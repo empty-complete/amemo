@@ -39,11 +39,9 @@ export function mapMaterialColors(colors: MapColors) {
   };
   return {
     link: rgba(colors.muted, 0.55),
-    dimLink: rgba(colors.muted, 0.1),
     selectedLink: rgba(colors.ink, 0.75),
     groupLink: rgba(colors.focus, 0.9),
     groupNode: rgba(colors.focus),
-    dimNode: rgba(colors.muted),
     fam: {
       source: rgba(colors.fam.source),
       work: rgba(colors.fam.work),
@@ -68,16 +66,4 @@ export function useMapColors(ref: RefObject<Element | null>) {
     };
   }, [ref]);
   return colors;
-}
-
-export function useReducedMotion() {
-  const q = "(prefers-reduced-motion: reduce)";
-  const [r, setR] = useState(() => !!window.matchMedia?.(q).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(q);
-    const on = () => setR(!!mq?.matches);
-    mq?.addEventListener?.("change", on);
-    return () => mq?.removeEventListener?.("change", on);
-  }, []);
-  return r;
 }

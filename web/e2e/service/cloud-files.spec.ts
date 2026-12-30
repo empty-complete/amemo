@@ -1,11 +1,10 @@
 // lit-31: a file of a cloud crystal in the block «Файл». A real cloud crystal needs a team server, so the object view
 // is the service's own with the part cloud added by a route, and the addresses of the cloud are routes too: the
-// sender sees «Забрать файл» only after the line «У участников могли остаться копии.»; a member who keeps a copy sees
-// «Автор забрал файл: 1» with «Убрать» and «Оставить»; «Открыть» of a file that is not here brings it first.
+// sender confirms removal, and a member who keeps a copy can keep or delete it here.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 // a path pasted on «Документы» takes documents only (spec 6.2): a PDF whose first page names it
 const pdf = (text: string) =>
@@ -29,7 +28,7 @@ const cloud = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-async function documentPage(page: Page, name: string, extra: Record<string, unknown>, state?: string) {
+async function filePage(page: Page, name: string, extra: Record<string, unknown>, state?: string) {
   // the title of the card is the text of the first page; the tag keeps a retry from meeting the same file
   const title = `${name} ${Date.now().toString(36)}`;
   const file = join(filesFolder("cloud"), `${name}.pdf`);
@@ -46,6 +45,7 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
   await page.goto("./documents");
   await addByPath(page, file);
   await openDocument(page, title);
+  await openFile(page, `${name}.pdf`);
   return page.getByRole("region", { name: "Файл", exact: true });
 }
 
@@ -53,49 +53,51 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 test("the sender takes a file back after the line about copies", async ({ page }) => {
-  const block = await documentPage(page, "cloud-sent", { mine: true, sender: null, may_take_back: true });
+  const block = await filePage(page, "cloud-sent", { mine: true, sender: null, may_take_back: true });
   let taken = 0;
   await page.route(/\/api\/v1\/crystals\/[0-9a-f-]+\/files\/sha256(:|%3A)[0-9a-f]+$/, async (route) => {
     taken += 1;
     await route.fulfill({ json: { digest: "x", taken: true } });
   });
-  await block.getByRole("button", { name: "Забрать файл" }).click();
-  await expect(block.getByText("У участников могли остаться копии.")).toBeVisible();
+  await block.getByRole("button", { name: "Убрать из облака" }).click();
+  await expect(block.getByText("Файл исчезнет у всех. Скачанные копии останутся.")).toBeVisible();
   expect(taken).toBe(0);
-  await block.getByRole("button", { name: "Забрать файл" }).click();
+  await block.getByRole("button", { name: "Убрать из облака" }).click();
   await expect.poll(() => taken).toBe(1);
 });
 
 test("a member sees who sent the file and decides about a copy the author took back", async ({ page }) => {
-  const block = await documentPage(page, "cloud-taken", { stored: false, taken: 1 }, "copy");
+  const block = await filePage(page, "cloud-taken", { stored: false, taken: 1 }, "copy");
   const asked: unknown[] = [];
   await page.route(/\/api\/v1\/objects\/[0-9a-f-]+\/taken$/, async (route) => {
     asked.push(route.request().postDataJSON());
     await route.fulfill({ json: { removed: 0 } });
   });
   await expect(block.getByText("От: Анна")).toBeVisible();
-  await expect(block.getByText("Автор забрал файл: 1")).toBeVisible();
+  await expect(block.getByText("Файл убран из облака")).toBeVisible();
   await block.getByRole("button", { name: "Оставить" }).click();
   await expect.poll(() => asked.length).toBe(1);
-  await block.getByRole("button", { name: "Убрать" }).click();
+  await block.getByRole("button", { name: "Удалить у себя" }).click();
   await expect.poll(() => asked).toEqual([{ remove: false }, { remove: true }]);
+  await expect(block.getByText("Файл остался: он ваш")).toBeVisible();
 });
 
 test("«Открыть» of a file that is not here brings it first; a taken file says so plainly", async ({
   page,
 }) => {
-  const block = await documentPage(page, "cloud-away", {}, "in_cloud");
+  const block = await filePage(page, "cloud-away", {}, "in_cloud");
   await expect(block.getByText("В облачном кристалле")).toBeVisible();
   await page.route(/\/versions\/\d+\/view$/, (route) =>
     route.fulfill({ status: 404, json: { code: "file_taken", detail: "taken" } }),
   );
   await block.getByRole("button", { name: "Открыть" }).click();
-  await expect(block.getByText("Автор забрал файл.")).toBeVisible();
+  await expect(block.getByText("Файл убран из облака.")).toBeVisible();
 });
 
-test("a bundle takes files only with «Приложить файлы»; the ones not here are counted", async ({ page }) => {
+test("«Вместе с документами» includes files and counts missing ones", async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
   await page.goto("./bundles");
-  const tick = page.getByRole("checkbox", { name: "Приложить файлы" });
+  const tick = page.getByRole("switch", { name: "Вместе с документами" });
   await expect(tick).not.toBeChecked();
   const sent = page.waitForRequest((r) => r.url().endsWith("/bundles/export") && r.method() === "POST");
   await page.route(/\/api\/v1\/bundles\/export$/, async (route) => {
@@ -104,9 +106,9 @@ test("a bundle takes files only with «Приложить файлы»; the ones
     body.summary = { ...body.summary, missing_files: 2 };
     await route.fulfill({ response: answer, json: body });
   });
-  await page.getByText("Приложить файлы", { exact: true }).click();
+  await tick.check();
   await expect(tick).toBeChecked();
-  await page.getByRole("button", { name: "Собрать подборку" }).click();
+  await page.getByRole("button", { name: /^Выгрузить [0-9]/ }).click();
   expect((await sent).postDataJSON().with_files).toBe(true);
-  await expect(page.getByText("Не найдено: 2")).toBeVisible();
+  await expect(page.getByText(/^Не вошли: (?:[2-9]|\d{2,})$/)).toBeVisible();
 });

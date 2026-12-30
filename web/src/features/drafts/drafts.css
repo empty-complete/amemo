@@ -1,41 +1,27 @@
-/* «Черновики»: the records list's rows; the actions sit after the time, one width for every row */
-.drafts__actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
+.drafts .why[data-warn] .why__words {
+  color: var(--warn);
 }
-.drafts__row .ttl[data-private] {
-  color: var(--muted);
+/* the mark takes no height of its row */
+.drafts .why .infotip__btn {
+  margin-block: -0.125rem;
 }
-/* a status line of a fixed height: a message appears and goes without moving the list */
-.drafts__notice {
-  min-height: 1.4em;
-  margin: 0 0 var(--s-xs);
-  font-size: var(--t-meta);
-  color: var(--muted);
+/* the keyboard stands on the row: it shows what the mouse finds under the mark */
+.drafts .rowgrid__open:focus-visible .infotip__text {
+  display: block;
 }
-.drafts__notice[data-error] {
-  color: var(--danger);
-}
-.drafts__ask {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--s-xs);
-  padding-top: var(--s-2xs);
-}
-@media (max-width: 40rem) {
-  /* the actions stay on the row's last line, at the right */
-  .drafts__row .row__side {
-    justify-content: space-between;
+@media (width < 40rem), (any-pointer: coarse) {
+  .drafts .rowgrid__open {
+    padding-inline-end: 2.75rem;
   }
-  /* the reason is read whole: it wraps under the crystal instead of ending in «…» */
-  .drafts__row .line2 {
-    flex-wrap: wrap;
-    row-gap: 0;
-    white-space: normal;
-  }
-  .drafts__row .line2 > span {
+  .drafts .rowgrid__menu {
+    width: 2.75rem;
+    height: 100%;
+    opacity: 1;
+    pointer-events: auto;
     overflow: visible;
+  }
+  .drafts .rowgrid__menu .iconbtn {
+    width: 2.5rem;
+    height: 2.5rem;
   }
 }

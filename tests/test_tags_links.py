@@ -83,6 +83,33 @@ def test_quote_after_the_hashtag_moves_with_the_text(kb):
                              "по ним нашёл нужный абзац")
 
 
+def test_a_tidied_layout_moves_the_quote_with_its_letters(kb):
+    """«Поправить оформление» (tags.tidy): связь держится, её цитата — те же буквы в новом оформлении."""
+    q = tagged(kb, "question", QUESTION, ())
+    a = tagged(kb, "answer", "Нужно:\n- стенд\n\n" + ANSWER.replace("по ним нашёл", "по ним  нашёл"))
+    pid, link_id = publish(kb, q, a, "по ним  нашёл нужный абзац")
+    assert tags.tidy(kb, uuid.UUID(a[4:]), 1, agent=PERSON) == (2, True)
+    assert proposal_state(kb, pid)[0] == "published" and retired(kb, link_id) is None
+    rev, start, stop = pins(kb, pid)[:3]
+    text = link_review.revision_text(current_payload(kb, a))
+    [quote] = kb.execute("SELECT src_quote FROM link_proposal WHERE id = %s", (pid,)).fetchone()
+    assert rev == 2 and quote == text[start:stop] == "по ним нашёл нужный абзац"
+
+
+def test_a_layout_that_parts_the_quote_would_end_the_link(kb):
+    """«Прибирать записи» (maintenance.tidy) оставляет такой текст как был."""
+    q = tagged(kb, "question", QUESTION, ())
+    a = tagged(kb, "answer", ANSWER)
+    publish(kb, q, a)
+    atom, now = uuid.UUID(a[4:]), current_payload(kb, a)
+    [rev] = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()
+
+    def torn(at: str) -> bool:
+        text = "## Закладка\n\n" + ANSWER.replace(f"{at} ", f"{at}\n\n")
+        return link_review.torn(kb, atom, rev, {**now, "body": {"ru": text}})
+    assert torn("нашёл") is True and torn("слова.") is False
+
+
 def test_quote_that_holds_the_tag_is_retired_and_counted(kb):
     q = tagged(kb, "question", QUESTION, ())
     a = tagged(kb, "answer", "#yfxer стенд готов. " + ANSWER)
@@ -118,6 +145,7 @@ def test_both_ends_renamed_in_one_call(kb):
     ("#x стенд", "#yy стенд", 3, 8, (4, 9)),
     ("#x стенд", "#yy стенд", 0, 4, None),
     ("ab ab", "ab", 3, 5, (0, 2)),                       # its place is gone, the same words stand
+    ("ночью  -5 °C", "ночью −5 °C", 7, 12, (6, 11)),     # the tidied layout: the same letters
     # a mechanical title cut one word earlier: the quote of the title now stands only in the body (review M2)
     ("#x на стенде получили запас…\n\n#x на стенде получили запас прочности",
      "#длинное на стенде получили…\n\n#длинное на стенде получили запас прочности", 22, 27, (58, 63)),

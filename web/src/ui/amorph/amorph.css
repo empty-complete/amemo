@@ -75,7 +75,12 @@
   opacity: 0;
   transition: opacity var(--am-dur-effects-fast) var(--am-ease-standard);
 }
-:where(:hover, :focus-visible, [data-hovered], [data-focus-visible]) > .am-state::before {
+@media (hover: hover) {
+  :where(:hover) > .am-state::before {
+    opacity: var(--am-state-hover);
+  }
+}
+:where(:focus-visible, [data-hovered], [data-focus-visible]) > .am-state::before {
   opacity: var(--am-state-hover);
 }
 :where(:disabled, [aria-disabled="true"], [data-disabled]) > .am-state {

@@ -1,7 +1,7 @@
 """Какие кристаллы видит облачный чат (план 2026-12-15-amemo-cloud-access, разд. 8; ревью P1-1).
 
-Выданный доступ называет свои кристаллы (oauth_grant.crystals). Слой библиотеки фильтра по кристаллам не знает,
-поэтому облачный вызов инструмента MCP проходит здесь с двух сторон:
+Выданный доступ называет свои кристаллы (права в каждом — amemo/rights.py). Слой библиотеки фильтра по кристаллам не
+знает, поэтому облачный вызов инструмента MCP проходит здесь с двух сторон:
 
 - check_inputs — до инструмента: кристалл в аргументах (crystal) только из выданных; ссылка на запись (atm:/ent:,
   UUID или ключ) — только на запись выданного кристалла и не скрытую (visibility: private); у amemo_submit назначение новой
@@ -19,13 +19,13 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 import psycopg
 
-from . import crystals as crystals_, visibility
-
+from . import textform, visibility
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _UUID = re.compile(UUID, re.IGNORECASE)
 _REF_UUID = re.compile(rf"\b(?:atm|ent):({UUID})", re.IGNORECASE)
@@ -57,6 +57,11 @@ def _ids(value) -> set[str]:
     return {m.group(0).lower() for text in _strings(value) for m in _UUID.finditer(text)}
 
 
+def mentions(text: str) -> bool:
+    """Есть ли в тексте хоть один UUID: без них clean нечего искать, и база ему не нужна."""
+    return _UUID.search(text) is not None
+
+
 def _ref_ids(value) -> set[str]:
     return {m.group(1).lower() for text in _strings(value) for m in _REF_UUID.finditer(text)}
 
@@ -78,6 +83,101 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
     bad |= {c for c in crystals if uuid.UUID(c) not in scope.crystals}
     bad |= refs - found
     return bad
+
+
+def _guarded_payload(payload, kept=None):
+    """Без адресов проверяемых ссылок. Их подписи и все прочие упоминания UUID остаются под общей проверкой."""
+    masked, refs, spans = dict(payload), [], {}
+    for link in textform.links(payload):
+        if not _REF_UUID.fullmatch(link.ref):
+            continue
+        if kept is not None:
+            signature = (link.field, link.slot, link.ref, link.words)
+            if not kept[signature]:
+                continue
+            kept[signature] -= 1
+        spans.setdefault((link.field, link.slot), []).append((link.at, link.at + len(link.ref)))
+        refs.append(link)
+    for (key, slot), addresses in spans.items():
+        text = payload[key][slot]
+        parts, last = [], 0
+        for start, end in addresses:
+            parts.extend((text[last:start], " "))
+            last = end
+        masked[key] = {**masked[key], slot: "".join(parts) + text[last:]}
+    return masked, refs
+
+
+def submit_links(arguments):
+    """Аргументы для общего рубежа и адреса ссылок в тексте каждого предложения, отдельно от полей записи."""
+    if not isinstance(arguments, dict) or not isinstance(arguments.get("proposals"), list):
+        return arguments, {}
+    proposals, links = list(arguments["proposals"]), {}
+    for i, proposal in enumerate(proposals):
+        if not isinstance(proposal, dict) or not isinstance(proposal.get("payload"), dict):
+            continue
+        payload, refs = _guarded_payload(proposal["payload"])
+        if refs:
+            proposals[i] = {**proposal, "payload": payload}
+            links[i] = refs
+    return {**arguments, "proposals": proposals}, links
+
+
+def added_links(conn, proposal, refs):
+    """Ссылки, которых не было в версии, от которой начата правка."""
+    try:
+        rid = uuid.UUID(str(proposal.get("record_id")))
+    except ValueError:
+        return refs
+    base = proposal.get("base_revision")
+    base = base if type(base) is int and 0 < base < 2**31 else 0
+    row = conn.execute(
+        "SELECT r.payload FROM atom a JOIN atom_revision r ON r.atom_id = a.id "
+        f"WHERE a.id = %s AND {visibility.sql('a')} AND {visibility.revision_sql('r')} "
+        "AND r.review_state <> 'declined' AND (%s = 0 OR r.n = %s) "
+        "ORDER BY r.review_state = 'pending', r.n DESC LIMIT 1", (rid, base, base)).fetchone()
+    if not row:
+        return refs
+    kept = Counter((link.ref, link.words) for link in textform.links(row[0]))
+    added = []
+    for link in refs:
+        if kept[link.ref, link.words]:
+            kept[link.ref, link.words] -= 1
+        else:
+            added.append(link)
+    return added
+
+
+def check_submit_links(conn, arguments, links):
+    """Адреса из вызова MCP, после проверки record_id."""
+    if not links:
+        return
+    proposals = arguments["proposals"]
+    added = {i: added_links(conn, proposals[i], refs) for i, refs in links.items()}
+    check_text_links(conn, proposals, added)
+
+
+def check_text_links(conn, proposals, added, *, crystal=None, agent=""):
+    """В отказе только место ссылки, одинаково для чужого и отсутствующего."""
+    from .check import level1
+    from .service import problems
+
+    targets = {link.ref for group in added.values() for link in group}
+    if not targets:
+        return
+    visible = (level1.visible_text_refs(conn, targets) if crystal is None
+               else level1.forwarded_text_refs(conn, crystal, targets, agent))
+    issues = []
+    for i, refs in added.items():
+        name = proposals[i]["payload"].get("ref")
+        label = name if isinstance(name, str) and level1.NAME.fullmatch(name) else f"proposals[{i}]"
+        for link in refs:
+            if link.ref in visible:
+                continue
+            issues.append({"code": "ref_unknown", "severity": "violation", "ref": label,
+                           "path": f"{link.field}.{link.slot}", "message": level1.unknown_link(link.number)})
+    if issues:
+        raise problems.Problem(422, "check_rejected", "Check the links in the text.", issues=issues, warnings=[])
 
 
 def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -> None:
@@ -181,14 +281,16 @@ def keep_hidden(conn: psycopg.Connection, proposals):
             out.append(proposal)
             continue
         merged = dict(payload)
+        kept = Counter((link.field, link.slot, link.ref, link.words) for link in textform.links(payload))
+        guarded, _ = _guarded_payload(current, kept)
         for key, value in current.items():
             hidden = [item for item in value if _ids(item) & bad] if _ref_list(key, value) else []
             if hidden:
                 mine = merged.get(key) if isinstance(merged.get(key), list) else []
                 merged[key] = list(mine) + [item for item in hidden if item not in mine]
                 visibility.keep(i for item in hidden for i in _ids(item) & bad)   # проверка пакета их найдёт
-            elif _ids(value) & bad:
-                raise api.Conflict("this record refers to records this chat cannot see (in its text or details): "
+            elif _ids(guarded[key]) & bad:
+                raise api.Conflict("this record refers to records this app cannot see (in its text or details): "
                                    "edit it in the amemo app, so that nothing it refers to is lost",
                                    code="hidden_references")
         out.append({**proposal, "payload": merged})
@@ -196,13 +298,15 @@ def keep_hidden(conn: psycopg.Connection, proposals):
 
 
 def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:
-    """Роли графа считаются по всем кристаллам: облачному чату — только если ему выданы все действующие."""
+    """Роли графа считаются по всем кристаллам: облачному чату — только если он видит все, кроме тех, куда сервер не
+    пускает никого."""
     from .service import problems
 
-    active = {uuid.UUID(str(c["id"])) for c in crystals_.listing(conn)}
+    active = {row[0] for row in conn.execute(
+        "SELECT id FROM crystal WHERE retired_at IS NULL AND amemo_right_server(id) <> 'deny'")}
     if not active <= scope.crystals:
         raise problems.Problem(403, "off_for_cloud", "graph roles are computed over every crystal: they are "
-                               "available only to a chat that may read every crystal")
+                               "available only to an app that may read every crystal")
 
 
 def vocab(conn: psycopg.Connection, scope: Scope, scheme: str, entries: list[dict]) -> list[dict]:
@@ -266,5 +370,5 @@ def clean(conn: psycopg.Connection, scope: Scope, data, *, strict: bool = False)
 
     result = walk(data)
     if tainted(result):
-        raise OutsideGrant("the answer is about a record or crystal this chat has no access to")
+        raise OutsideGrant("the answer is about a record or crystal this app has no access to")
     return result

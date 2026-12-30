@@ -1,28 +1,12 @@
-/* The Zotero section of the settings: the rows of the settings, a list of ticks, one button and its result. */
-.zotero {
-  display: grid;
-  gap: 10px;
-}
-.zotero__state {
-  margin: 0;
-}
-.zotero__collections {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.zotero__collections legend {
-  padding: 0;
-  margin-bottom: 6px;
-  color: var(--muted);
-}
-.zotero__actions {
+.zotero__count {
   display: flex;
-  flex-wrap: wrap;
+  gap: var(--s-xs);
   align-items: center;
-  gap: 10px;
+}
+.zotero__count progress {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
 }
 
 /* lit-37: «Отправить в Zotero» */

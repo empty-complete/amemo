@@ -260,6 +260,27 @@ def test_taking_an_older_text_of_mine_keeps_its_writer_as_restored(app, kb):
 
 # --- decision 14: a bulk run has its total at the click and stays readable until its undo ---
 
+def test_pair_equal_of_independent_cards_can_be_undone_after_a_summary_with_no_rows(app, kb):
+    lab = cloud_crystal(kb)
+    card = {"kind": "document", "label": {"ru": "Смета"}, "bib": {"type": "report", "title": "Смета"}}
+    mine = write(kb, card)
+    cloud = write(kb, card, crystal=lab, agent="model:server")
+    path = f"/crystals/{lab}/versions"
+    before = get(app, path)
+    assert before["total"] == before["shared"] == 0 and before["counts"]["equal"] == 1
+    assert store.equal_candidates(kb, lab) == [(mine, cloud)]
+    assert store.shown(kb, lab, before["stamp"]).heads == {}
+    run = post(app, path, {"action": "pair_equal", "stamp": before["stamp"]})
+    assert run["pairing"] and run["done"] == run["total"] == before["counts"]["equal"]
+    paired = get(app, path)
+    assert paired["total"] == paired["shared"] == 0 and not any(paired["counts"].values())
+    assert paired["documents"] == {"changed": 0, "newer": 0, "look": 0} and paired["last"] is None
+    assert store.pairs_of(kb, mine)[0].cloud == cloud
+    assert post(app, "/versions/undo", {"pairing": run["pairing"]}) == {"undone": 1, "skipped": 0}
+    assert get(app, path)["counts"] == before["counts"]
+    assert store.equal_candidates(kb, lab) == [(mine, cloud)]
+
+
 def test_a_bulk_run_has_its_total_at_the_click_and_stays_readable_until_its_undo(app, kb):
     lab = cloud_crystal(kb)
     for text in ("Первая", "Вторая"):
@@ -284,6 +305,26 @@ def test_a_bulk_run_has_its_total_at_the_click_and_stays_readable_until_its_undo
 
 
 # --- decision 15: a cloud row that is itself newer gets no mark; a withdrawn cloud line says so ---
+
+@pytest.mark.parametrize("retire_cloud", [False, True])
+def test_only_a_changed_retired_cloud_copy_still_needs_a_look(app, kb, retire_cloud):
+    lab, mine, cloud = pair(kb)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Облачная правка"}})
+    path = f"/crystals/{lab}/versions"
+    live = get(app, path)
+    assert live["total"] == live["shared"] == live["counts"]["newer"] == 1
+    pair_id = str(store.pairs_of(kb, mine)[0].id)
+    assert set(store.shown(kb, lab, live["stamp"]).heads) == {pair_id}
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (cloud if retire_cloud else mine,))
+    retired = get(app, path)
+    assert retired["total"] == (0 if retire_cloud else 1) and retired["shared"] == 0
+    assert {k: v for k, v in retired["counts"].items() if v} == ({"look": 1} if retire_cloud else {})
+    assert store.shown(kb, lab, retired["stamp"]).heads == {}
+    assert set(store.shown(kb, lab, live["stamp"]).heads) == {pair_id}
+    page = get(app, "/records", crystal=str(lab), versions="look")
+    assert [r["ref"] for r in page["items"]] == ([ref(mine)] if retire_cloud else [])
+    assert get(app, "/records", crystal=str(lab), versions="newer")["items"] == []
+
 
 def test_a_cloud_row_that_is_newer_has_no_mark_and_a_retired_cloud_line_says_so(app, kb):
     lab, mine, cloud = pair(kb)

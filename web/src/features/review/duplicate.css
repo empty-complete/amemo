@@ -1,74 +1,3 @@
-/* Пара «дубликат» в очереди проверки: две колонки, на узком экране — одна под другой. */
-.dpair__why {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin-bottom: var(--s-xs);
-}
-.dpair__cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--s-sm);
-}
-.dpair__side {
-  display: grid;
-  align-content: start;
-  gap: var(--s-2xs);
-  min-width: 0;
-  padding: var(--s-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-  background: var(--surface);
-}
-.dpair__side p,
-.dpair__side h2 {
-  margin: 0;
-}
-.dpair__name {
-  font-size: var(--t-section);
-  overflow-wrap: anywhere;
-}
-.dpair__role {
-  font-size: var(--t-meta);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.dpair__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs) var(--s-sm);
-  font-size: var(--t-label);
-}
-.dpair__text {
-  overflow-wrap: anywhere;
-}
-.dpair__cmp {
-  display: grid;
-  gap: var(--s-2xs);
-  margin: var(--s-xs) 0 0;
-  padding: 0;
-  list-style: none;
-  color: var(--ink-2);
-  font-size: var(--t-label);
-}
-.dpair__cmp li {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2xs);
-}
-
-/* группа явных пар над очередью */
-.clearpairs {
-  display: grid;
-  gap: var(--s-xs);
-  margin: 0 0 var(--s-sm);
-  padding: var(--s-xs) var(--s-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-  background: var(--surface-secondary);
-  font-size: var(--t-label);
-}
 .clearpairs__head {
   display: flex;
   flex-wrap: wrap;
@@ -80,75 +9,25 @@
   flex: 1;
   min-width: 0;
 }
-.clearpairs__list {
+
+/* пары дубликатов в ответе Каталиста: каждая — карточка разговора (chat/Card.tsx); имена и даты переносятся внутри
+   панели чата на телефоне и на компьютере (C22), первая строка записи — одна, с многоточием */
+.chatdups {
   display: grid;
-  gap: 2px;
-  margin: 0;
+  gap: var(--s-xs);
+  margin: var(--s-xs) 0 0;
   padding: 0;
   list-style: none;
+  min-width: 0;
+}
+.cat-ui .chatdup__side {
+  gap: var(--s-3xs);
   overflow-wrap: anywhere;
-  /* a long list scrolls in itself, so «Объединить» under it always stays in the column */
-  max-height: 40vh;
-  overflow-y: auto;
 }
-
-.clearpairs__pair {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  padding: var(--s-2xs) 0;
-  border-top: 1px solid var(--border);
-}
-.clearpairs__sides {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  /* the two sides take the whole width; «Сравнить» and the cross go under them, at the right */
-  flex: 1 1 100%;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.clearpairs__side {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.clearpairs__line {
+.chatdup__side > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.clearpairs__acts {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  margin-left: auto;
-}
-
-/* пары дубликатов в ответе Каталиста: имена, вид и признак, действия — столбиком; всё переносится внутри панели
-   чата на телефоне и на компьютере (C22) */
-.chatdups {
-  margin-top: var(--s-xs);
-  min-width: 0;
-  /* the conversation scrolls: a pair is never hidden in a list of its own */
-  max-height: none;
-  overflow-y: visible;
-}
-.chatdup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  min-width: 0;
-}
-.chatdup__names {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.chatdup__side {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .chatdup__name {
   color: inherit;
@@ -161,16 +40,4 @@
 }
 .chatdup__date {
   white-space: nowrap;
-}
-.chatdup__acts {
-  flex-wrap: wrap;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-/* on a row of its own «Сравнить» starts at the edge of «Объединить» */
-.chatdup__acts .navlink {
-  padding-inline: 0;
-  white-space: normal;
 }

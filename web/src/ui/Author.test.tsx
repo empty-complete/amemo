@@ -10,19 +10,20 @@ function Shown() {
   return <span data-testid="open">{usePersonPage() ?? ""}</span>;
 }
 
-test("an AI text: the bubble holds only the model, a screen reader hears «Анна, AI»", async () => {
+test("a text of an agent: the bubble says «агент», its tooltip and the screen reader name the model", async () => {
   const { container } = await renderWithApp(
     <Author name="Анна" agent="model:claude-code" model="claude-opus-5-6" effort="xhigh" lang="ru" />,
   );
-  expect(container.querySelector(".author__ai")?.getAttribute("title")).toBe("Opus 5.6 XHigh");
-  expect(container.textContent).not.toMatch(/Claude Code|агент|agent/i);
-  expect(container.querySelector(".sr-only")?.textContent).toBe(", AI, Opus 5.6 XHigh");
+  expect(container.querySelector(".author__ai")?.getAttribute("data-tip")).toBe("Opus\u00a05.6 XHigh");
+  expect(container.querySelector(".author__ai")?.textContent).toBe("агент");
+  expect(container.textContent).not.toMatch(/Claude Code/i);
+  expect(container.querySelector(".sr-only")?.textContent).toBe(", агент, Opus\u00a05.6 XHigh");
 });
 
 test("an unknown model: no tooltip and never the program's name", async () => {
   const { container } = await renderWithApp(<Author name="Анна" agent="model:claude-code" lang="ru" />);
-  expect(container.querySelector(".author__ai")?.hasAttribute("title")).toBe(false);
-  expect(container.querySelector(".sr-only")?.textContent).toBe(", AI");
+  expect(container.querySelector(".author__ai")?.hasAttribute("data-tip")).toBe(false);
+  expect(container.querySelector(".sr-only")?.textContent).toBe(", агент");
   expect(container.textContent).not.toMatch(/Claude/);
 });
 
@@ -61,7 +62,7 @@ test("net-11: one mark at the name, and none for a right signature", () => {
   expect(bad.container.querySelectorAll(".author__check")).toHaveLength(1);
   expect(bad.container.textContent).toBe("Автор не подтверждён");
   const fresh = render(<AuthorCheck check={{ mark: "new_id", why: "waiting", date: "2026-12-24" }} />);
-  expect(fresh.container.textContent).toMatch(/^Новый id · 24 декабря/);
+  expect(fresh.container.textContent).toMatch(/^Новый номер · 24 декабря/);
   const right = render(<AuthorCheck check={undefined} />);
   expect(right.container.querySelector(".author__check")).toBeNull();
 });

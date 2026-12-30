@@ -1,6 +1,5 @@
-"""Документы, поиск и распознавание сканов из настроек приложения (G25; спецификация приложения для Windows, шаги
-мастера «Папка документов» и «Возможности»: «можно пропустить и задать потом в «Настройках»», «выключить можно
-потом в «Настройках»»).
+"""Документы, поиск и распознавание сканов из настроек приложения (G25; спецификация приложения для Windows, шаг
+мастера «Папка документов»: «можно пропустить и задать потом в «Настройках»»; о поиске и сканах мастер не спрашивает).
 
 Три настройки amemo.toml (settings.write_config), те же, что пишут мастер и команды:
 - docs — папка документов, откуда amemo цитирует файлы (источники с path);
@@ -23,7 +22,7 @@ import psycopg
 
 from . import recipes, settings, sources
 
-OCR_LANGS = ("rus", "eng")            # языки на выбор, как в мастере (web/src/setup/bridge.ts); сверх них — уже
+OCR_LANGS = ("rus", "eng")            # языки на выбор (решение 11.11.2026: русский и английский); сверх них — уже
                                       # заданные и поставленные (`amemo ocr install deu`): их не теряют (C12)
 OCR_CHOICES = ("auto", "tesseract", "none")
 # файлы данных tesseract, которые не языки: ориентация страницы, формулы, цифры (M13, M20)
@@ -36,10 +35,11 @@ LOCK = threading.Lock()
 class DocSettingsError(ValueError):
     """Настройку нельзя поменять: code — bad_request, env_override, not_a_folder, download_failed, settings."""
 
-    def __init__(self, message: str, *, code: str, status: int = 400):
+    def __init__(self, message: str, *, code: str, status: int = 400, **extra):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.extra = extra
 
 
 def _locked(config: settings.Settings, *names: str) -> bool:
@@ -208,7 +208,7 @@ def fetch(config: settings.Settings, body, *, download=None) -> list[str]:
                 (download or _download)(lang, staging)
             except Exception as e:                   # сеть, ответ не тот, место на диске, нет прав на папку
                 raise DocSettingsError(f"language {lang} could not be downloaded: {e}", code="download_failed",
-                                       status=502) from None
+                                       status=502, ocr_language=lang) from None
         for lang in wanted:
             os.replace(staging / f"{lang}.traineddata", folder / f"{lang}.traineddata")
     finally:
@@ -222,15 +222,20 @@ def apply(config: settings.Settings, body, *, download=None) -> settings.Setting
     return change(config, body)
 
 
+def _check_env(config: settings.Settings, *keys: str) -> None:
+    variables = [settings.ENV[k] for k in keys if k in config.fixed]
+    if variables:
+        raise DocSettingsError(f"environment overrides the settings file: {', '.join(variables)}",
+                               code="env_override", status=409, variables=variables)
+
+
 def change(config: settings.Settings, body) -> settings.Settings:
     """Записать в amemo.toml то, что пришло в body ({docs?, semantic?, ocr?, ocr_languages?}); вернуть новые
     Settings (для app.state.settings: папка документов действует сразу). Языки уже скачаны (fetch)."""
     body = _body(body)
     values: dict = {}
     if "docs" in body:
-        if _locked(config, "docs"):
-            raise DocSettingsError("AMEMO_DOCS is set in the environment: it overrides the settings file",
-                                   code="env_override", status=409)
+        _check_env(config, "docs")
         docs = body["docs"]
         if docs is not None:
             if not isinstance(docs, str) or not docs.strip() or "\x00" in docs:
@@ -243,24 +248,22 @@ def change(config: settings.Settings, body) -> settings.Settings:
     if "semantic" in body:
         if not isinstance(body["semantic"], bool):
             raise DocSettingsError("semantic: true or false", code="bad_request")
-        if _locked(config, "backend"):
-            raise DocSettingsError("AMEMO_BACKEND is set in the environment: it overrides the settings file",
-                                   code="env_override", status=409)
+        _check_env(config, "backend")
         values["backend"] = None if body["semantic"] else "none"
     if "ocr" in body or "ocr_languages" in body:
-        if _locked(config, "ocr", "ocr_languages"):
-            raise DocSettingsError("AMEMO_OCR or AMEMO_OCR_LANGUAGES is set in the environment: it overrides the "
-                                   "settings file", code="env_override", status=409)
+        _check_env(config, "ocr", "ocr_languages")
     if "ocr" in body:
         if body["ocr"] not in OCR_CHOICES:
             raise DocSettingsError(f"ocr: one of {', '.join(OCR_CHOICES)}", code="bad_request")
         values["ocr"] = None if body["ocr"] == "auto" else body["ocr"]
     if "ocr_languages" in body:
         values["ocr_languages"] = _languages(config, body["ocr_languages"])
+    path = config.config_file or settings.config_path()
     try:
-        settings.write_config(config.config_file or settings.config_path(), values)
-    except settings.SettingsError as e:
-        raise DocSettingsError(str(e), code="settings", status=409) from None
+        settings.write_config(path, values)
+    except (settings.SettingsError, OSError, UnicodeDecodeError) as e:
+        line = {"settings_line": e.line} if isinstance(e, settings.SettingsError) and e.line else {}
+        raise DocSettingsError(str(e), code="settings", status=409, settings_file=path.name, **line) from None
     if "docs" in values:
         config = replace(config, docs=Path(values["docs"]) if values["docs"] else None)
     if "backend" in values:

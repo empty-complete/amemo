@@ -9,13 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, sync
+from amemo import api, crystals, mine, sync
 from sync_support import doc, outgoing, publish
+from test_mine import inspection
 from test_sync_service import PERSON, V1
 
 pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
 
 FOLDER = "Проекты"
+DIARY = "Мой дневник"               # a folder of the personal crystal: its name never leaves
 
 
 def rid(result) -> uuid.UUID:
@@ -148,11 +150,48 @@ def test_a_folder_gone_from_the_server_does_not_stop_the_exchange(member_app, tw
 
 def test_the_folder_of_the_personal_crystal_does_not_leave_with_a_published_record(two):
     a = two["a"]
-    record = rid(a.write(doc("Из дневника"), crystal=None))
-    api.record_folder(a.conn, f"atm:{record}", "Мой дневник", agent=a.agent)
+    record, plain = rid(a.write(doc("Из дневника"), crystal=None)), rid(a.write(doc("Без папки"), crystal=None))
+    unfiled = sync.publish_preview(a.conn, a.name, [f"atm:{record}"])
+    api.record_folder(a.conn, f"atm:{record}", DIARY, agent=a.agent)
+    # the window names the folder among what stays; the digest is of what leaves, so it is the same
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{record}", f"atm:{plain}"])
+    stays = {i["record"]: "folder" in i["removed"] for i in preview["outgoing"]}
+    assert stays == {f"atm:{record}": True, f"atm:{plain}": False}
+    assert sync.publish_preview(a.conn, a.name, [f"atm:{record}"])["digest"] == unfiled["digest"]
     publish(a, [record])
+    assert folder_of(a.conn, record) is None
+    assert a.conn.execute("SELECT detail FROM crystal_log WHERE atom_id = %s AND crystal = %s",
+                          (record, a.crystal)).fetchall() == [({"folder": DIARY},)]
     a.exchange()
-    assert moves(a) == [] and "Мой дневник" not in outgoing(a)
+    assert moves(a) == [] and DIARY not in outgoing(a)
+
+
+def test_a_kind_the_cloud_crystal_lacks_is_named_before_the_click(two):
+    """An own kind works in the own crystals at once; the kinds of a cloud crystal are its server's."""
+    a = two["a"]
+    mine.put(a.conn, "walk", inspection(), agent=a.agent)
+    record = rid(a.write({"kind": "walk", "label": {"ru": "Обход мачты"}, "summary_plain": {"ru": "Обход мачты"},
+                          "basis": "author"}, crystal=None))
+    for send in (lambda: sync.publish_preview(a.conn, a.name, [f"atm:{record}"]),
+                 lambda: sync.publish(a.conn, a.name, [f"atm:{record}"], with_links=False, agent=a.agent,
+                                      digest="0" * 64)):
+        with pytest.raises(crystals.CrystalError) as e:
+            send()
+        assert e.value.code == "kind_missing" and e.value.extra == {
+            "crystal": crystals.get(a.conn, a.crystal)["name"], "kind": "walk", "kind_label": inspection()["label"]}
+    [home] = crystals.of_records(a.conn, [f"atm:{record}"]).values()
+    assert home["id"] == a.personal
+
+
+def test_a_published_record_taken_back_by_hand_lies_in_its_own_folder_again(member_app, two):
+    a = two["a"]
+    record = rid(a.write(doc("Вернётся"), crystal=None))
+    api.record_folder(a.conn, f"atm:{record}", DIARY, agent=a.agent)
+    a.transport.cut = True
+    publish(a, [record])
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    assert folder_of(a.conn, record) == DIARY
 
 
 def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(member_app, two):
@@ -186,15 +225,66 @@ def test_a_member_files_only_into_folders_the_cloud_crystal_has(member_app, two)
     a = two["a"]
     record = rid(a.write(doc("Новая папка")))
     a.exchange()
-    moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": "Новая папка участника"},
-                        headers=PERSON)
-    assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
+    # the exchange of another cloud crystal brought this one: its name does not go to the server of this crystal
+    sync._Apply(a.conn, sync.get(a.conn, a.name), []).folder({"path": "Папка другого кристалла",
+                                                              "created_at": "2026-12-01T00:00:00+00:00"})
+    for folder in ("Новая папка участника", "Папка другого кристалла"):
+        moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": folder}, headers=PERSON)
+        assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
     # an administrator makes a folder there by naming it, never by the setting «Папка для новых записей»
     a.conn.execute("UPDATE remote SET role = 'admin'")
     moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": "Мой дневник",
                                                        "create": False}, headers=PERSON)
     assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
-    assert folder_of(two["server"], record) is None
+    # refused here: the server would answer the same to a member, but the name would have left by then
+    assert moves(a) == [] and folder_of(two["server"], record) is None
+
+
+def test_the_name_of_an_own_folder_does_not_leave_through_another_record(member_app, two, monkeypatch):
+    """«Папка для новых записей» is a folder of the personal crystal, and a published record still stands in it, as
+    0.1.0a19 left it: not sent yet, then accepted while its page has not come. That makes it no folder of the server."""
+    a = two["a"]
+    a.conn.execute("UPDATE remote SET role = 'admin'")                  # for an administrator the server would make it
+    record = rid(a.write(doc("Из дневника"), crystal=None))
+    api.record_folder(a.conn, f"atm:{record}", DIARY, agent=a.agent)
+    a.transport.cut = True
+    publish(a, [record])
+    fresh = rid(a.write(doc("Новая облачная")))
+
+    def refused():
+        moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{fresh}"], "folder": DIARY,
+                                                            "create": False}, headers=PERSON)
+        assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
+
+    refused()
+    with sync.local_writes(a.conn):
+        a.conn.execute("UPDATE atom SET folder = %s WHERE id = %s", (DIARY, record))
+    refused()
+    a.transport.cut = False
+    real = a.transport.request
+
+    def lost(method, path, **kw):
+        if path == "/api/v1/sync/changes":
+            raise sync.TransportError("the test cut the connection")
+        return real(method, path, **kw)
+
+    monkeypatch.setattr(a.transport, "request", lost)
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    assert a.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (record,)).fetchone() == (None,)
+    refused()
+    monkeypatch.setattr(a.transport, "request", real)
+    a.exchange()
+    assert moves(a) == [] and DIARY not in outgoing(a)
+
+
+def test_a_record_goes_back_into_the_folder_of_the_server_it_left_empty(member_app, two):
+    record = known_record_in_a_folder(two)
+    for folder in (None, FOLDER):                                       # moved out, then «Отменить»
+        moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": folder},
+                                headers=PERSON)
+        assert moved.status_code == 200, moved.text
+    assert folder_of(two["server"], record) == FOLDER
 
 
 def test_a_known_cloud_record_goes_to_review_on_the_server(member_app, two):
@@ -236,6 +326,73 @@ def test_an_unsent_batch_is_reverted_at_home(member_app, two):
     made = a.write(doc("Отменить без связи"))
     undone = member_app.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
     assert undone.status_code == 200, undone.text
+
+
+def test_the_revert_of_a_batch_there_is_undone_there(member_app, two):
+    a, server = two["a"], two["server"]
+    made = a.write(doc("Первая", ref="@p"), doc("Вторая", ref="@q"),
+                   links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
+    ids = [uuid.UUID(str(r["record_id"])) for r in made["records"]]
+    a.exchange()
+
+    def press(path: str, status: int = 200) -> dict:
+        response = member_app.post(f"{V1}/changesets/{made['changeset_id']}/{path}", json={}, headers=PERSON)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    def state(conn) -> tuple:
+        return (conn.execute("SELECT status FROM atom WHERE id = ANY(%s)", (ids,)).fetchall(),
+                conn.execute("SELECT count(*) FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL",
+                             (ids,)).fetchone())
+    before = state(server)
+    assert press("revert")["undoable"] is True and state(server) == state(a.conn) != before
+    a.transport.cut = True
+    assert press("revert/undo", 409)["code"] == "needs_connection"
+    a.transport.cut = False
+    assert press("revert/undo") == {"undone": 2, "links": 1, "skipped": []}
+    assert state(server) == state(a.conn) == before
+    assert press("revert/undo", 409)["code"] == "already_undone"
+
+
+def test_an_unsent_batch_put_back_at_home_leaves_with_the_next_exchange(member_app, two):
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    made = a.write(doc("Вернуть без связи"))
+    status = "SELECT status FROM atom WHERE id = %s"
+    before = a.conn.execute(status, (rid(made),)).fetchone()
+    for path in ("revert", "revert/undo"):
+        done = member_app.post(f"{V1}/changesets/{made['changeset_id']}/{path}", json={}, headers=PERSON)
+        assert done.status_code == 200, done.text
+    assert a.conn.execute(status, (rid(made),)).fetchone() == before
+    a.transport.cut = False
+    a.exchange()
+    assert server.execute(status, (rid(made),)).fetchone() == before
+
+
+def test_an_edit_made_before_the_record_left_is_not_reverted_on_the_server(member_app, two):
+    """There the record begins with this edit: the revert would take it away from everybody."""
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    ids = [rid(a.write(doc(name))) for name in ("Договор", "Смета")]
+    edits = [a.write(records=[(i, 1, doc(name))])["changeset_id"] for i, name in zip(ids, ("Договор 2", "Смета 2"))]
+
+    def press(batch, path: str, status: int) -> dict:
+        response = member_app.post(f"{V1}/changesets/{batch}/{path}", json={}, headers=PERSON)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    def state(conn) -> list:
+        return [conn.execute("SELECT a.status, c.payload->'label'->>'ru' FROM atom a JOIN atom_current c "
+                             "ON c.atom_id = a.id WHERE a.id = %s", (i,)).fetchone() for i in ids]
+    assert press(edits[1], "revert", 200)["undoable"] is True
+    a.transport.cut = False
+    a.exchange()
+    before = state(server)
+    assert [name for _, name in before] == ["Договор 2", "Смета"]
+    assert press(edits[0], "revert", 409)["code"] == "former_text_here"
+    assert press(edits[1], "revert/undo", 409)["code"] == "changed_since"       # it left without the edit meanwhile
+    a.exchange()
+    assert state(server) == state(a.conn) == before
 
 
 def test_an_unsent_batch_undone_at_home_never_leaves(member_app, two):
@@ -302,6 +459,25 @@ def test_a_link_not_sent_yet_is_still_offered_for_withdrawal(two):
                    links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
     [link] = api.links(a.conn, made["records"][0]["ref"])
     assert "cloud" not in link
+
+
+def test_a_withdrawn_link_not_sent_yet_is_brought_back_and_leaves_with_the_exchange(two):
+    # «Убрать связь», then «Отменить»: the link comes back alone and names no crystal
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    made = a.write(doc("Пятая", ref="@p"), doc("Шестая", ref="@q"),
+                   links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
+    src, dst = (f"atm:{r['record_id']}" for r in made["records"])
+    [link] = api.links(a.conn, src)
+    api.link_withdraw(a.conn, link["id"], agent=a.agent, can_write=True, owner=a.agent, reason="Связь убрана")
+    assert api.links(a.conn, src) == []
+    api.submit(a.conn, a.store, None, agent=a.agent, proposals=[], links=[{"rel": "see_also", "src": src, "dst": dst}])
+    assert [x["rel"] for x in api.links(a.conn, src)] == ["see_also"]
+    a.transport.cut = False
+    a.exchange()
+    ends = [src.removeprefix("atm:"), dst.removeprefix("atm:")]
+    assert server.execute("SELECT count(*) FROM link WHERE rel = 'see_also' AND retired_at IS NULL "
+                          "AND src_atom::text = ANY(%s) AND dst_atom::text = ANY(%s)", (ends, ends)).fetchone()[0] == 1
 
 
 def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(member_app, two):
@@ -415,7 +591,7 @@ CLOUD = {
     "merge_undo_record": {"forwarded"}, "mark_distinct": {"forwarded"}, "crystal_kinds_set": {"forwarded"},
     "crystal_about_forward": {"forwarded"}, "crystal_about_fresh": {"forwarded"},
     "remote_team": {"forwarded"}, "crystal_read": {"forwarded"}, "crystal_news": {"forwarded"},
-    "link_withdraw": {"here", "refused"}, "crystal_move": {"here", "refused"},
+    "link_withdraw": {"forwarded", "here", "refused"}, "crystal_move": {"here", "refused"},
     "crystal_publish": {"here"}, "crystal_sync": {"here"},
     "folder_rename": {"refused"}, "crystal_merge": {"refused"}, "merge_undo": {"refused"},
     "duplicates_merge_clear": {"refused"}, "withdraw_distinct": {"refused"}, "link_restore": {"refused"},
@@ -423,6 +599,7 @@ CLOUD = {
     "link_propose": {"refused"}, "link_review_claim": {"refused"}, "link_review_resolve": {"refused"},
     "link_review_release": {"refused"}, "enrich_propose": {"refused"}, "enrich_review": {"refused"},
     "enrich_queue": {"refused"}, "duplicate_propose": {"refused"}, "duplicates_scan": {"refused"},
+    "record_tidy": {"refused"}, "records_away": {"refused"}, "records_back": {"refused"},
     "tags_rename": {"personal"}, "personal_copy": {"personal"}, "keeper_note": {"personal"},
     "folder_create": {"personal"}, "folder_delete": {"personal"}, "crystal_create": {"personal"},
     "crystal_rename": {"personal"}, "base_rename": {"personal"}, "template_put": {"personal"},
@@ -437,8 +614,9 @@ WRITES = re.compile(
     r"review\.(enqueue|resolve|withdraw|claim|release)|link_review\.(propose|withdraw|restore|resolve|claim|release)|"
     r"merges\.(merge|undo)|duplicates\.(mark_distinct|merge_clear|withdraw_distinct|propose|scan)|"
     r"crystals\.(move|merge|create|rename)|check\.submit|_submit|submit|sync\.(forward|publish|exchange|disable)|"
-    r"tags\.rename|bundle\.import_|objects\.(ingest|mark|upload|accept)|enrichment\.(propose|review|queue)|"
-    r"memory\.write|lessons\.add|tasks\.create|migrate\w*\.(start|run)|mine\.(?!format)\w+|versions_actions\.\w+)\(")
+    r"tags\.(rename|tidy)|bundle\.import_|objects\.(ingest|mark|upload|accept)|enrichment\.(propose|review|queue)|"
+    r"memory\.write|lessons\.add|tasks\.create|migrate\w*\.(start|run)|mine\.(?!format)\w+|versions_actions\.\w+|"
+    r"away\.\w+)\(")
 
 
 def test_every_function_of_the_api_that_writes_records_is_in_a_column():

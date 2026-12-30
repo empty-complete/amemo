@@ -111,8 +111,26 @@ def test_skips_what_changed(kb, store, docs, run):
     assert [x["item"] for x in out["applied"]] == [a] and out["skipped"] == [{"item": b, "code": "not_eligible"}]
     records.set_status(kb, "atom", ra["record_id"], "needs_review", agent=PERSON, reason="changed my mind")
     undone = review_batch.undo(kb, out["batch"], agent=PERSON)
-    assert undone["undone"] == [] and undone["skipped"] == [{"item": a, "code": "changed_since"}]
+    assert undone["undone"] == [] and undone["skipped"] == [
+        {"item": a, "ref": f"atm:{ra['record_id']}", "code": "changed_since"}]
     assert status(kb, ra) == "needs_review"
+
+
+def test_two_questions_about_one_record_come_back_together(kb, store, docs, run):
+    """Второе решение застало статус, который оставило первое: по одному отменялось только первое, а второе
+    называлось изменённым с тех пор — самой отменой."""
+    a, ra = item(kb, store, docs, 1)
+    with kb.transaction():
+        b = str(review.insert_item(kb, "atom", ra["record_id"], ra["revision_id"], "source_changed", changeset_id=None,
+                                   details={}, agent=PERSON, at=datetime.now(timezone.utc))["id"])
+    recommend(kb, run, a, ra)
+    recommend(kb, run, b, ra)
+    out = review_batch.apply(kb, pairs(kb, a, b), agent=PERSON)
+    assert [x["item"] for x in out["applied"]] == [a, b] and status(kb, ra) == "verified"
+    undone = review_batch.undo(kb, out["batch"], agent=PERSON)
+    assert [x["item"] for x in undone["undone"]] == [a, b] and undone["skipped"] == [] and status(kb, ra) == "draft"
+    assert {r[0] for r in kb.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
+                                     (ra["record_id"],))} == {"semantic", "warning", "source_changed"}
 
 
 def test_only_a_person(kb, store, docs, run):
@@ -128,14 +146,17 @@ def test_queue_page_carries_recommendations_reasons_and_filters(kb, store, docs,
     a, ra = item(kb, store, docs, 1, folder="Нормы")
     b, _ = item(kb, store, docs, 2, folder="Письма")
     recommend(kb, run, a, ra)
-    page = api.review_queue_page(kb, owner=True)
+    assert api.review_queue_page(kb, owner=True)["items"] == []                      # замечание — не вопрос человеку
+    page = api.review_queue_page(kb, owner=True, who="model")
     by_id = {i["id"]: i for i in page["items"]}
     assert by_id[a]["recommendation"]["recommend"] == "accept" and by_id[b]["recommendation"] is None
-    assert {r["key"]: (r["count"], r["batch"]) for r in page["facets"]["reasons"]} == {"warning": (2, 1)}
-    only = api.review_queue_page(kb, owner=True, folder="Нормы")
+    assert {r["key"]: (r["count"], r["batch"]) for r in page["facets"]["reasons"]} == {
+        "semantic": (2, 0), "warning": (2, 1)}
+    warnings = {"owner": True, "who": "model", "reason": "warning"}
+    only = api.review_queue_page(kb, **warnings, folder="Нормы")
     assert [i["id"] for i in only["items"]] == [a]
     main = kb.execute("SELECT id FROM crystal LIMIT 1").fetchone()[0]
-    assert len(api.review_queue_page(kb, owner=True, crystal=str(main))["items"]) == 2
+    assert len(api.review_queue_page(kb, **warnings, crystal=str(main))["items"]) == 2
 
 
 SAME = {"Sec-Fetch-Site": "same-origin"}

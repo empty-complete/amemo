@@ -51,6 +51,58 @@ def test_both_add_a_line_at_one_point_both_are_kept_cloud_first():
     out = merge.merge3(base, body("x\ny\nмоё"), body("x\ny\nоблачное"))
     assert out.done and out.body["body"]["ru"] == "x\ny\nоблачное\nмоё"
     assert out.both_added == ["body.ru@2"]
+    assert out.first_both == {"body.ru": len("x\ny\n")}
+
+
+def pieces(result, name="body.ru") -> list:
+    """The text in its order: a plain piece as it is, a place or a taken piece as (whose, what stood, what stands)."""
+    known = {p.path: ("open", p.own, p.cloud) for p in result.places}
+    known |= {p.path: (p.side, p.base, getattr(p, p.side)) for p in result.taken}
+    return [part["text"] if "text" in part else known[part["id"]] for part in result.texts[name]]
+
+
+def test_what_one_side_wrote_is_named_and_can_be_left_out():
+    base = body("один\nдва\nтри\nчетыре")
+    own, cloud = body("один\nДВА\nтри\nчетыре"), body("один\nдва\nтри\nпять")
+    out = merge.merge3(base, own, cloud, lay=True)
+    assert out.done and out.body["body"]["ru"] == "один\nДВА\nтри\nпять"
+    assert pieces(out) == ["один", ("own", "два", "ДВА"), "три", ("cloud", "четыре", "пять")]
+    left = merge.merge3(base, own, cloud, choices={out.taken[1].path: "own"})
+    assert left.done and not left.unused and left.body["body"]["ru"] == "один\nДВА\nтри\nчетыре"
+    assert merge.merge3(base, own, cloud).taken == []                # nobody looks: only the text is made
+
+
+@pytest.mark.parametrize("text, order, without", [
+    ("один\nтри", ["один", ("cloud", "два", ""), "три"], "один\nдва\nтри"),          # removed
+    ("один\nдва\nновое\nтри", ["один\nдва", ("cloud", "", "новое"), "три"], "один\nдва\nтри"),
+])
+def test_a_change_of_the_other_side_alone_can_be_left_out(text, order, without):
+    out = merge.merge3(body(), body(), body(text), lay=True)
+    assert out.body["body"]["ru"] == text and pieces(out) == order
+    left = merge.merge3(body(), body(), body(text), choices={out.taken[0].path: "own"})
+    assert left.body["body"]["ru"] == without
+
+
+def test_what_both_added_at_one_point_is_each_ones_own_piece():
+    base, own, cloud = body("x\ny"), body("x\ny\nмоё"), body("x\ny\nоблачное")
+    out = merge.merge3(base, own, cloud, lay=True)
+    assert pieces(out) == ["x\ny", ("cloud", "", "облачное"), ("own", "", "моё")]
+    left = merge.merge3(base, own, cloud, choices={out.taken[0].path: "own"})
+    assert left.body["body"]["ru"] == "x\ny\nмоё"
+
+
+@pytest.mark.parametrize("text, wrote", [("один\nДВА\nтри", "ДВА"), ("один\nтри", "")])
+def test_a_change_of_the_other_side_beside_ones_own_addition_is_named_too(text, wrote):
+    own = body("один\nдва\nмоё\nтри")
+    out = merge.merge3(body(), own, body(text), lay=True)
+    assert pieces(out) == ["один", ("cloud", "два", wrote), ("own", "", "моё"), "три"]
+    left = merge.merge3(body(), own, body(text), choices={out.taken[0].path: "own"})
+    assert left.done and left.body["body"]["ru"] == own["body"]["ru"]
+
+
+def test_a_place_stands_among_the_pieces_also_when_a_side_removed_it():
+    out = merge.merge3(body(), body("один\nтри"), body("один\nДВА\nтри"), lay=True)
+    assert pieces(out) == ["один", ("open", "", "ДВА"), "три"]
 
 
 def test_two_list_items_edited_are_no_conflict():
@@ -59,6 +111,22 @@ def test_two_list_items_edited_are_no_conflict():
     assert out.done and out.body["body"]["ru"] == "- [x] хлеб\n- [x] молоко\n- [ ] сыр"
     far = merge.merge3(base, body("- [x] хлеб\n- [ ] молоко\n- [ ] сыр"), body("- [ ] хлеб\n- [ ] молоко\n- [x] сыр"))
     assert far.done and far.body["body"]["ru"] == "- [x] хлеб\n- [ ] молоко\n- [x] сыр"
+
+
+def test_words_moved_from_description_into_the_body_are_one_text_on_every_side():
+    """An edit by a person writes them into the body (search.one_text), an older app leaves them where they are."""
+    base = {"kind": "note", "label": {"ru": "Мост"}, "description": {"ru": "Пролёт\nОпоры"}}
+    moved = {"kind": "note", "label": {"ru": "Мост"}, "body": {"ru": "Пролёт 42 м\nОпоры"}}
+    out = merge.merge3(base, moved, base | {"tags": ["мост"]})
+    assert out.done and out.body == moved | {"tags": ["мост"]}
+    new = {"ru": "Пролёт\nОпоры новые"}
+    for theirs in (moved | {"body": new}, base | {"description": new}):
+        for sides in ((moved, theirs), (theirs, moved)):
+            out = merge.merge3(base, *sides)
+            assert out.done and out.body == moved | {"body": {"ru": "Пролёт 42 м\nОпоры новые"}}
+    # nobody moved anything: the field is merged under its own name
+    out = merge.merge3(base, base | {"description": new}, base | {"tags": ["мост"]})
+    assert out.done and out.body == base | {"description": new, "tags": ["мост"]}
 
 
 def test_the_same_line_changed_by_both_is_one_place():

@@ -9,9 +9,10 @@ export type ChatSlot = components["schemas"]["ChatSlot"];
 export type Connections = components["schemas"]["ChatAgents"];
 export type Agent = Connections["agents"][number];
 export type Turn = components["schemas"]["ChatTurn"];
-export type Thread = components["schemas"]["ChatThread"];
 
-export type KeeperTask = "ask" | "statistics" | "organize";
+/** Каталист занят: спрашивать о нём чаще. */
+const BUSY = ["working", "searching", "statistics", "organizing", "reviewing", "reading", "answering"];
+
 export const keeperOf = (connections?: Connections) =>
   connections?.agents.find((a) => a.slot === "linker" && a.connected);
 const clientNames: Record<string, string> = {
@@ -35,15 +36,9 @@ export function useConnections() {
     enabled: owner,
     retry: false,
     refetchInterval: (q) =>
-      busy
-        ? 500
-        : ["working", "searching", "statistics", "organizing", "reviewing", "answering"].includes(
-              q.state.data?.activity?.state ?? "",
-            )
-          ? 1_500
-          : 10_000,
+      busy ? 500 : BUSY.includes(q.state.data?.activity?.state ?? "") ? 1_500 : 10_000,
   });
-  return { query, key, scope, owner, session };
+  return { query, key, scope, owner, session, busy };
 }
 
 export const profileOf = (agent: Agent) => `${agent.client}:${agent.model}`;

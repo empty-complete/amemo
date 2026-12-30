@@ -1,9 +1,7 @@
-// «Управление документом» of a file (the source panel, the page of a file, sources in an edit): its records and their
-// graph, a new version, a recheck of a quote, an address and archiving. Until lit-17b it also made the side panel
-// «Документы»; the page «Документы» lists the documents now.
+// The page of the file opens these deeds from its menu. An editor or a source panel has its own fold.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api, data } from "../../api/client";
@@ -11,7 +9,7 @@ import { errorText, problemFromResponse } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
-import { Fold } from "../../ui/Fold";
+import { Fold, Unfold } from "../../ui/Fold";
 import { EditionLinks } from "./EditionLinks";
 
 type S = components["schemas"];
@@ -69,9 +67,15 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
             return (
               a &&
               b && (
-                <line key={JSON.stringify(e)} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="currentColor">
-                  <title>{e.rel}</title>
-                </line>
+                <line
+                  key={JSON.stringify(e)}
+                  x1={a.x}
+                  y1={a.y}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke="currentColor"
+                  data-tip={e.rel}
+                />
               )
             );
           })}
@@ -79,9 +83,15 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
             const point = points.get("atm:" + n.id);
             return (
               point && (
-                <circle key={n.id} data-atom={n.id} cx={point.x} cy={point.y} r={8} fill="currentColor">
-                  <title>{n.label}</title>
-                </circle>
+                <circle
+                  key={n.id}
+                  data-atom={n.id}
+                  cx={point.x}
+                  cy={point.y}
+                  r={8}
+                  fill="currentColor"
+                  data-tip={n.label}
+                />
               )
             );
           })}
@@ -113,9 +123,18 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
   );
 }
 
-type DocumentContext = { revision?: string; citedVersion?: number };
+type DocumentContext = { citedVersion?: number; page?: boolean };
 
-function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: string } & DocumentContext) {
+function Options({ page, children }: { page?: boolean; children: ReactNode }) {
+  const { t } = useTranslation();
+  return page ? (
+    <div className="file-block__do">{children}</div>
+  ) : (
+    <Fold summary={t("documents.manage")}>{children}</Fold>
+  );
+}
+
+function Actions({ doc, owner, citedVersion, page }: { doc: Doc; owner: string } & DocumentContext) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const params = { path: { id: doc.id } };
@@ -139,7 +158,6 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
           "objects",
           "record",
           "review",
-          "document-candidates",
         ].includes(String(q.queryKey[0])),
     });
   };
@@ -183,29 +201,21 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
       else setPreview(r);
     },
   });
-  const [checking, setChecking] = useState(false);
-  const candidates = useQuery({
-    queryKey: ["document-candidates", owner, doc.id, revision, doc.version],
-    enabled: checking && !!revision,
-    gcTime: 0,
-    queryFn: async () =>
-      data(
-        await api.GET("/documents/{id}/revisions/{revision}/candidates", {
-          params: { path: { id: doc.id, revision: revision ?? "" } },
-        }),
-      ),
-  });
-  const err = replace.error ?? preference.error ?? candidates.error;
+  const err = replace.error ?? preference.error;
   return (
-    <section>
-      <p>
-        {doc.name} · v{doc.version}
-        {doc.size != null && ` · ${doc.size} B`}
-      </p>
+    <section className={page ? "file-block__do" : undefined}>
+      {!page && (
+        <p>
+          {doc.name} · v{doc.version}
+          {doc.size != null && ` · ${doc.size} B`}
+        </p>
+      )}
       <button type="button" aria-expanded={members} onClick={() => setMembers(!members)}>
         {t("documents.atoms", { count: doc.count })}
       </button>
-      {members && <Connections doc={doc} owner={owner} />}
+      <Unfold open={members}>
+        <Connections doc={doc} owner={owner} />
+      </Unfold>
       {doc.url && (
         <a href={doc.url} target="_blank" rel="noreferrer">
           {doc.url}
@@ -214,22 +224,6 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
       {doc.kind === "file" && (
         <>
           {citedVersion !== doc.version && <EditionLinks id={doc.id} version={doc.version} name={doc.name} />}
-          {revision && (
-            <button type="button" onClick={() => setChecking(true)}>
-              {t("documents.recheck")}
-            </button>
-          )}
-          {checking && candidates.data && !candidates.error && (
-            <ul>
-              {candidates.data.items.map((hit, i) => (
-                <li key={String(i)}>
-                  {hit
-                    ? t("documents.hit", { page: hit.page, start: hit.start, end: hit.end })
-                    : t("documents.ambiguous")}
-                </li>
-              ))}
-            </ul>
-          )}
           {doc.manage && (
             <FileButton chosen={file?.name} onFiles={(files) => setFile(files[0] ?? null)}>
               {t("documents.newfile")}
@@ -243,7 +237,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
         </>
       )}
       {doc.manage && (
-        <Fold summary={t("documents.manage")}>
+        <Options page={page}>
           {(["remote", "archive"] as const).map((a) => (
             <button
               key={a}
@@ -260,6 +254,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
             <label>
               {t("documents.remoteUrl")}
               <input
+                className="fld"
                 value={url}
                 onChange={(e) => {
                   setUrl(e.target.value);
@@ -301,7 +296,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
               </button>
             </>
           )}
-        </Fold>
+        </Options>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>
@@ -310,7 +305,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
 
 export function DocumentActions({ id, ...context }: { id: string } & DocumentContext) {
   const owner = useDocumentOwner();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!context.page);
   const { t } = useTranslation();
   const doc = useQuery({
     queryKey: ["document", owner, id],
@@ -323,13 +318,20 @@ export function DocumentActions({ id, ...context }: { id: string } & DocumentCon
   if (!owner) return null;
   return (
     <>
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {t("documents.manage")}
-      </button>
-      {expanded && doc.error && <p role="alert">{errorText(doc.error, t("chat.offline"))}</p>}
-      {expanded && doc.data && !doc.error && (
-        <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} {...context} />
+      {!context.page && (
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {t("documents.manage")}
+        </button>
       )}
+      <Unfold open={expanded && (!!doc.error || !!doc.data)}>
+        {doc.error ? (
+          <p role="alert">{errorText(doc.error, t("chat.offline"))}</p>
+        ) : (
+          doc.data && (
+            <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} {...context} />
+          )
+        )}
+      </Unfold>
     </>
   );
 }

@@ -1,9 +1,10 @@
 """Карточка в обмене: вид для отправки, ключ версии, роль ревизии, название полученной карточки (литература 10.3,
 10.4, 10.9; lit-14a; П2.5, П4.7, П10.5, П10.6, П10.18, П10.19). Тесты с базой идут только в CI."""
+import psycopg
 import pytest
 
 import cards_support
-from amemo import cards, check, outgoing, records
+from amemo import cards, check, outgoing, records, sync, text_signatures
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from amemo.records import Item
@@ -87,6 +88,72 @@ def test_p2_5_the_hash_of_a_received_card_body_does_not_change(kb, store, docs):
     stored = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                         (result.records[0]["record_id"],)).fetchone()[0]
     assert stored == sent
+
+
+# --- 10.3: правка из копии на сервере — поля, которых копия не шлёт, из текста, от которого она начата ---
+
+def on_server() -> dict:
+    """Карточка на сервере: поля дома есть в обоих блоках, закрытый адрес — тоже поле дома."""
+    return {**card(**HOME, URL="https://example.org/doc?id=5"), "bib_en": {"title": "Loads", "abstract": "Annotation"}}
+
+
+def edited(**bib) -> tuple[dict, dict]:
+    """(текст сервера, тело правки в виде для отправки)."""
+    base = on_server()
+    return base, outgoing.wire({**base, "bib": {**base["bib"], **bib}})[0]
+
+
+def test_the_server_fills_in_what_the_copy_never_sends():
+    base, sent = edited(title="Новое название")
+    whole = cards.filled(base, sent)
+    assert whole["bib"] == {**base["bib"], "title": "Новое название"} and whole["bib_en"] == base["bib_en"]
+    assert whole["bib_by"] == base["bib_by"]
+    # заполненное не входит ни в вид для отправки, ни в ключ версии: подпись правки остаётся верной
+    assert outgoing.wire(whole)[0] == sent
+    assert text_signatures.text_key(None, None, whole) == text_signatures.text_key(None, None, sent)
+    # поле, которое тело несёт, берётся как есть; без основы, у вида без карточки — тело как пришло
+    assert cards.filled(base, {**sent, "bib": {**sent["bib"], "note": "другая"}})["bib"]["note"] == "другая"
+    assert cards.filled(None, sent) is sent
+    assert cards.filled(base, {"kind": "fact", "label": {"ru": "x"}}) == {"kind": "fact", "label": {"ru": "x"}}
+
+
+def test_a_field_taken_out_travels_as_its_name_and_only_it_goes():
+    base, sent = edited()
+    names = cards.home(base)
+    assert names == sorted([*HOME, "URL"]) + ["bib_en.abstract"]
+    kept = {**base, "bib": {k: v for k, v in base["bib"].items() if k != "abstract"}, "bib_en": {"title": "Loads"}}
+    gone = cards.home_gone(names, kept)
+    assert gone == ["abstract", "bib_en.abstract"]
+    whole = cards.filled(base, sent, gone)
+    assert whole["bib"] == kept["bib"] and whole["bib_en"] == kept["bib_en"] and "abstract" not in whole["bib_by"]
+    assert cards.home_names(gone) and not cards.home_names("abstract") and not cards.home_names([""])
+
+
+def test_an_older_server_would_lose_every_home_field_but_the_cite_key():
+    base, sent = edited(title="Новое название")
+    assert "citation-key" in cards.home(base)
+    assert cards.home_lost(base, sent) == [n for n in cards.home(base) if n != "citation-key"]
+    assert cards.home_lost(card(**{"citation-key": "sp20"}), sent) == [] and cards.home_lost(None, sent) == []
+
+
+def test_a_copy_writes_its_own_fields_into_a_text_of_the_server_and_can_take_them_off():
+    base, sent = edited(title="Новое название")
+    there = {**sent, "bib": {**sent["bib"], "citation-key": "sp20", "note": "заметка сервера"}}
+    names = [n for n in cards.home(base) if n != "citation-key"]
+    here = cards.with_own(base, there, names)
+    assert here["bib"] == {**base["bib"], "title": "Новое название", "note": "заметка сервера"}
+    assert here["bib_en"] == base["bib_en"] and here["bib_by"] == {**sent["bib_by"], "abstract": PERSON}
+    assert outgoing.wire(here)[0] == outgoing.wire(there)[0]
+    assert cards.without(here, [n for n in names if n != "note"]) == there
+    assert cards.with_own(base, there, []) == there == cards.without(there, [])
+
+
+def test_an_edit_the_server_took_is_saved_even_when_the_note_about_it_fails():
+    class Gone:
+        def execute(self, *_):
+            raise psycopg.OperationalError("the connection is closed")
+    record = str(uuid7())
+    sync.own_home_saved(Gone(), [record], {"records": [{"record_id": record, "revision_id": str(uuid7())}]})
 
 
 # --- П4.7: название полученной карточки ---

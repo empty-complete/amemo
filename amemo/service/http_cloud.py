@@ -5,24 +5,29 @@
 request.state.cloud_request; иначе 404): описание ресурса и сервера авторизации по известным адресам, регистрация
 клиента, вход со страницей ожидания, точка токенов, отзыв, метка службы для проверки адреса.
 
-Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
-«Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
-решение, выданный доступ и его отзыв. Всё, что меняет доступ, — только человек (session.person_only).
+Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с экраном
+«Приложения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
+решение, выданный доступ и его отзыв, ключи доступа для приложений без входа (create_key). Права выданного доступа
+меняет PUT /api/v1/rights (http_rights). Всё, что меняет доступ, — только человек (session.person_only).
 
-Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location.
+Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location,
+ключ доступа — один раз в ответе create_key и потом в заголовке Authorization приложения.
 """
 from __future__ import annotations
 
 import html
+import json
 import logging
+import re
 import urllib.parse
+import uuid
 
 import anyio
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from .. import lang, oauth
+from .. import lang, mcp_bridge, oauth, rights
 from . import access, gate, problems, session
 
 log = logging.getLogger("amemo.service")
@@ -105,7 +110,7 @@ async def register(request: Request) -> JSONResponse:
     uris = body.get("redirect_uris")
     first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
     # порог — только по адресу возврата. Общего потолка нет: его выбирал бы чужой поток регистраций, и ответ
-    # выдавал бы, открыто ли окно «Подключить чат». Число строк держит чистка: клиент без запроса входа и без
+    # выдавал бы, ждёт ли кто-то сайт. Число строк держит чистка: клиент без запроса входа и без
     # доступа удаляется через CLIENT_TTL (oauth.prune, раз в CLOUD_SWEEP) (повтор ревью NEW-7)
     refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
     if refused is not None:
@@ -149,8 +154,8 @@ async def authorize(request: Request) -> Response:
                 found = await _db(request, lambda conn: oauth.store_client(conn, client_id, document))
         started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud, found=found))
     except oauth.NoRedirect:
-        # закрытое окно, незнакомый клиент, чужой адрес возврата — одна страница: снаружи не узнать, открыто ли
-        # окно «Подключить чат» (повтор ревью NEW-6)
+        # закрытое окно, незнакомый клиент, чужой адрес возврата — одна страница: снаружи не узнать, ждёт ли
+        # кто-то сайт (повтор ревью NEW-6)
         return _page(language, "refused", status=400)
     except oauth.RedirectError as e:
         return RedirectResponse(oauth.redirect(e.redirect_uri, {"error": e.error, "error_description": e.description,
@@ -175,7 +180,8 @@ async def wait(request: Request) -> Response:
                      refresh=f"{WAIT}?request={urllib.parse.quote(handle)}")
     if found["state"] == "code":
         return _page(language, "code", client=found["client_name"], handle=handle)
-    return _page(language, found["state"], status=200 if found["state"] == "done" else 410)
+    return _page(language, found["state"], client=found.get("client_name"),
+                 status=200 if found["state"] == "done" else 410)
 
 
 async def wait_code(request: Request) -> Response:
@@ -249,40 +255,44 @@ async def revoke(request: Request) -> Response:
 
 
 def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
-    """WWW-Authenticate ответа 401 у /mcp: где описание ресурса и какой объём просить (MCP: SHOULD scope)."""
+    """WWW-Authenticate ответа 401 у /mcp: где описание ресурса и какой объём просить (MCP: SHOULD scope). Названы
+    оба: клиент просит ровно то, что названо здесь, а сколько дать — решает человек."""
     parts = ['Bearer realm="amemo"']
     if invalid:
         parts.append('error="invalid_token"')
     if cloud is not None and cloud.public_url:
         parts.append(f'resource_metadata="{cloud.public_url}{PRM_MCP}"')
-    parts.append(f'scope="{oauth.READ}"')
+    parts.append(f'scope="{" ".join(oauth.SCOPES)}"')
     return ", ".join(parts)
 
 
 # --- страницы входа ---
 
 TEXT = {
-    "ru": {"title": "Вход в amemo", "waiting": "Подтвердите вход в приложении amemo на своём компьютере.",
-           "client": "Программа", "code": "Код из приложения amemo", "enter": "Войти",
-           "code_prompt": "Введите код, который показало приложение amemo на вашем компьютере.",
-           "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
-           "window": "Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
-           "refused": "Вход не начат. Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
+    "ru": {"title": "Вход в amemo", "client": "Приложение", "app": "приложение",
+           "steps": ("Откройте amemo на компьютере: «Настройки → Приложения».",
+                     "Нажмите «Посмотреть», затем «Разрешить».",
+                     "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
-           "done": "Вход завершён. Эту страницу можно закрыть.", "expired": "Время вышло. Начните вход снова.",
+           "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
+           "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
+           "refused": "Вход не начат. Начните его в amemo на компьютере: «Настройки → Приложения».",
+           "done": "Вход завершён. Эту страницу можно закрыть.",
+           "expired": "Время вышло. Вернитесь в {client} и начните вход снова.",
            "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
-    "en": {"title": "Sign in to amemo", "waiting": "Approve the sign-in in the amemo app on your computer.",
-           "client": "Program", "code": "Code from the amemo app", "enter": "Sign in",
-           "code_prompt": "Type the code the amemo app on your computer shows.",
-           "code_wrong": "The code is wrong. Tries left: {left}.",
-           "window": "Open amemo on your computer, press «Connect a chat» and start the sign-in again.",
-           "refused": "The sign-in did not start. Open amemo on your computer, press «Connect a chat» and start the "
-                      "sign-in again.",
+    "en": {"title": "Sign in to amemo", "client": "App", "app": "the app",
+           "steps": ("Open amemo on your computer: “Settings → Apps”.",
+                     "Press “Look”, then “Allow”.",
+                     "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
-           "done": "Sign-in is complete. You can close this page.", "expired": "Time is up. Start the sign-in again.",
-           "unknown": "The sign-in request is not found. Start again.", "error": "Sign-in is not possible.",
-           "repeated": "A request parameter is repeated."},
+           "code_prompt": "Type the code that amemo shows on your computer.",
+           "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
+           "refused": "The sign-in did not start. Start it in amemo on your computer: “Settings → Apps”.",
+           "done": "Sign-in is complete. You can close this page.",
+           "expired": "Time is up. Go back to {client} and start the sign-in again.",
+           "unknown": "The sign-in request is not found. Start the sign-in again.",
+           "error": "Sign-in is not possible.", "repeated": "A request parameter is repeated."},
 }
 
 
@@ -291,38 +301,62 @@ def _lang(request: Request) -> str:
     return chosen if chosen in TEXT else "ru"
 
 
+# цвета, шрифты и углы — те же, что у окон программы (web/src/styles/theme.css); на телефоне карточка — вся страница
+STYLE = (
+    ":root{color-scheme:light dark;--bg:#faf9f6;--card:#fff;--fg:#302f2b;--muted:#6d6a64;--line:#d7d4cb;"
+    "--field:#f3f2ee;--press:oklch(22% .012 265);--ink:oklch(98.5% .003 265);--focus:oklch(56% .19 255);"
+    "--bad:#b3392b;--bad-ink:#fff}"
+    "@media (prefers-color-scheme:dark){:root{--bg:#1b1b1a;--card:#252523;--fg:#eeede9;--muted:#aaa8a1;--line:#484744;"
+    "--field:#343431;--press:oklch(95% .005 265);--ink:oklch(16% .01 265);--focus:oklch(72% .14 255);"
+    "--bad:#ef8a7d;--bad-ink:#1b1b1a}}"
+    "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.5 'Segoe UI',system-ui,"
+    "-apple-system,Roboto,'Noto Sans','Helvetica Neue',Arial,sans-serif}"
+    "main{width:min(27rem,100%);margin:12vh auto;padding:24px;background:var(--card);border:1px solid var(--line);"
+    "border-radius:14px}h1{font-size:1.25rem;line-height:1.25;font-weight:600;margin:0 0 20px}"
+    ".brand{font:600 1.5rem/1 Georgia,'Times New Roman',serif;letter-spacing:-.05em}"
+    "p{margin:0;text-wrap:pretty}.muted{color:var(--muted);font-size:.875rem}"
+    "dl{display:flex;justify-content:space-between;gap:16px;margin:0 0 16px;padding:0 0 12px;"
+    "border-bottom:1px solid var(--line)}dt{color:var(--muted)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}"
+    "ol{margin:0 0 16px;padding-left:1.5rem}li{margin:0 0 8px;text-wrap:pretty}"
+    "form{display:flex;flex-direction:column;gap:12px}"
+    "input.code{width:100%;height:3rem;padding:0 12px;border:1px solid var(--line);border-radius:.5rem;"
+    "background:var(--field);color:inherit;font:600 1.375rem/1 'Cascadia Mono',ui-monospace,'SF Mono','Roboto Mono',"
+    "Menlo,Consolas,monospace;letter-spacing:.12em;text-align:center;text-transform:uppercase}"
+    "button{height:2.75rem;border:0;border-radius:.5rem;background:var(--press);color:var(--ink);font:inherit;"
+    "font-weight:600;cursor:pointer}:is(input,button):focus-visible{outline:2px solid var(--focus);outline-offset:1px}"
+    ".bad{display:flex;align-items:center;gap:8px;color:var(--bad)}.bad i{flex:none;width:1.125rem;height:1.125rem;"
+    "border-radius:50%;background:var(--bad);color:var(--bad-ink);font-size:.8125rem;line-height:1.125rem;"
+    "font-weight:600;font-style:normal;text-align:center}"
+    "@media (max-width:480px){body{background:var(--card)}main{margin:0;padding:32px 16px;border:0}}"
+)
+
+
 def _page(language: str, kind: str, *, client: str | None = None, handle: str | None = None,
           refresh: str | None = None, detail: str | None = None, status: int = 200) -> HTMLResponse:
     t = TEXT[language]
     e = html.escape
-    body = [f"<h1>{e(t['title'])}</h1>"]
+    body = [f"<h1>{e(t['title']).replace('amemo', '<span class=brand>amemo</span>')}</h1>"]
     if kind == "waiting":
-        body += [f"<p>{e(t['waiting'])}</p>", f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
+        # что нажать сейчас и куда пойдёт код: человек видит дорогу целиком, прежде чем уйти с этой страницы
+        body += [f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
+                 f"<ol>{''.join(f'<li>{e(step)}</li>' for step in t['steps']).replace(' →', '&nbsp;→')}</ol>",
                  f"<p class=muted>{e(t['keep'])}</p>"]
     elif kind == "code":
-        body += [f"<p>{e(t['code_prompt'])}</p>"]
-        if detail:
-            body.append(f"<p class=warn>{e(detail)}</p>")
-        body.append(f'<form method="post" action="{WAIT}"><input type="hidden" name="request" value="{e(handle or "")}">'
-                    f'<label for=code>{e(t["code"])}</label><input id=code name=code class=code autocomplete=off '
-                    f'inputmode=text maxlength=9 required autofocus><button type=submit>{e(t["enter"])}</button></form>')
+        wrong = f'<p class=bad id=wrong role=alert><i aria-hidden=true>!</i>{e(detail)}</p>' if detail else ""
+        body.append(f'<form method="post" action="{WAIT}">'
+                    f'<input type="hidden" name="request" value="{e(handle or "")}">'
+                    f'<label for=code>{e(t["code_prompt"])}</label>'
+                    f'<input id=code name=code class=code autocomplete=off inputmode=text '
+                    f'maxlength=9 required autofocus{" aria-describedby=wrong" if wrong else ""}>{wrong}'
+                    f'<button type=submit>{e(t["enter"])}</button></form>')
     else:
-        body.append(f"<p>{e(t.get(kind, t['error']))}</p>")
+        body.append(f"<p>{e(t.get(kind, t['error']).format(client=client or t['app']))}</p>")
         if detail:
             body.append(f"<p class=muted>{e(detail)}</p>")
     meta = f'<meta http-equiv="refresh" content="3;url={e(refresh)}">' if refresh else ""
     page = (f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">{meta}<title>{e(t["title"])}</title>'
-            "<style>:root{color-scheme:light dark;--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff}"
-            "@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#eceae4;--muted:#a3a19a;--card:#1f1f1d}}"
-            "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}"
-            "main{max-width:28rem;margin:10vh auto;padding:24px 16px;background:var(--card);border-radius:16px}"
-            "h1{font-size:1.25rem;margin:0 0 12px}dt{color:var(--muted);font-size:.875rem}dd{margin:0 0 12px}"
-            ".code{font:600 1.5rem/1.2 ui-monospace,monospace;letter-spacing:.1em}.muted{color:var(--muted)}"
-            "form{display:flex;flex-direction:column;gap:12px}input.code{width:10ch;padding:8px}"
-            "button{padding:10px;border-radius:10px;border:0;background:var(--fg);color:var(--bg);font:inherit}"
-            ".warn{color:#c0392b}"
-            f"</style></head><body><main>{''.join(body)}</main></body></html>")
+            f"<style>{STYLE}</style></head><body><main>{''.join(body)}</main></body></html>")
     return HTMLResponse(page, status_code=status, headers=PAGE_HEADERS)
 
 
@@ -343,14 +377,15 @@ def available(request: Request) -> oauth.Cloud:
 
 
 def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
-    """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
+    """Состояние по договорённости с экраном «Приложения»: off | starting | needs_sign_in | needs_approval | on |
     error. starting, needs_sign_in и needs_approval даёт помощник публичного адреса (gate.py), action_url — его
-    ссылка для человека. Выключено после отказа — detail: причина одной фразой (откат, аудит G4)."""
+    ссылка для человека, detail — что держит ожидание. Выключено после отказа — detail: причина одной фразой (откат,
+    аудит G4)."""
     return state_of(request.app, cloud, grants)
 
 
 def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
-    """То же состояние без запроса: по нему и строки облачных чатов в «Подключениях» (http_connections)."""
+    """То же состояние без запроса: по нему и строки сайтов в «Приложениях» (http_connections)."""
     listener = getattr(app.state, "cloud_listener", None)
     listening = listener.listening if listener is not None else None
     helper = getattr(app.state, "gate", None)
@@ -372,7 +407,7 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
         body.update(state="error", detail=f"the cloud port {app.state.settings.cloud_port} is busy: "
                                           "free it and restart amemo")
     elif running:
-        body.update(state=helper.status.state, action_url=helper.status.url)
+        body.update(state=helper.status.state, action_url=helper.status.url, detail=helper.status.detail)
     elif not own and helper is not None:
         # адрес помощника: помощник сказал ready (узел, Funnel, сертификат), и проверка снаружи прошла или её окно
         # кончилось (тогда «on» с заметкой) — новое имя появляется в DNS за минуты (recheck N4). Адрес, уже
@@ -389,9 +424,11 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
                 body.update(state="starting", detail=CHECKING)
         elif getattr(app.state, "gate_problem", None) and not helper.running:
             body.update(state="error", detail=app.state.gate_problem)
-        elif address is None:
+        elif address is None and not getattr(app.state, "gate_wanted", False):
             body.update(state="error", detail="no public address yet")
         else:
+            # и между шагами помощника (адрес готов, но ещё не записан; отказ ещё не разобран): следующий шаг sync()
+            # скажет итог, а «укажите адрес» здесь было бы неправдой
             body.update(state="starting")
     elif address is None:
         body.update(state="error", detail="no public address yet")
@@ -414,7 +451,7 @@ async def _status(request: Request, work=None) -> JSONResponse:
     def run():
         with request.app.state.pool.connection() as conn:
             cloud = work(conn) if work is not None else oauth.state(conn)
-            return cloud, len(oauth.grants(conn))
+            return cloud, sum(g["kind"] == "sign_in" for g in oauth.grants(conn))
     cloud, grants = await anyio.to_thread.run_sync(run)
     request.app.state.cloud = cloud
     return JSONResponse(status_body(request, cloud, grants), headers=NO_STORE)
@@ -459,10 +496,10 @@ def _serialised(handler):
 
 @_serialised
 async def start(request: Request) -> JSONResponse | object:
-    """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
+    """Открыть адрес в интернете. Свой адрес человека — включить и проверить его. Иначе — запустить помощник
     публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
     cloud = available(request)
-    session.person_only(request, "opening amemo to cloud chats")
+    session.person_only(request, "opening amemo to apps on the internet")
     app = request.app
     app.state.cloud_failure = None
     settings = app.state.settings
@@ -511,7 +548,7 @@ async def _refuse(request: Request, reason: str) -> JSONResponse:
 @_serialised
 async def stop(request: Request) -> JSONResponse:
     available(request)
-    session.person_only(request, "closing amemo to cloud chats")
+    session.person_only(request, "closing amemo to apps on the internet")
     request.app.state.cloud_failure = None
     request.app.state.gate_wanted = False
     request.app.state.gate_problem = None
@@ -557,10 +594,11 @@ async def set_address(request: Request) -> JSONResponse | object:
 CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — заметка
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
 CHECKING = "checking the address from the internet"
-NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
+NOT_FROM_HERE = "the address could not be checked from this computer: apps can still reach it"
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
 PENDING_LIMIT = 1800.0  # с: вход и разрешение в Tailscale после нажатия; не закончены за это время — откат (ревью R15)
+ISSUE_LIMIT = 900.0     # с сверх того, когда человек своё сделал: сертификат выпускается, об отказе помощник скажет сам
 NOT_FINISHED = "the sign-in to Tailscale was not finished"
 BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки запустить помощник после сбоя, который может пройти сам
 
@@ -623,6 +661,20 @@ async def _hold_port(app, helper) -> bool:
     return _port_ours(app)
 
 
+def _wait_ended(status: gate.Status, waited: float) -> str | None:
+    """Причина, если помощник ждёт дольше отведённого (waited — с от нажатия), иначе None: человек закрыл страницу
+    или нет сети — не ждать вечно с иконкой. Помощник назвал, что держит ожидание, — причина эта. Его догадка о
+    правилах Tailscale — подсказка только на время ожидания: после него вход не закончен и кнопку нажимают снова."""
+    if status.state not in ("starting", "needs_sign_in", "needs_approval"):
+        return None
+    issuing = status.state == "starting" and status.detail is None
+    if waited <= PENDING_LIMIT + (ISSUE_LIMIT if issuing else 0.0):
+        return None
+    if status.detail is None or gate.POLICY_GUESS in status.detail:
+        return NOT_FINISHED
+    return status.detail
+
+
 async def sync(app) -> None:
     """Шаг помощника: отказ до первого адреса — выключить доступ с причиной; адрес готов — записать его и проверить
     снаружи (GET <адрес>/oauth/instance через публичное имя). «on» — когда проверка прошла (итог хранится с
@@ -652,12 +704,11 @@ async def sync(app) -> None:
                 await _rollback(app, failure.detail or gate.STOPPED)
             return
         cloud = app.state.cloud
-        if (cloud.enabled and app.state.gate_wanted and not app.state.gate_ever_ready
-                and helper.status.state in ("starting", "needs_sign_in", "needs_approval")
-                and anyio.current_time() - app.state.gate_started > PENDING_LIMIT):
-            # человек не закончил вход или разрешение (закрыл страницу, нет сети): не ждать вечно с иконкой
-            await _rollback(app, NOT_FINISHED)
-            return
+        if cloud.enabled and app.state.gate_wanted and not app.state.gate_ever_ready:
+            ended = _wait_ended(helper.status, anyio.current_time() - app.state.gate_started)
+            if ended is not None:
+                await _rollback(app, ended)
+                return
         if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
             if anyio.current_time() >= app.state.gate_retry_at:
                 await _launch(app, helper)
@@ -826,9 +877,9 @@ async def watch(app) -> None:
 
 
 async def open_window(request: Request) -> JSONResponse:
-    """«Подключить чат»: WINDOW минут входы чатов попадают в список ожидания; первое одобрение окно закрывает."""
+    """Человек пошёл подключать сайт: WINDOW минут входы попадают в список ожидания; первое одобрение окно закрывает."""
     available(request)
-    session.person_only(request, "letting a chat start a sign-in")
+    session.person_only(request, "letting an app start a sign-in")
     return await _status(request, oauth.open_window)
 
 
@@ -839,28 +890,36 @@ async def check(request: Request) -> JSONResponse:
 
 
 async def list_requests(request: Request) -> JSONResponse:
+    """Кто просит доступ; rights — что получит вошедший, если человек ничего не меняет: права в каждом кристалле, в
+    том же виде, что и у выданного доступа (rights.listing). Их же показывает окно нового ключа."""
     available(request)
+    owner = request.app.state.settings.agent
     def both(conn):
-        return {"requests": oauth.waiting(conn), "crystals": oauth.crystal_choices(conn)}
+        return {"requests": oauth.waiting(conn), "rights": rights.proposal(conn, owner)}
     return JSONResponse(await _db(request, both), headers=NO_STORE)
+
+
+def _chosen(body: dict) -> dict:
+    """own, cloud и crystals из тела — права, как они стояли на экране (oauth.given)."""
+    found = {k: body[k] for k in ("own", "cloud", "crystals") if k in body}
+    if any(found.get(sort, "deny") not in rights.MODES for sort in rights.SORTS) \
+            or not isinstance(found.get("crystals", {}), dict):
+        raise problems.Problem(400, "bad_request", "own and cloud: deny, read or service; crystals: each crystal id "
+                               "with its right")
+    return found
 
 
 async def decide(request: Request) -> JSONResponse:
     available(request)
-    session.person_only(request, "letting a cloud chat in")
+    session.person_only(request, "letting an app in")
     from .http_v1 import _body
     body = await _body(request)
-    decision = body.get("decision")
-    write = body.get("write", False)
-    chosen = body.get("crystals")
-    if decision not in ("approve", "deny") or not isinstance(write, bool) \
-            or (chosen is not None and not isinstance(chosen, list)):
-        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; crystals: a "
-                               "list of crystal ids")
+    decision, chosen = body.get("decision"), _chosen(body)
+    if decision not in ("approve", "deny") or body.keys() - chosen.keys() != {"decision"}:
+        raise problems.Problem(400, "bad_request", "decision: approve or deny; with approve — own, cloud and crystals")
     try:
         done = await _db(request, lambda conn: oauth.decide(conn, request.path_params["id"],
-                                                            approve=decision == "approve", write=write,
-                                                            crystals=chosen))
+                                                            approve=decision == "approve", **chosen))
     except oauth.TooOld as e:
         raise problems.Problem(409, "too_old", str(e)) from None
     except ValueError as e:
@@ -871,32 +930,123 @@ async def decide(request: Request) -> JSONResponse:
 
 
 async def list_grants(request: Request) -> JSONResponse:
+    """Действующие доступы и ключи; restored — выключенные восстановлением копии, ждут человека."""
     available(request)
-    return JSONResponse({"grants": await _db(request, oauth.grants)}, headers=NO_STORE)
+    def both(conn):
+        return {"grants": oauth.grants(conn), "restored": oauth.switched_off(conn)}
+    return JSONResponse(await _db(request, both), headers=NO_STORE)
+
+
+KEY_FIELDS = {"name": str, "outside": bool, "replaces": str}
+
+
+async def create_key(request: Request) -> JSONResponse:
+    """Сделать ключ доступа для любого приложения. Ключ — только в этом ответе: в базе его sha256, в списке доступов
+    последние 4 знака. Открыт ли адрес в интернете, неважно; address — куда приложению обращаться (у ключа для
+    интернета — null, пока адреса нет), texts — готовые настройки с ним и с ключом."""
+    cloud = available(request)
+    session.person_only(request, "making an access key")
+    from .http_v1 import _body
+    body = await _body(request)
+    chosen = _chosen(body)
+    rest = body.keys() - chosen.keys()
+    if rest - KEY_FIELDS.keys() or any(not isinstance(body[k], KEY_FIELDS[k]) for k in rest):
+        raise problems.Problem(400, "bad_request", "name: text; outside: true or false; own, cloud and crystals: the "
+                               "rights; replaces: the id of a key switched off by a restore")
+    fields = {**body, **({"replaces": _uuid(body["replaces"])} if "replaces" in body else {})}
+    try:
+        grant, key = await _db(request, lambda conn: oauth.create_key(conn, **fields))
+    except oauth.TooManyKeys as e:
+        raise problems.Problem(409, "too_many_keys", str(e)) from None
+    except oauth.BadKeyName as e:
+        raise problems.Problem(400, "bad_name", str(e)) from None
+    except ValueError as e:
+        raise problems.Problem(400, "bad_crystals", str(e)) from None
+    except LookupError as e:
+        raise problems.Problem(404, "not_found", str(e)) from None
+    address = _key_address(request, cloud, grant["outside"])
+    return JSONResponse({"grant": grant, "key": key, "address": address,
+                         "texts": key_texts(address, key) if address else None}, status_code=201, headers=NO_STORE)
+
+
+def _key_address(request: Request, cloud: oauth.Cloud, outside: bool) -> str | None:
+    return cloud.resource if outside else f"{mcp_bridge.service_url(request.app.state.settings)}/mcp"
+
+
+def key_texts(address: str, key: str) -> dict:
+    """Готовые настройки для «Другого приложения»: файл mcpServers, mcp.json VS Code и команда Claude Code. "type":
+    "http" нужен Claude Code: без него запись с url он читает как команду."""
+    entry = {"type": "http", "url": address, "headers": {"Authorization": f"Bearer {key}"}}
+    return {"mcp_servers": json.dumps({"mcpServers": {"amemo": entry}}, indent=2),
+            "vscode": json.dumps({"servers": {"amemo": entry}}, indent=2),
+            "command": f"claude mcp add --transport http --scope user amemo {address} "
+                       f'--header "Authorization: Bearer {key}"'}
+
+
+async def check_key(request: Request) -> JSONResponse:
+    """Ответит ли адрес приложению с этим ключом: служба один раз обращается к нему сама, как приложение. Время
+    обращения ключа не трогается (session.OWN_PROBE) — «Подключено» скажет только само приложение."""
+    cloud = available(request)
+    session.person_only(request, "checking an access key")
+    from ..agents import connections, seen
+    from .http_v1 import _body
+    key = (await _body(request)).get("key")
+
+    def outside(conn) -> bool | None:
+        if oauth.authenticate_key(conn, key, outside=False, touch=False) is None:
+            return None
+        return oauth.authenticate_key(conn, key, outside=True, touch=False) is not None
+    where = await _db(request, outside)
+    if where is None:
+        raise problems.Problem(404, "not_found", "no such access key")
+    address = _key_address(request, cloud, where)
+    state = state_of(request.app, cloud)
+    if where and (address is None or state["state"] != "on"):
+        return JSONResponse({"ok": False, "reason": "address_closed", "detail": state["detail"]}, headers=NO_STORE)
+    reason, detail = await anyio.to_thread.run_sync(lambda: connections.check_url(
+        address, {"Authorization": f"Bearer {key}", seen.PROBE_HEADER: session.OWN_PROBE}))
+    if where and reason == "service_down" and state["detail"] == NOT_FROM_HERE:
+        reason = "not_from_here"                # с этого компьютера адрес не виден, а приложения до него доходят
+    return JSONResponse({"ok": reason == "ok", "reason": reason, "detail": detail}, headers=NO_STORE)
+
+
+def _uuid(text: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(text)
+    except ValueError:
+        raise problems.Problem(404, "not_found", "no such access") from None
+
+
+def _grant_id(request: Request) -> uuid.UUID:
+    return _uuid(request.path_params["id"])
 
 
 async def revoke_grant(request: Request) -> Response:
+    """Удалить доступ или ключ: приложение не войдёт со следующего вызова. Выключенный восстановлением копии — убрать
+    из списка."""
     available(request)
-    session.person_only(request, "revoking the access of a cloud chat")
-    raw = request.path_params["id"]
-    import uuid
-    try:
-        grant = uuid.UUID(raw)
-    except ValueError:
-        raise problems.Problem(404, "not_found", "no such access") from None
-    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person")):
+    session.person_only(request, "revoking the access of an app")
+    grant = _grant_id(request)
+    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person") or oauth.dismiss(conn, grant)):
         raise problems.Problem(404, "not_found", "no such access")
     return Response(status_code=204)
 
 
+_KEY = re.compile(re.escape(oauth.KEY_PREFIX) + r"[A-Za-z0-9_-]+")
+
+
 class RedactOAuthQuery(logging.Filter):
     """Журнал обращений uvicorn пишет путь с запросом: у адресов OAuth запрос (ручка страницы ожидания, state)
-    в журнал не попадает — только путь."""
+    в журнал не попадает — только путь; у /mcp тоже: туда по ошибке вставляют ключ доступа (?key=amk_…); у /find — весь
+    набор в окне поиска по буквам. В любом другом адресе ключ закрыт."""
+
+    CUT = ("/oauth/", f"{session.MCP}?", "/api/v1/find?")
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/oauth/"):
-            record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path = args[2].partition("?")[0] if args[2].startswith(self.CUT) else args[2]
+            record.args = (*args[:2], _KEY.sub(f"{oauth.KEY_PREFIX}…", path), *args[3:])
         return True
 
 
@@ -965,4 +1115,6 @@ ROUTES = [
     Route(f"{API}/requests/{{id}}", decide, methods=["POST"]),
     Route(f"{API}/grants", list_grants, methods=["GET"]),
     Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
+    Route(f"{API}/keys", create_key, methods=["POST"]),
+    Route(f"{API}/keys/check", check_key, methods=["POST"]),
 ]

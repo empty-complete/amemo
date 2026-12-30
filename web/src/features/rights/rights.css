@@ -1,0 +1,27 @@
+/* the notice of the update: on a phone its two buttons go under the words */
+.rights-notice {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rights-notice > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+/* the rights in a window: the groups keep the distance they have in the settings */
+.rights-window .setgroup:first-child {
+  margin-top: 0;
+}
+.rights-window .setgroup + .setgroup {
+  margin-top: var(--s-lg);
+}
+.rights__find {
+  width: 100%;
+  margin-top: var(--s-xs);
+}
+/* The server notice already takes a row. */
+.rights-agents > .setgroup {
+  margin-top: 0;
+}
+.rights-agents > .setfind {
+  margin-block: var(--s-xs);
+}

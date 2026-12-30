@@ -1,28 +1,14 @@
 """A server base and a member base made by 0.1.0a18 are updated to this build: the member first, then the server."""
 import json
-import os
-import urllib.request
 
-from live import URL, HTTPError, Member, check, log, sh, step, unique, wait
-
-
-def server_call(method: str, path: str, token: str, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(URL + path, data=data, method=method, headers={
-        "Authorization": f"Bearer {token}", "Accept": "application/json",
-        **({"Content-Type": "application/json"} if data else {})})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read() or b"null")
-
-
-def token_of(member: Member) -> str:
-    return member.sql("SELECT token FROM remote ORDER BY name LIMIT 1").strip()
+from live import URL, HTTPError, Member, check, log, step, unique, wait
+from mixed import server_call, token_of, upgrade_member, upgrade_server
 
 
 def run(world):
     server = world.server
-    p = Member("pavel", "Павел", world.venvs["a18"])
-    q = Member("quinn", "Квинн", world.venvs["a18q"])
+    p = Member("pavel", "Павел", world.venvs["first"])
+    q = Member("quinn", "Квинн", world.venvs["second"])
     world.members.update(pavel=p, quinn=q)
     team_labels = [unique("Запись a18"), unique("Ещё запись a18")]
     own_label = unique("Своя запись a18")
@@ -41,10 +27,8 @@ def run(world):
                                                                           "label": {"ru": own_label}}}]})
         p.cli("submit", "-", input=batch)
         own_before = p.sql("SELECT count(*) FROM atom").strip()
-    with step("P updates first (pip install --force-reinstall of this build, the same version number): the app says the server is old"):
-        sh(p.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", "--force-reinstall",
-           os.environ["CLOUD_WHEEL"])
-        p.start()
+    with step("P updates first: the app says the server is old"):
+        upgrade_member(p)
         listed = p.crystals()
         log(json.dumps(listed, ensure_ascii=False)[:2000])
         unfinished = listed.get("unfinished") or []
@@ -63,11 +47,7 @@ def run(world):
         world.report.append(f"- member updated, server on 0.1.0a18: {said}")
         check(p.sql("SELECT count(*) FROM atom").strip() >= own_before, "updating the member lost records")
     with step("the operator updates the server as in «Updating»: git pull (checkout of this build), build, backup, up"):
-        sh("git", "-C", server.repo, "checkout", "-q", "--detach", os.environ["CLOUD_SHA"])
-        server.prepare(keep_env=True)
-        server.build()
-        server.amemo("backup", "create")
-        server.up()
+        upgrade_server(server)
     with step("Q stays on 0.1.0a18: its token still works against the updated server"):
         seen = server_call("GET", "/api/v1/session", token_of(q))
         log(f"Q on 0.1.0a18 against this server: {json.dumps(seen, ensure_ascii=False)[:500]}")
@@ -102,10 +82,7 @@ def run(world):
         check(p.count(own_label, "*") == 1, "the personal record written under 0.1.0a18 is lost or doubled")
         check(server.sql("SELECT count(*) FROM atom").strip() != "0", "the updated server has no records")
     with step("Q updates too and connects its kept connection"):
-        q.stop()
-        sh(q.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", "--force-reinstall",
-           os.environ["CLOUD_WHEEL"])
-        q.start()
+        upgrade_member(q)
         pending = q.crystals().get("unfinished") or []
         check(pending, "the connection Q made under 0.1.0a18 is not offered to finish", q.crystals())
         q.post("/api/v1/remotes/finish", {"name": pending[0]["name"]})

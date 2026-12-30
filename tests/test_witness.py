@@ -52,6 +52,27 @@ def test_p10_2_the_check_of_the_author_reaches_the_server_and_the_other_member(t
     assert shown["verdict"] == "ok" and shown["page"] == 3
 
 
+def test_the_check_of_the_author_under_a_former_id_stays_the_check_of_the_author(two):
+    """The id was changed and the crystal connected again: the record comes under the present id (sync._Apply._now),
+    its check under the former one. Both ids identify the author of the record."""
+    from amemo import cloud_file
+    a, b, server = two["a"], two["b"], two["server"]
+    record, _ = cite(a)
+    checked(a)
+    publish(a, record)
+    checked(a)
+    a.exchange()
+    b.conn.execute("INSERT INTO person_was (uid) VALUES (%s)", (a.uid,))
+    b.exchange()
+    local, author = b.conn.execute(
+        "SELECT r.id, c.person::text FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+        "WHERE coalesce(r.origin, r.id) = %s", (wire_of(server, record),)).fetchone()
+    assert author == b.uid and b.conn.execute("SELECT person::text FROM source_witness").fetchall() == [(a.uid,)]
+    assert cloud_file.witnesses(b.conn, local)[0]["by"] == "author"
+    b.conn.execute("DELETE FROM person_was")
+    assert cloud_file.witnesses(b.conn, local)[0]["by"] == "member"
+
+
 def test_p10_24_p10_32_a_late_check_goes_alone_and_reaches_a_member_who_exchanged_before(two):
     a, b, server = two["a"], two["b"], two["server"]
     record, version = cite(a)

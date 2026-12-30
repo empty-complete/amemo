@@ -1,6 +1,34 @@
+import contextlib
+
 from amemo import crystals
-from amemo.ontology import changes, registry
-from amemo.ontology.lock import encode
+from amemo.ontology import artifact, changes, own, registry
+from amemo.ontology.lock import encode, make_lock
+
+
+@contextlib.contextmanager
+def release_a19(monkeypatch):
+    """What 0.1.0a19 does with a base: no kinds out of the box, and a saved kind goes into the library only."""
+    with monkeypatch.context() as patch:
+        patch.setattr(artifact, "BOX_KINDS", ())
+        for name in ("put", "drop", "upgrade"):
+            patch.setattr(own, name, lambda *_args: None)
+        yield
+
+
+def schema(conn, crystal=None):
+    """The document of the schema that acts in a crystal, by default in the main one."""
+    return registry.document(conn, registry.state(conn, crystal)["digest"])
+
+
+def kinds_in(conn, crystal=None):
+    return {c["code"] for c in schema(conn, crystal)["concepts"] if c["scheme"] == "kind"}
+
+
+def uploaded(doc):
+    """The request of a person who puts this schema in as a file."""
+    raw = encode(doc)
+    pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+    return {"lock": encode(pin).decode(), "artifact": raw.decode()}
 
 
 def activate_library(conn, *, source=None, crystal=None, replace=False):

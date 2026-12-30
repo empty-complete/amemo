@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import api, db, news, review, sync, team
+from amemo import api, db, news, records, review, sync, team
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -168,6 +168,20 @@ def test_a_reader_sees_the_news_and_never_another_crystal(two, world):
     assert all("Скрытое" not in (e["label"] or "") for e in answer["events"])
 
 
+def test_what_was_written_before_joining_is_not_news(two, world):
+    from test_team_service import auth
+    b, server = two["b"], two["server"]
+    before = made(b.write(record("decision", "Опоры — стальные")))
+    b.exchange()
+    late = team.join(server, team.invite(server, role="reader")["code"], name="Тимур")
+    after = made(b.write(record("decision", "Опоры красим дважды", "@w")))
+    b.exchange()
+    crystal = team.crystal(server)["id"]
+    answer = two["http"].get(f"{V1}/crystals/{crystal}/news",
+                             headers=auth({"late": {"token": late["token"]}}, "late")).json()
+    assert refs(answer) == [("created", after)] and before != after
+
+
 # --- личный кристалл: своя база, отметка по времени ---
 
 def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
@@ -193,6 +207,18 @@ def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
     assert listed[str(main)]["unread"] is not None
 
 
+def test_a_record_of_an_unknown_author_is_not_news_in_an_own_amemo(kb, store, docs):
+    """Служба, программа без владельца, запись до 0031: в своём amemo это не чужие люди."""
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    me = "person:ann"
+    api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё")}])
+    for agent in ("model:amemo-care", "model:claude-code"):
+        records.commit(kb, [records.Item("atom", record("decision", f"Решение {agent}"))], agent=agent)
+    assert kb.execute("SELECT count(*) FROM changeset WHERE person IS NULL AND agent LIKE 'model:%'").fetchone() == (2,)
+    found = api.crystal_news(kb, main, owner=me, agent=me, everything=True)
+    assert (found["unread_all"], refs(found)) == (0, [])
+
+
 def test_limits_of_the_news_arguments(kb):
     main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
     with pytest.raises(api.BadRequest):
@@ -200,7 +226,6 @@ def test_limits_of_the_news_arguments(kb):
     with pytest.raises(api.BadRequest):
         api.crystal_news(kb, main, owner=None, agent="person:ann", topic="x" * (news.TOPIC_MAX + 1))
     assert uuid.UUID(api.crystal_news(kb, main, owner=None, agent="person:ann")["crystal"]) == main
-
 
 
 def test_a_revoked_member_keeps_no_news_cache(two):
@@ -282,3 +307,6 @@ def test_the_counter_does_not_read_own_records_and_notes(kb, store, docs):
     found = news.events(spy, main, person=reader, limit=1)
     assert (found["unread"], found["unread_all"], len(found["events"])) == (1, 31, 1)
     assert spy.rows < 15
+    # сводке хука заметки не нужны: их не читают и не считают
+    brief = news.events(kb, main, person=reader, limit=1, notes=False)
+    assert (brief["unread"], brief["unread_all"], brief["events"]) == (1, 1, found["events"])

@@ -298,9 +298,23 @@ def test_an_own_key_and_another_id_named_by_a_server_stay(kb, home):
     _press(kb)
     assert _shown(kb, home) == ("none", None)                        # «Ваш id сделан …» stays: two ids, one person
     kb.execute("DELETE FROM meta WHERE key LIKE 'keys_ask:%'")
-    own = keyfile.make(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))["id"]
+    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
+    own = keyfile.make(kb, home, uid)["id"]
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'waiting', 'server')",
+               (uid, uuid.uuid4(), own))
     _press(kb)
-    assert _shown(kb, home) == ("open", own)
+    assert _shown(kb, home) == ("open", own)                         # a crystal knows it
+
+
+def test_an_own_key_nobody_knows_gives_way_and_opens_no_crystal(kb, home):
+    """a20: the key of the first launch. A crystal of the link without a code is not asked by it (every server would
+    refuse), and a crystal that names the id of the link puts that id here."""
+    keyfile.make(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))
+    tried = []
+    assert _press(kb, code=None, by_key=lambda url, crystal: tried.append(url)) == ["waits"] and tried == []
+    assert _shown(kb, home)[0] == "open"
+    _press(kb)
+    assert _shown(kb, home) == ("absent", _id(3))
 
 
 def test_a_crystal_that_knows_this_computer_under_another_id_says_so(kb):
@@ -322,3 +336,29 @@ def test_a_key_the_first_computer_has_not_vouched_for_is_not_tried(kb, home):
     kb.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, 'x', '\\x00')",
                (_id(3), person_keys.this_key(home), uid))
     assert _press(kb, code=None, by_key=by_key) == ["connected"] and tried == ["https://a.example"]
+
+
+def test_the_same_link_again_leaves_the_connected_alone_and_brings_the_one_that_waited(kb, home):
+    """«Повторить» in the window (a20): nothing is spent or joined twice, and the crystal without a code comes in by
+    key once the first computer has vouched for this one."""
+    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
+    keyfile.take(kb, home, uid, _id(3))
+    crystals = [{"url": "https://a.example", "crystal": str(ids.uuid7()), "name": "A", "code": "ca"},
+                {"url": "https://b.example", "crystal": str(ids.uuid7()), "name": "B"}]
+    joined, keyed = [], []
+
+    def one(url, code, member):
+        joined.append(url)
+        kb.execute("INSERT INTO crystal (id, name) VALUES (%s, 'A')", (crystals[0]["crystal"],))
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, state) VALUES "
+                   "(%s, 'a', %s, 't', %s, 'member', 'connected')", (ids.uuid7(), url, crystals[0]["crystal"]))
+        return {"name": "a"}
+
+    def by_key(url, crystal):
+        keyed.append(url)
+        return {"name": "b"}
+    assert _press(kb, one=one, by_key=by_key, crystals=crystals) == ["connected", "waits"] and keyed == []
+    kb.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, 'x', '\\x00')",
+               (_id(3), person_keys.this_key(home), uid))
+    assert _press(kb, one=one, by_key=by_key, crystals=crystals) == ["connected", "connected"]
+    assert joined == ["https://a.example"] and keyed == ["https://b.example"]

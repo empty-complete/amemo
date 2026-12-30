@@ -5,7 +5,7 @@ import uuid
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import db, folders, review, visibility
+from amemo import db, folders, records, review, visibility
 from amemo.ids import uuid7
 from amemo.service import access, http_versions
 from amemo.versions import actions, store, view
@@ -300,6 +300,42 @@ def test_different_records_are_never_shown_as_versions(kb):
     assert view.record_versions(kb, mine, agent=PERSON)["other"]["state"] == "newer"
 
 
+@pytest.mark.parametrize("status", store.RETIRED)
+def test_equal_retired_cloud_copies_leave_both_summary_counts_in_sql_and_in_facts(kb, status):
+    lab, _, plain = mine_and_twin(kb)
+    mine = write(kb, note("Проверка"))
+    other = twin(kb, mine, lab, note("Проверка", confidence=0.5))  # equal keys, different hashes
+    same, rest = store.crystal_pairs_split(kb, lab)
+    assert same == 1 and [p.mine for p in rest] == [mine]
+    live = store.summary(kb, lab)
+    assert live["total"] == live["shared"] == live["counts"]["same"] == 2
+    kb.execute("UPDATE atom SET status = %s WHERE id = ANY(%s)", (status, [plain, other]))
+    retired = store.summary(kb, lab)
+    assert retired["total"] == retired["shared"] == 0 and not any(retired["counts"].values())
+    assert store.shown(kb, lab, retired["stamp"]).heads == {}
+    assert store.row_of(store.record_facts(kb, mine)[0]) is None
+
+
+def test_one_cloud_record_shared_with_two_personal_crystals_counts_once_but_keeps_both_actions(kb):
+    from amemo import crystals
+
+    lab = cloud_crystal(kb)
+    home = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    mine = write(kb, note("Обход"))
+    other = write(kb, note("Обход"), crystal=home)
+    kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (mine, other))
+    cloud = twin(kb, mine, lab, pair=False)
+    equal = store.summary(kb, lab)
+    assert equal["total"] == equal["shared"] == equal["counts"]["same"] == 1
+    pairs = store.pairs_of(kb, cloud)
+    assert {p.mine for p in pairs} == {mine, other}
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Проверка утром"}})
+    changed = store.summary(kb, lab)
+    assert changed["total"] == changed["shared"] == 1 and changed["counts"]["newer"] == 2
+    assert set(store.shown(kb, lab, changed["stamp"]).heads) == {str(p.id) for p in pairs}
+    assert set(view.row_records(kb, lab, "newer")) == {ref(mine), ref(other)}
+
+
 def test_pair_equal_pairs_equal_records_and_is_undone(kb):
     lab = cloud_crystal(kb)
     mine = write(kb, note("Одинаковая запись"))
@@ -334,7 +370,7 @@ def test_own_version_of_a_cloud_record_is_paired_at_once(kb):
 
 
 def test_own_version_of_an_unwritten_text_goes_on_from_its_base(kb):
-    """«Своя версия» when a shared text is over for this person: the typed text, compared from now on with the
+    """«Сохранить у себя» when a shared text is over for this person: the typed text, compared from now on with the
     revision it goes on from, not with a later one."""
     lab = cloud_crystal(kb)
     cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
@@ -386,6 +422,29 @@ def test_an_unwritten_text_with_an_unknown_base_is_kept_apart(kb):
             actions.own(kb, ref(cloud), bad, agent=PERSON)
         assert e.value.code == code
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == records
+
+
+def test_an_unwritten_text_whose_record_is_gone_becomes_a_record_of_its_own(kb):
+    """Its crystal was taken off this computer: every typed word is kept, those of a link and the quote of a source
+    too, and nothing leads to what went with the crystal."""
+    lost, gone, here = ref(uuid7()), ref(uuid7()), ref(write(kb, note("Датчик В-2")))
+    typed = {"kind": "note", "label": {"ru": "Обход «ё»"}, "summary_plain": {"ru": "Обход"},
+             "body": {"ru": f"Смотри [[{gone}|паспорт мачты]] и [[{here}|датчик]]."},
+             "about": [gone, here], "derived_from": [gone],
+             "sources": [{"object": f"obj:{uuid7()}", "object_version": 1, "quote": "Отвес не больше 2°\nпо высоте"}]}
+    sent = {"payload": typed, "base": str(uuid7())}
+    done = actions.own(kb, lost, sent, agent=PERSON)
+    assert done["created"] is True and done["answer"] is None and done["status"] == "needs_review"
+    body = head(kb, uuid.UUID(done["ref"].split(":", 1)[1]))[2]
+    assert body["label"] == typed["label"] and body["about"] == [here] and body["basis"] == "author"
+    assert body["body"]["ru"] == f"Смотри паспорт мачты и [[{here}|датчик]].\n\n> Отвес не больше 2°\n> по высоте"
+    assert "sources" not in body and "derived_from" not in body
+    # pressed twice: one record
+    again = actions.own(kb, lost, sent, agent=PERSON)
+    assert again["created"] is False and again["ref"] == done["ref"]
+    # without a typed text there is nothing to keep
+    with pytest.raises(records.RecordNotFound):
+        actions.own(kb, lost, {}, agent=PERSON)
 
 
 # --- tag renames since the base are not a change of every line (scenario 7) ---
