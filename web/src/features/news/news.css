@@ -105,6 +105,7 @@ a.need-title {
   transition: rotate 300ms var(--sp-pop);
 }
 .need-title > svg,
+.news-page-number,
 .news-cite > svg {
   margin-inline-start: var(--s-2xs);
 }

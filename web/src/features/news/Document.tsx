@@ -33,7 +33,7 @@ export function Citation({
   const { name, file } = usePlace(place);
   const short = name.length > 16 && name.includes(" ") ? `${name.split(" ")[0]}…` : name;
   const page = place.page && (place.page > 1 || (file.data?.pages ?? 0) > 1) ? place.page : null;
-  const suffix = page ? `, ${t("news.page", { n: page })}` : "";
+  const number = page ? t("news.page", { n: page }) : "";
   return (
     <button
       type="button"
@@ -43,14 +43,15 @@ export function Citation({
       data-whole={name}
       onClick={(e) => onOpen(place, e.currentTarget)}
     >
-      {/* the short name is only for the eye: a screen reader hears the whole one, with its page */}
-      <span data-name="">{brief ? name + suffix : name}</span>
+      {/* Only the short form has a comma. A reader gets the full name and the same page. */}
+      <span data-name="">{brief && number ? `${name}, ${number}` : name}</span>
       <span className="news-short" aria-hidden="true">
         {short}
+        {page ? "," : ""}
       </span>
-      {suffix && (
+      {number && (
         <span className="news-page-number" aria-hidden={brief || undefined}>
-          {suffix}
+          {number}
         </span>
       )}
       <Icon name="chev" size={14} />

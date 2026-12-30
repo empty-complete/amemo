@@ -198,9 +198,15 @@ test("a long title gives way to the value and the document beside it", async ({ 
   expect(beyond).toBeLessThanOrEqual(1);
   const cite = fact.locator(".news-cite");
   expect((await cite.boundingBox())?.width).toBeGreaterThanOrEqual(44);
-  await expect(cite.locator(".news-page-number")).toHaveText(", стр. 12");
+  await expect(cite.locator(".news-page-number")).toHaveText("стр. 12");
+  await expect(cite.locator(".news-short")).toBeHidden();
+  await expect(cite).toHaveAccessibleName("Паспорт канатной дороги стр. 12");
   expect(await cite.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(cite.locator(".news-short")).toBeVisible();
+  await expect(cite.locator(".news-short")).toHaveText("Паспорт…,");
+  await expect(cite).toHaveAccessibleName("Паспорт канатной дороги стр. 12");
 });
 
 test("a long quote is read whole, and the link to its document stands whole under it", async ({ page }) => {
@@ -218,6 +224,7 @@ test("a long quote is read whole, and the link to its document stands whole unde
       expect(await box.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     }
     const cite = fact.locator(".news-cite");
+    await expect(cite).toHaveAccessibleName("Паспорт канатной дороги, стр. 33");
     const [above, link] = [await quote.boundingBox(), await cite.boundingBox()];
     if (!above || !link) throw new Error("Missing quote or link");
     expect(link.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
