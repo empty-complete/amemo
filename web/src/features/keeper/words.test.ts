@@ -65,11 +65,13 @@ test("a run is named by what came out of it, else by how it ended", () => {
     "Остановлено вами",
     "Работа не началась",
   ]);
-  const [first, , empty, , failed] = passes as [Pass, Pass, Pass, Pass, Pass];
+  const [first, , empty, stopped, failed] = passes as [Pass, Pass, Pass, Pass, Pass];
   expect(plain(passLine(t, "ru", first))).toBe("Вчера, 09:15 · 3 мин · 84 тыс. токенов");
   expect(plain(passLine(t, "ru", empty))).toBe("26 декабря, 09:12 · ничего не потрачено");
   // a part of its runs said nothing: the number is the least of it, and it did begin
-  expect(plain(passLine(t, "ru", { ...first, partial: true }))).toContain("не меньше 84 тыс. токенов");
+  const partial = { ...stopped, partial: true };
+  expect(plain(passLine(t, "ru", partial))).toContain("1 мин · ≥ 12 тыс. токенов");
+  expect(plain(passLine(i18n.getFixedT("en"), "en", partial))).toContain("≥ 12K tokens");
   expect(outcome(t, { ...failed, partial: true })).toBe("Работа прервалась");
   const groups: Pass["groups"] = [
     { group: "typos", n: 2 },
@@ -84,7 +86,7 @@ test("his part of a limit is said as sure as it is known", () => {
   // by a key there is no limit, of the other maker nothing is known yet: then the tokens
   expect(plain(weekText(t, "ru", spent))).toBe("890 тыс. токенов за неделю");
   expect(plain(weekText(t, "ru", { ...spent, partial: true }, "openai"))).toBe(
-    "не меньше 890 тыс. токенов за неделю",
+    "≥ 890 тыс. токенов за неделю",
   );
   expect(weekText(t, "ru", { ...spent, runs: 0 }, "claude")).toBe("Пока нет");
   const bars = barsOf(spent, undefined, "claude");

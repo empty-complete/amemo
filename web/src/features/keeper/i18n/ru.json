@@ -199,7 +199,7 @@
     "tokens_other": "{{count}} токенов",
     "tokens_k": "{{n}} тыс. токенов",
     "tokens_m": "{{n}} млн токенов",
-    "from": "не меньше {{tokens}}",
+    "from": "≥ {{tokens}}",
     "reset": "сброс {{day}}",
     "until": {
       "0": "воскресенья",
