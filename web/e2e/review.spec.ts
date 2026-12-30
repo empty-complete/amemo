@@ -51,6 +51,44 @@ async function expectRefusal(page: Page, key: string | null, button: Locator, an
   expect(await response.json()).toMatchObject({ code: "changed" });
 }
 
+// Measure the lines of text, not the extra room that a link gives a finger.
+async function expectValueSpacing(row: Locator, links = 1) {
+  await expect
+    .poll(() =>
+      row.evaluate((el) => {
+        const above = el.querySelector(".need-text > .need-error") ?? el.querySelector("h2");
+        const actions = el.querySelector(":scope > .need-actions");
+        const labels = [...el.querySelectorAll(".need-fact > [data-name]")];
+        const [first, second] = labels.map((label) => label.getBoundingClientRect());
+        if (!above || !actions || !first || !second) return [];
+        return [
+          first.top - above.getBoundingClientRect().bottom,
+          second.top - first.bottom,
+          actions.getBoundingClientRect().top - second.bottom,
+          ...labels.flatMap((label) => {
+            const name = label.parentElement?.querySelector(".news-short");
+            return name ? [name.getBoundingClientRect().top - label.getBoundingClientRect().top] : [];
+          }),
+        ].map(Math.round);
+      }),
+    )
+    .toEqual([12, 12, 12, ...Array(links).fill(0)]);
+}
+
+async function citationTarget(cite: Locator, minimum: number) {
+  await expect(cite).toBeInViewport({ ratio: 0.99 });
+  const link = await cite.boundingBox();
+  if (!link) throw new Error("Missing citation");
+  expect(link.height).toBeGreaterThanOrEqual(minimum);
+  const hits = await cite.evaluate((button) => {
+    const { x, top, bottom, width } = button.getBoundingClientRect();
+    const center = x + width / 2;
+    return [top + 3, bottom - 3].map((y) => button.contains(document.elementFromPoint(center, y)));
+  });
+  expect(hits).toEqual([true, true]);
+  return link;
+}
+
 test("an old bookmark leads to the matching question", async ({ page }) => {
   await page.goto("./review/0194a3c0-0000-7000-8000-000000015000?needs=edit");
   await expect(page).toHaveURL(/\/news\?item=/);
@@ -240,17 +278,11 @@ for (const lang of ["ru", "en"] as const) {
           for (const line of [alert, facts.first(), facts.last(), short, pageNumber]) {
             await expectReadable(line);
           }
-          const link = await cite.boundingBox();
+          await expectValueSpacing(row);
+          const link = await citationTarget(cite, 44);
           const plain = await facts.last().boundingBox();
-          if (!link || !plain) throw new Error("Missing citation or second value");
-          expect(link.height).toBeGreaterThanOrEqual(44);
+          if (!plain) throw new Error("Missing second value");
           expect(plain.y).toBeGreaterThanOrEqual(link.y + link.height - 1);
-          const hits = await cite.evaluate((button) => {
-            const { x, top, bottom, width } = button.getBoundingClientRect();
-            const center = x + width / 2;
-            return [top + 3, bottom - 3].map((y) => button.contains(document.elementFromPoint(center, y)));
-          });
-          expect(hits).toEqual([true, true]);
           const panel = page.locator(".news-document");
           await press(plain.x + plain.width / 2, plain.y + plain.height / 2);
           await expect(panel).toBeHidden();
@@ -407,7 +439,7 @@ test("the last dot before an ellipsis disappears only when the file name is cut"
   await expect(rest).toHaveText("и ещё 3");
 });
 
-test("a document link keeps the line spacing of plain facts and its full tap target", async ({ page }) => {
+test("a document link keeps the same spacing in either order", async ({ page }) => {
   const name = "SP_50.13330.2012_Teplovaya_zaschita_zdaniy.pdf";
   await renameInNeeds(page, "Паспорт канатной дороги", name);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -415,27 +447,14 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   const row = page.locator('[data-question^="refuted:"], [data-question^="two_values:"]').first();
   const facts = row.locator(".need-fact > [data-name]");
   await expect(facts).toHaveCount(2);
-  const gap = () =>
-    facts.evaluateAll(([first, second]) => {
-      if (!first || !second) throw new Error("Missing facts");
-      return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
-    });
-  const firstGap = () =>
-    row.evaluate((el) => {
-      const title = el.querySelector("h2");
-      const first = el.querySelector(".need-fact > [data-name]");
-      if (!title || !first) throw new Error("Missing title or first line");
-      return first.getBoundingClientRect().top - title.getBoundingClientRect().bottom;
-    });
   const cite = row.locator(".news-cite");
-  const plainGap = await firstGap();
-  expect(await gap()).toBeCloseTo(0, 0);
-  expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await expectValueSpacing(row);
+  await citationTarget(cite, 44);
   const short = cite.locator(".news-short");
   await expect(cite).toHaveAccessibleName(`${name} стр. 3`);
   await expect(short.locator(".news-fit[data-cut] > :last-child")).toHaveText(/^SP_.+…,$/);
   expect(await cite.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  const actions = row.locator(".need-actions");
+  const actions = row.locator(":scope > .need-actions");
   expect((await actions.boundingBox())?.y).toBeCloseTo(
     await cite.evaluate((el) => el.getBoundingClientRect().bottom),
     0,
@@ -443,21 +462,60 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   // the name gives way, never the value beside it
   const value = row.locator(".need-fact:has(.news-cite) > [data-name]");
   expect(await value.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-  // The citation can come first. Only two actual links share the shorter target height.
   await page.goto("./news?needs=two_values");
   await expect(facts).toHaveCount(2);
-  expect(await firstGap()).toBeCloseTo(plainGap, 0);
-  const link = await cite.boundingBox();
-  if (!link) throw new Error("Missing first citation");
+  await expectValueSpacing(row);
+  const link = await citationTarget(cite, 44);
   const headingEnd = await row.locator("h2").evaluate((el) => el.getBoundingClientRect().bottom);
   const factsEnd = await row.locator(".need-facts").evaluate((el) => el.getBoundingClientRect().bottom);
-  expect(link.height).toBeGreaterThanOrEqual(44);
   expect(link.y).toBeCloseTo(headingEnd, 0);
-  expect((await short.boundingBox())?.y).toBeCloseTo(link.y, 0);
+  expect((await short.boundingBox())?.y).toBeCloseTo(link.y + 12, 0);
   expect(link.y + link.height).toBeLessThanOrEqual(factsEnd);
   expect((await facts.last().boundingBox())?.y).toBeCloseTo(link.y + link.height, 0);
 });
+
+for (const width of [360, 390]) {
+  test(`a tap on the first answer misses the second citation at ${width}`, async ({ page, isMobile }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("./news?needs=three&refuse=yes");
+    const row = page.locator('[data-question^="refuted:"]');
+    const key = await row.getAttribute("data-question");
+    const cite = row.locator(".news-cite");
+    const first = row.locator(".need-fact > [data-name]").first();
+    const panel = page.locator(".news-document");
+    const press = (x: number, y: number) =>
+      isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    for (const refused of [false, true]) {
+      if (refused) {
+        await expectRefusal(page, key, row.locator(":scope > .need-actions button").last(), "right");
+        await expect(row.getByRole("alert")).toHaveText("Не получилось");
+      }
+      await expectValueSpacing(row);
+      await expectReadable(first);
+      await row.locator("a.need-title").press("Tab");
+      await expect(cite).toBeFocused();
+      await expect(cite).toHaveCSS("outline-style", "solid");
+      const link = await citationTarget(cite, 44);
+      const plain = await first.boundingBox();
+      if (!plain) throw new Error("Missing first value");
+      expect(link.y).toBeGreaterThanOrEqual(plain.y + plain.height);
+      const left = Math.max(plain.x, link.x);
+      const right = Math.min(plain.x + plain.width, link.x + link.width);
+      expect(right).toBeGreaterThan(left);
+      const x = (left + right) / 2;
+      const y = plain.y + plain.height - 3;
+      const hit = await first.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y });
+      expect(hit).toBe(true);
+      await press(x, y);
+      await expect(panel).toBeHidden();
+      await press(link.x + link.width / 2, refused ? link.y + link.height - 3 : link.y + 3);
+      await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect(cite).toBeFocused();
+    }
+  });
+}
 
 for (const brief of [false, true]) {
   test(`a long first word keeps the comma next to the ellipsis (brief: ${brief})`, async ({ page }) => {
@@ -565,11 +623,23 @@ test("a long quote is read whole, and the link to its document stands whole unde
 
 test("each citation opens its own document and Escape returns to its name", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("./news?needs=documents");
+  await page.goto("./news?needs=documents&refuse=yes");
+  const row = page.locator('[data-question^="two_values:"]');
+  const key = await row.getAttribute("data-question");
+  const links = row.locator(".news-cite");
   for (const [name, words] of [
     ["Приказ", "до 12 м/с"],
     ["Памятка", "остановка при 15 м/с"],
   ] as const) {
+    if (name === "Памятка") {
+      await expectRefusal(page, key, row.locator(":scope > .need-actions button").first(), "left");
+      await expect(row.getByRole("alert")).toHaveText("Не получилось");
+      await page.setViewportSize({ width: 360, height: 844 });
+    }
+    await expectValueSpacing(row, 2);
+    const first = await citationTarget(links.first(), 32);
+    const second = await citationTarget(links.last(), 32);
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
     const cite = page.getByRole("button", { name: new RegExp("^" + name) });
     await cite.click();
     const document = page.locator(".news-document");

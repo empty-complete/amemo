@@ -466,6 +466,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       className={inside ? "need need-child" : "need"}
       tabIndex={-1}
       data-question={key}
+      data-cited={citedValues || undefined}
       data-done={done || undefined}
       data-group={group || undefined}
     >

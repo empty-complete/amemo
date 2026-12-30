@@ -666,41 +666,35 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .news-document button {
     min-height: 2.75rem;
   }
+  /* The space below the last line is already in the target or in the plain line beside it. */
+  .need:not(.need-child):has(> .need-text .news-cite) {
+    row-gap: 0;
+  }
   .need-facts:has(.news-cite) {
-    --cite-height: 2.75rem;
     max-height: var(--facts, 5.5rem);
   }
-  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) {
+  /* One 44px target leaves 12px on either side of its text. Give the plain line the other
+     outside space. Two 32px targets share the middle space and need half at each end. */
+  .need[data-cited] .need-fact:not(:has(.news-cite)) {
+    min-height: 2rem;
+  }
+  .need[data-cited] .need-fact:first-child:not(:has(.news-cite)) {
+    align-items: flex-end;
+  }
+  .need[data-cited] .need-facts:has(> :first-child > .news-cite):has(> :last-child > .news-cite) {
     --cite-height: 2rem;
+    padding-block: 0.375rem;
   }
   .need-fact:has(.news-cite),
   .news-cite {
     min-height: var(--cite-height, 2.75rem);
     align-items: center;
   }
-  /* A first link starts at the heading's edge. Its full target ends before the other answer. */
-  .need-facts:has(> :first-child[data-as="value"] > .news-cite) {
-    --below: calc(var(--cite-height) - 1lh);
-  }
-  .need-facts:has(> :first-child[data-as="value"] > .news-cite) > .need-fact {
-    align-items: flex-start;
-  }
-  .need-fact > .news-cite {
-    padding-block-end: var(--below, 0px);
-  }
   .need-fact:has(.news-cite) {
     width: 100%;
   }
   .need-fact[data-as="quote"] > [data-name] {
     flex: 1 0 100%;
-  }
-  /* A link on the second line keeps its text next to the plain line above. */
-  .need-fact:not(:has(.news-cite)) + .need-fact:has(.news-cite) {
-    margin-block-start: calc(-1 * var(--s-sm));
-  }
-  /* The last link already has 12px below its letters for the finger. */
-  .need-facts:has(> :last-child > .news-cite):not(.need-child *, :has(> :nth-last-child(2) > .news-cite)) {
-    margin-block-end: calc(-1 * var(--s-sm));
   }
   .need-child,
   .news-thing {
