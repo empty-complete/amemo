@@ -207,9 +207,9 @@ test("on a phone the tree takes focus without bringing up the keyboard", async (
 test("a new record sees writable crystals in library order and keeps its current place", async () => {
   const inbox = newId("obj");
   db.crystals.push(
-    { id: newId("obj"), name: "Obsidian", main: false, created_at: "" },
-    { id: inbox, name: "Входящие", main: false, purpose: "inbox", created_at: "" },
-    { id: newId("obj"), name: "Каталист", main: false, purpose: "catalyst", created_at: "" },
+    { id: newId("obj"), name: "Obsidian", main: false, created_at: "2026-01-11T09:00:00Z" },
+    { id: inbox, name: "Входящие", main: false, purpose: "inbox", created_at: "2026-01-12T09:00:00Z" },
+    { id: newId("obj"), name: "Каталист", main: false, purpose: "catalyst", created_at: "2026-01-13T09:00:00Z" },
   );
   connectTeam({ role: "reader" });
   await start({ place: { path: "", crystal: inbox } });
