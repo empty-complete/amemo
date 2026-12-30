@@ -8,14 +8,14 @@ import psycopg
 import pytest
 
 import contract
-from amemo import api, binding, bundle, crystals, db, oauth, rights, sync
+from amemo import api, binding, bundle, crystals, db, oauth, review, rights, sync, visibility
 from amemo.agents import hooks
 from amemo.ids import uuid7
 from amemo.service import access, http_find_all, http_rights, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import ORIGIN, V1, fact
-from versions_support import cloud_crystal, twin, write
+from versions_support import cloud_crystal, head, many, twin, write
 
 pytest_plugins = ["test_service_write", "test_cli"]          # the fixtures kb, env, run and start
 
@@ -283,6 +283,66 @@ def test_unfinished_connections_are_only_listed_for_the_person(start, kb):
     listed = contract.check(person.get(f"{V1}/crystals"), "/crystals")
     assert listed["unfinished"] == [{"name": "workshop", "url": "https://workshop.example",
                                      "crystal_name": "Мастерская", "error": "Сбой входа"}]
+
+
+def exchange_counts(remote):
+    return remote["unsent"], remote["rejected"], remote["diverged"]
+
+
+def refuse_unit(kb, remote, *expected):
+    assert sync.queue_units(kb, remote) == 1
+    records, = kb.execute("UPDATE sync_outbox SET state = 'rejected' WHERE remote = %s AND state = 'unsent' "
+                          "RETURNING records", (remote.id,)).fetchone()
+    assert set(records) == set(expected)
+
+
+def divergence(kb, record):
+    item = review.insert_item(kb, "atom", record, head(kb, record)[0], "divergence", changeset_id=None,
+                              details={}, agent=OWNER, at=kb.execute("SELECT now()").fetchone()[0])
+    return item["id"]
+
+
+def test_exchange_counts_follow_the_selected_records_of_this_crystal(kb):
+    team = server_crystal(kb, "team")
+    remote = sync.get(kb, "team")
+    with sync.local_writes(kb):
+        first, retry, known, moved = many(kb, [note(s) for s in ("Рама", "Ось", "Вал", "Опора")], crystal=team)
+        divergence(kb, first)
+        claimed = divergence(kb, known)
+        closed = divergence(kb, retry)
+        kb.execute("UPDATE review_item SET state = 'claimed', claimed_by = %s, claimed_until = now() + interval '1h' "
+                   "WHERE id = %s", (OWNER, claimed))
+        kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s", (closed,))
+    refuse_unit(kb, remote, first, retry, known, moved)
+    kb.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'atom')", (known, remote.id))
+    with sync.local_writes(kb):
+        withdrawn = write(kb, note("Отозвана"), status="deprecated", crystal=team)
+        card = write(kb, {"kind": "document", "label": {"ru": "Смета"}}, crystal=team)
+
+    def counts():
+        return exchange_counts(sync.summary(kb, team))
+
+    assert counts() == (4, 3, 2)
+    with visibility.using([team], atoms=[first, known, withdrawn]):
+        assert counts() == (1, 1, 2)
+    with visibility.using([team], atoms=[retry, card]):
+        assert counts() == (2, 1, 0)
+    with visibility.using([team], atoms=[]):
+        assert counts() == (0, 0, 0)
+    with visibility.using([]):
+        assert counts() == (0, 0, 0)
+
+    # A new attempt supersedes only its own refusal. The old unit still mentions the record taken home.
+    with sync.local_writes(kb):
+        write(kb, note("Новая ось"), record_id=retry)
+    sync.queue_units(kb, remote)
+    home = crystals.main_id(kb)
+    assert api.crystal_move(kb, home, [f"atm:{moved}"], agent=OWNER)["count"] == 1
+    assert counts() == (3, 2, 2)
+    with visibility.using([team, home]):
+        assert counts() == (3, 1, 2)
+    with visibility.using([team], atoms=[retry, card]):
+        assert counts() == (2, 0, 0)
 
 
 def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb, monkeypatch):
