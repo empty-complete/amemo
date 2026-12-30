@@ -475,6 +475,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.frametip[data-cited] {
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 16px));
+}
 
 /* Each right and its crystals share one row beside the choice. */
 .news-access .settings__row {

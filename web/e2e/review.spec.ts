@@ -89,6 +89,32 @@ async function citationTarget(cite: Locator, minimum: number) {
   return link;
 }
 
+async function expectCitationHint(page: Page, row: Locator, name: string) {
+  const hint = page.locator(".frametip[data-whole]");
+  await expect(hint).toHaveText(name);
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveCSS("opacity", "1");
+  await expectReadable(hint);
+  // The hint ignores pointer events, so hit testing alone cannot tell what it covers.
+  await expect
+    .poll(() =>
+      row.evaluate((el) => {
+        const tip = document.querySelector(".frametip[data-whole]")?.getBoundingClientRect();
+        if (!tip?.width || !tip.height) return ["missing hint"];
+        const parts = "h2, .need-error, .need-fact > [data-name], .news-cite, :scope > .need-actions";
+        return [el, ...el.querySelectorAll(parts)]
+          .filter((part) => {
+            const box = part.getBoundingClientRect();
+            return (
+              tip.top < box.bottom && tip.bottom > box.top && tip.left < box.right && tip.right > box.left
+            );
+          })
+          .map((part) => part.className || part.tagName);
+      }),
+    )
+    .toEqual([]);
+}
+
 test("an old bookmark leads to the matching question", async ({ page }) => {
   await page.goto("./review/0194a3c0-0000-7000-8000-000000015000?needs=edit");
   await expect(page).toHaveURL(/\/news\?item=/);
@@ -271,6 +297,7 @@ for (const lang of ["ru", "en"] as const) {
           await expect(cite).toBeInViewport({ ratio: 0.99 });
           await expect(cite).toHaveCSS("outline-style", "solid");
           await expect(cite).toHaveCSS("outline-offset", "-2px");
+          await expectCitationHint(page, row, "Паспорт канатной дороги");
           const short = cite.locator(".news-fit:not([data-cut]) > :first-child");
           const pageNumber = cite.locator(".news-page-number");
           await expect(short).toHaveText("Паспорт…,");
@@ -292,6 +319,37 @@ for (const lang of ["ru", "en"] as const) {
           await page.keyboard.press("Escape");
           await expect(panel).toBeHidden();
           await expect(cite).toBeFocused();
+          await expectCitationHint(page, row, "Паспорт канатной дороги");
+        }
+      });
+
+      test(`the citation hint clears the question at both window edges at ${width}`, async ({ page }) => {
+        const name = "Паспорт канатной дороги от нижней станции до вершины Чайной горы";
+        await renameInNeeds(page, "Паспорт канатной дороги", name);
+        await page.setViewportSize({ width, height: 520 });
+        await page.goto("./news?needs=crowded&refuse=yes");
+        const row = page.locator('[data-question^="refuted:"]').first();
+        const key = await row.getAttribute("data-question");
+        const cite = row.locator(".news-cite");
+        await expectRefusal(page, key, row.locator(":scope > .need-actions button").first(), "left");
+        await expect(row.getByRole("alert")).toHaveText(failed);
+        for (const edge of ["start", "end"] as const) {
+          await row.evaluate(async (el, block) => {
+            el.scrollIntoView({ block });
+            await new Promise<number>(requestAnimationFrame);
+          }, edge);
+          const box = await row.boundingBox();
+          if (!box) throw new Error("Missing question");
+          if (edge === "start") expect(box.y).toBeLessThan(80);
+          else expect(box.y + box.height).toBeGreaterThan(480);
+          await row.locator("a.need-title").press("Tab");
+          await expect(cite).toBeFocused();
+          await expectCitationHint(page, row, name);
+          await page.keyboard.press("Enter");
+          await expect(page.locator(".news-document")).toHaveAccessibleName(name);
+          await page.keyboard.press("Escape");
+          await expect(cite).toBeFocused();
+          await expectCitationHint(page, row, name);
         }
       });
     }
