@@ -24,3 +24,12 @@
 .styles-set__line {
   flex-wrap: wrap;
 }
+/* Row shortens values to one line. The file name and the reason must both be readable. */
+.styles-set__fault {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
