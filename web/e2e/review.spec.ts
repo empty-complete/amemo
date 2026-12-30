@@ -160,7 +160,15 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
       if (!first || !second) throw new Error("Missing facts");
       return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
     });
+  const firstGap = () =>
+    row.evaluate((el) => {
+      const title = el.querySelector("h2");
+      const first = el.querySelector(".need-fact > [data-name]");
+      if (!title || !first) throw new Error("Missing title or first line");
+      return first.getBoundingClientRect().top - title.getBoundingClientRect().bottom;
+    });
   const cite = row.locator(".news-cite");
+  const plainGap = await firstGap();
   expect(await gap()).toBeCloseTo(0, 0);
   expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await cite.locator(".news-short").evaluate((el) => {
@@ -182,8 +190,16 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   // The citation can come first. Only two actual links share the shorter target height.
   await page.goto("./news?needs=two_values");
   await expect(facts).toHaveCount(2);
+  expect(await firstGap()).toBeCloseTo(plainGap, 0);
   expect(await gap()).toBeCloseTo(0, 0);
-  expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  const link = await cite.boundingBox();
+  if (!link) throw new Error("Missing first citation");
+  const headingEnd = await row.locator("h2").evaluate((el) => el.getBoundingClientRect().bottom);
+  const factsEnd = await row.locator(".need-facts").evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(link.height).toBeGreaterThanOrEqual(44);
+  expect(link.y).toBeCloseTo(headingEnd, 0);
+  expect((await short.boundingBox())?.y).toBeCloseTo(link.y, 0);
+  expect(link.y + link.height).toBeLessThanOrEqual(factsEnd);
 });
 
 test("the long name of one document cuts neither value on the line", async ({ page }) => {

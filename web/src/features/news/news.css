@@ -621,15 +621,29 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     min-height: 2.75rem;
   }
   .need-facts:has(.news-cite) {
+    --cite-height: 2.75rem;
     max-height: var(--facts, 5.5rem);
+  }
+  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) {
+    --cite-height: 2rem;
   }
   .need-fact:has(.news-cite),
   .news-cite {
-    min-height: 2.75rem;
+    min-height: var(--cite-height, 2.75rem);
     align-items: center;
   }
-  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) :is(.need-fact, .news-cite) {
-    min-height: 2rem;
+  /* A first link extends below its text, never over the clickable heading. Keep the full target unclipped. */
+  .need-facts:has(> :first-child[data-as="value"] > .news-cite) {
+    --below: calc(var(--cite-height) - 1lh);
+    align-content: flex-start;
+    min-height: var(--cite-height);
+    margin-block-end: min(0px, calc(2lh - var(--cite-height)));
+  }
+  .need-facts:has(> :first-child[data-as="value"] > .news-cite) > .need-fact {
+    align-items: flex-start;
+  }
+  .need-fact > .news-cite {
+    padding-block-end: var(--below, 0px);
   }
   .need-fact:has(.news-cite) {
     width: 100%;
@@ -637,12 +651,12 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .need-fact[data-as="quote"] > [data-name] {
     flex: 1 0 100%;
   }
-  /* The 44px target reaches 12px into a neighbouring plain line. Two links keep separate targets. */
+  /* A plain line can share the space for the finger. Two links keep separate targets. */
   .need-fact:not(:has(.news-cite)) + .need-fact:has(.news-cite) {
     margin-block-start: calc(-1 * var(--s-sm));
   }
   .need-fact:has(.news-cite):has(+ .need-fact):not(:has(+ .need-fact .news-cite)) {
-    margin-block-end: calc(-1 * var(--s-sm));
+    margin-block-end: calc(-1 * var(--below, var(--s-sm)));
   }
   /* The last link already has 12px below its letters for the finger. */
   .need-facts:has(> :last-child > .news-cite):not(.need-child *, :has(> :nth-last-child(2) > .news-cite)) {
