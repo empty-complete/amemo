@@ -218,7 +218,13 @@
   .move-window .modal__bar > .iconbtn {
     width: 2.75rem;
     height: 2.75rem;
+  }
+  .mv__find .iconbtn {
     right: 0;
+  }
+  /* Keep the centre of the usual 32px close button and the full height of the bar. */
+  .move-window .modal__bar > .iconbtn {
+    translate: calc(50% - 16px) calc(16px - 50%);
   }
   .mv__gray,
   .mv__row {
