@@ -432,29 +432,50 @@ async function selectHeading(line: Locator, field: Locator, touch: boolean) {
   await expect(line.locator("mark.q")).toContainText("Комплект");
 }
 
-async function checkPdfFocus(field: Locator, height: number) {
+async function phoneKeyboard(page: Page, height: number, top = 0) {
+  // The keyboard takes part of the layout viewport. Test the actual viewport listeners as well as the
+  // height variable written by React Aria. Each test has its own new page.
+  await page.locator(".modal-overlay:has(> .pick-pdf)").evaluate(
+    (overlay, size) => {
+      const screen = window.visualViewport;
+      if (!screen) throw new Error("Missing visual viewport");
+      for (const [key, value] of Object.entries(size)) {
+        Object.defineProperty(screen, key, { configurable: true, value });
+      }
+      screen.dispatchEvent(new Event("resize"));
+      screen.dispatchEvent(new Event("scroll"));
+      (overlay as HTMLElement).style.setProperty("--visual-viewport-height", `${size.height}px`);
+    },
+    { height, offsetTop: top },
+  );
+}
+
+async function checkPdfFocus(field: Locator, height: number, offset = 0) {
   await expect(field).toBeFocused();
   await expect.poll(() => uncovered(field)).toBe(true);
   await expect(async () => {
-    const { top, bottom, foot, end } = await field.evaluate((el) => {
+    const { start, top, bottom, foot, end } = await field.evaluate((el) => {
       const bar = el.closest(".modal")?.querySelector(".modal__bar");
       const foot = el.closest(".modal")?.querySelector(".modal__foot")?.getBoundingClientRect();
       if (!bar || !foot) throw new Error("Missing window controls");
       const box = el.getBoundingClientRect();
       return {
+        start: bar.getBoundingClientRect().top,
         top: box.top - bar.getBoundingClientRect().bottom,
         bottom: foot.top - box.bottom,
         foot: foot.height,
         end: foot.bottom,
       };
     });
+    expect(start).toBeGreaterThanOrEqual(offset - 1);
     expect(top).toBeGreaterThanOrEqual(-1);
     expect(bottom).toBeGreaterThanOrEqual(-1);
     expect(foot).toBeGreaterThanOrEqual(44);
-    expect(end).toBeLessThanOrEqual(height + 1);
+    expect(end).toBeLessThanOrEqual(offset + height + 1);
     const actions = await field.page().locator(".pick-pdf .modal__foot").evaluate(sourceFoot);
     expect(actions.buttons).toHaveLength(3);
     expect(actions.buttons.every((button) => button.hit && button.whole)).toBe(true);
+    expect(await uncovered(field.page().locator(".pick-pdf .modal__bar > button"))).toBe(true);
   }).toPass({ timeout: WINDOW });
 }
 
@@ -607,10 +628,7 @@ for (const lang of ["ru", "en"] as const) {
         await expect(go).toHaveValue("2");
         await field.focus();
         if (isMobile) {
-          // React Aria's visual viewport shrinks independently of the layout viewport with a phone keyboard.
-          await page.locator(".modal-overlay").evaluate((el) => {
-            (el as HTMLElement).style.setProperty("--visual-viewport-height", "390px");
-          });
+          await phoneKeyboard(page, 390);
           await checkPdfFocus(field, 390);
         }
         const selected = await field.inputValue();
@@ -634,6 +652,83 @@ for (const lang of ["ru", "en"] as const) {
         const sources = page.getByRole("region", { name: ru ? "Источники" : "Sources", exact: true });
         await expect(sources).toContainText(ru ? "стр. файла 1" : "file page 1");
         await expect(sources.locator("q")).toHaveText(selected.slice(0, -1));
+        const again = sources.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+        await expect(again).toBeFocused();
+      });
+
+      test(`PDF fields above the keyboard after rotation in ${theme}`, async ({ page, isMobile }) => {
+        test.skip(!isMobile, "the phone keeps its layout viewport under the keyboard");
+        const ru = lang === "ru";
+        const width = theme === "light" ? 390 : 360;
+        const font = theme === "light" ? "125%" : "150%";
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.addInitScript((mode) => localStorage.setItem("amemo.theme", mode), theme);
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+        await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+        const opener = page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+        await opener.press("Enter");
+        const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+        const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+        await dialog.getByRole("button", { name: /Руководство_МС-1\.pdf/ }).click();
+        const go = dialog.locator(".pdf__goto");
+        const field = dialog.locator(".pick__quote textarea");
+        const zoom = button(ru ? "Крупнее" : "Zoom in");
+        const full = button(ru ? "На весь экран" : "Full screen");
+        await expect(go).toBeVisible({ timeout: 15_000 });
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = size;
+        }, font);
+        await field.fill("Проверка полей с клавиатурой");
+        await button(ru ? "Контекст" : "Context").press("Enter");
+        const inputs = dialog.locator(".pick__edit input");
+        await expect(inputs).toHaveCount(2);
+        const checkInputs = async (height: number, offset: number) => {
+          for (const input of [field, inputs.first(), inputs.last(), go]) {
+            await input.focus();
+            await checkPdfFocus(input, height, offset);
+          }
+        };
+        await phoneKeyboard(page, 275, 32);
+        await checkInputs(275, 32);
+        await field.focus();
+        await page.setViewportSize({ width: 844, height: width });
+        await phoneKeyboard(page, 220, 48);
+        await checkPdfFocus(field, 220, 48);
+        await checkInputs(220, 48);
+        await zoom.focus();
+        await expect.poll(() => uncovered(zoom)).toBe(true);
+        await zoom.tap();
+        await checkInputs(220, 48);
+        await full.focus();
+        await expect.poll(() => uncovered(full)).toBe(true);
+        await full.tap();
+        const screen = dialog.locator(".pdf[data-full]");
+        await go.focus();
+        const checkFull = async (height: number, offset: number) => {
+          await expect(go).toBeFocused();
+          await expect(async () => {
+            const box = await screen.boundingBox();
+            expect(box?.y).toBeCloseTo(offset, 0);
+            expect(box?.height).toBeCloseTo(height, 0);
+            const controls = screen.locator(".pdf__bar :is(input,button):enabled:visible");
+            for (const control of await controls.all()) expect(await uncovered(control)).toBe(true);
+          }).toPass({ timeout: WINDOW });
+        };
+        await checkFull(220, 48);
+        await button(ru ? "Уменьшить" : "Zoom out").tap();
+        await go.focus();
+        await checkFull(220, 48);
+        await phoneKeyboard(page, width);
+        await checkFull(width, 0);
+        await page.keyboard.press("Escape");
+        await expect(screen).toBeHidden();
+        await checkInputs(width, 0);
+        await page.setViewportSize({ width, height: 844 });
+        await phoneKeyboard(page, 844);
+        await checkInputs(844, 0);
+        await button(ru ? "Отмена" : "Cancel").tap();
+        await expect(opener).toBeFocused();
       });
     }
   });

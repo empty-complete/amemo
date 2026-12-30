@@ -1146,22 +1146,43 @@ body:has(.talk) .undo-stack__talk {
   gap: var(--s-2xs);
   overflow-wrap: anywhere;
 }
-@media (max-width: 40rem) {
-  .pick-pdf {
-    --pick-height: calc(min(100dvh, var(--visual-viewport-height, 100dvh)) - var(--s-xl));
-  }
-}
 @media (max-width: 40rem), (pointer: coarse) {
+  .modal-overlay:has(> .pick-pdf),
+  .pick-pdf .pdf[data-full] {
+    --pick-visible: min(100dvh, var(--visual-viewport-height, 100dvh));
+    inset: var(--pick-top, 0px) var(--pick-right, 0px) auto var(--pick-left, 0px);
+    height: var(--pick-visible);
+  }
+  .modal-overlay:has(> .pick-pdf) {
+    grid-template-rows: minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  /* С клавиатурой сначала отдаём полю отступ над окном, затем сокращаем края шапки и футера. */
+  .modal-overlay > .modal.pick-pdf {
+    --pick-height: calc(var(--pick-visible) - clamp(0px, var(--pick-visible) - 25rem, var(--s-xl)));
+    --pick-edge: clamp(var(--s-2xs), var(--pick-visible) - 18rem, var(--pad));
+    max-height: var(--pick-height);
+  }
+  .pick-pdf .modal__foot {
+    padding-bottom: var(--pick-edge);
+  }
   .pick-pdf .modal__bar > .iconbtn,
   .pick-pdf .pdf__bar .iconbtn {
     width: 44px;
     height: 44px;
   }
   .pick-pdf .modal__bar {
+    padding-top: var(--pick-edge);
     align-items: center;
   }
   .pick-pdf .fld {
     font-size: var(--t-body);
+  }
+}
+@media (pointer: coarse) and (width > 44rem) {
+  /* В альбомной ориентации при крупном шрифте оставляем действия в один ряд. */
+  .pick-pdf .modal__foot {
+    --foot-least: min(10.5rem, (100% - 2 * var(--s-xs)) / 3);
   }
 }
 

@@ -162,6 +162,8 @@ function usePdfWindow(pdf: boolean) {
     const bar = modal?.querySelector(".modal__bar");
     const foot = modal?.querySelector(".modal__foot");
     if (!modal || !bar || !foot) return;
+    const overlay = modal.parentElement;
+    const screen = window.visualViewport;
     const reveal = () => {
       const field = document.activeElement;
       if (!field || !body.contains(field) || field.closest("[data-full]")) return;
@@ -171,12 +173,27 @@ function usePdfWindow(pdf: boolean) {
       if (box.bottom > bottom) modal.scrollTop += box.bottom - bottom;
       else if (box.top < top) modal.scrollTop += box.top - top;
     };
+    // React Aria задаёт высоту. С клавиатурой видимая часть экрана может также сдвинуться.
+    const move = () => {
+      if (!screen || !overlay) return;
+      overlay.style.setProperty("--pick-top", `${screen.offsetTop}px`);
+      overlay.style.setProperty("--pick-left", `${screen.offsetLeft}px`);
+      const right = Math.max(0, window.innerWidth - screen.width - screen.offsetLeft);
+      overlay.style.setProperty("--pick-right", `${right}px`);
+      reveal();
+    };
+    move();
+    screen?.addEventListener("scroll", move);
+    screen?.addEventListener("resize", move);
     const resize = new ResizeObserver(reveal);
     for (const el of [modal, bar, body, foot]) resize.observe(el);
     body.addEventListener("focusin", reveal);
     return () => {
       resize.disconnect();
       body.removeEventListener("focusin", reveal);
+      screen?.removeEventListener("scroll", move);
+      screen?.removeEventListener("resize", move);
+      for (const key of ["--pick-top", "--pick-left", "--pick-right"]) overlay?.style.removeProperty(key);
     };
   }, [pdf]);
   return place;
