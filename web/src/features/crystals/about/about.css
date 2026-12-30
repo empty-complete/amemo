@@ -98,6 +98,9 @@
 .about__handover .setgroup {
   margin-top: 0;
 }
+.about__neighbours:has(> .setlist:empty:last-child) {
+  padding-bottom: 0;
+}
 .about__neighbours > .settings__row + .setlist:not(:empty) {
   border-top: 1px solid var(--separator);
 }
