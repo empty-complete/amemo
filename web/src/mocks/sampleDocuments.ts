@@ -1,11 +1,12 @@
 // Documents in the walkthrough never read a local path or send anything to a registry.
 import { HttpResponse, http } from "msw";
-import type { components } from "../api/schema";
+import type { components, operations } from "../api/schema";
 import { db, newId, uploads } from "./db";
 import { bibliography, documentRows, problem, type Row, selected } from "./documents";
 import { writeSample } from "./handlers-d";
 
 type S = components["schemas"];
+type FillRequest = operations["documentFill"]["requestBody"]["content"]["application/json"];
 const searches = new Map<string, S["LookupResults"]>();
 
 function setPlace(id: string, n: number, state: "in_place" | "copy") {
@@ -88,6 +89,24 @@ function job(kind: string, count: number): S["DocJob"] {
     stopped_at: null,
     finished_at: now,
   };
+}
+
+const cardId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function isFillRequest(body: object): body is FillRequest {
+  const ask = "ask" in body ? body.ask : false;
+  const allowed = ["cards", "ask", ask ? "plan" : "preview"];
+  return (
+    typeof ask === "boolean" &&
+    Object.keys(body).every((key) => allowed.includes(key)) &&
+    (!("preview" in body) || typeof body.preview === "boolean") &&
+    (!("plan" in body) || typeof body.plan === "string") &&
+    "cards" in body &&
+    Array.isArray(body.cards) &&
+    body.cards.length > 0 &&
+    body.cards.length <= 40 &&
+    body.cards.every((id: unknown) => typeof id === "string" && cardId.test(id))
+  );
 }
 
 // A checked card offers the field for review. A draft can take a missing field immediately.
@@ -213,20 +232,18 @@ export const handlersSampleDocuments = [
   }),
   http.post("/api/v1/documents/fill", async ({ request }) => {
     if (!db.show) return;
-    const body = (await request.json()) as {
-      cards: string[];
-      ask?: boolean;
-      preview?: boolean;
-      plan?: string;
-    };
-    const { cards, ask } = body;
+    const body: unknown = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return problem(400, "bad_request");
+    if (!isFillRequest(body)) return problem(422, "invalid_request");
+    const cards = [...new Set(body.cards.map((id) => id.toLowerCase()))];
     const files = selected(cards).filter((r) => r.object && r.state !== "not_found");
-    const plan = JSON.stringify(files.map((r) => [r.card, r.object, r.version]));
-    if (!ask) return HttpResponse.json({ files: files.length, ...(body.preview && { plan }) });
-    if (body.plan !== undefined && body.plan !== plan) return problem(409, "fill_changed");
-    const done = files.map((r) => complete(r, "agent", "number-of-pages", String(r.pages ?? 1)));
-    if (cards.length > 1) return HttpResponse.json({ job: job("fill", files.length) });
-    return HttpResponse.json(done[0] ?? { written: [], proposal: null });
+    const plan = JSON.stringify([db.person.agent, cards, files.map((r) => [r.card, r.object, r.version])]);
+    if (!body.ask) return HttpResponse.json({ files: files.length, ...(body.preview && { plan }) });
+    if (!files[0] || (body.plan !== undefined && body.plan !== plan)) return problem(409, "fill_changed");
+    const fill = (row: Row) => complete(row, "agent", "number-of-pages", String(row.pages ?? 1));
+    if (cards.length === 1) return HttpResponse.json(fill(files[0]));
+    for (const row of files) fill(row);
+    return HttpResponse.json({ job: job("fill", files.length) });
   }),
   http.post("/api/v1/documents/lookup", async ({ request }) => {
     if (!db.show) return;
