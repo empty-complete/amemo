@@ -2,7 +2,6 @@
 import { Button } from "@heroui/react";
 import { useTranslation } from "react-i18next";
 import { Window, WindowFoot } from "../../ui/Window";
-import { shownId } from "../settings/identity/api";
 import type { PersonPage } from "./api";
 import { CopyId } from "./CopyId";
 import { PassCard } from "./lazy";
@@ -16,10 +15,10 @@ export function Numbers({ claim }: { claim: Claim }) {
   return (
     <div>
       <p className="people__id">
-        <CopyId id={claim.id}>{t("people.claim.new_id", { id: shownId(claim.id) })}</CopyId>
+        <CopyId id={claim.id} label={t("people.claim.new_id")} />
       </p>
       <p className="people__id">
-        <CopyId id={claim.was}>{t("people.claim.old_id", { id: shownId(claim.was) })}</CopyId>
+        <CopyId id={claim.was} label={t("people.claim.old_id")} />
       </p>
     </div>
   );

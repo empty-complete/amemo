@@ -15,7 +15,6 @@ import { dayText } from "../../ui/format";
 import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
-import { shownId } from "../settings/identity/api";
 import { settingsWindow, teamOf } from "../settings/store";
 import {
   apart,
@@ -358,7 +357,7 @@ function Body({ p }: { p: Page }) {
             </p>
           ) : (
             <p key={id.id} className="people__id">
-              <CopyId id={id.id}>{t("people.id", { id: shownId(id.id) })}</CopyId>
+              <CopyId id={id.id} label={t("people.id")} />
               {id.by && p.ids.filter((x) => !x.until).length > 1 && (
                 <span className="people__muted"> · {t("people.by", { crystal: id.by })}</span>
               )}
