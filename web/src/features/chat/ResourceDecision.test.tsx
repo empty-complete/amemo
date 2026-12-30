@@ -287,20 +287,31 @@ test("время вопроса о ключе прошло: задача сей�
   expect(await screen.findByText("Сейчас спросит")).toBeVisible();
 });
 
-test("лимит сбросится позже срока задачи: так и сказано, остаются только ключ и остановка", async () => {
-  await renderWithApp(
-    <ResourceDecision
-      job={job(
-        { ...question, waiting: "subscription", retry: at(25, 9, 0, 0), late: true },
-        "waiting_budget",
-      )}
-      refresh={() => {}}
-    />,
-  );
-  const text = "Лимит модели кончился, обновится 25 декабря в 09:00 после срока задачи";
+test.each([
+  [at(25, 9, 0, 0), "Лимит модели кончился, вернётся 25 декабря в 09:00. Столько amemo не ждёт."],
+  [undefined, "Лимит модели кончился. amemo не будет ждать, пока он вернётся."],
+] as const)("amemo не ждёт лимита, остаются только ключ и остановка: %s", async (retry, text) => {
+  const proposal = { ...question, waiting: "subscription" as const, retry, late: true };
+  await renderWithApp(<ResourceDecision job={job(proposal, "waiting_budget")} refresh={() => {}} />);
   expect(await screen.findByText(text)).toBeInTheDocument();
   expect(screen.getByRole("button", PAY)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+});
+
+test.each([
+  ["ru", 2027, "Лимит Claude кончился, вернётся 1 января в 09:00. Столько amemo не ждёт."],
+  ["en", 2027, "Claude limit used up. It resets on January 1 at 09:00. amemo won’t wait that long."],
+  ["en", 2028, "Claude limit used up. It resets on January 1, 2028 at 09:00. amemo won’t wait that long."],
+] as const)("у ближайшего января год не нужен, у дальнего нужен: %s %i", async (language, year, text) => {
+  await i18n.changeLanguage(language);
+  const steps = [refusedStep("claude-code", "provider_limit")];
+  const retry = new Date(year, 0, 1, 9).getTime() / 1000;
+  const proposal = { ...question, waiting: "subscription" as const, retry, late: true };
+  await renderWithApp(
+    <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText(text)).toBeVisible();
 });
 
 test("ключ уже выбран для задачи: ожидание не предлагает его снова", async () => {

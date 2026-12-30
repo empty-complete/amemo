@@ -1,5 +1,5 @@
 import type { components } from "../../api/schema";
-import { dayText } from "../../ui/format";
+import { dayText, soonDay } from "../../ui/format";
 import { clientName } from "./api";
 
 export type DialogueJob = components["schemas"]["CatalystJob"];
@@ -101,7 +101,8 @@ export function when(t: T, language: string, seconds: number, now = Date.now(), 
   if (days === 1) return t("dialogue.resource.when_tomorrow", { time });
   return t("dialogue.resource.when_date", {
     time,
-    date: dayText(at, language),
+    // A reset in the next few weeks is unambiguous even across New Year.
+    date: limit && days < 30 ? soonDay(at, language) : dayText(at, language),
   });
 }
 
