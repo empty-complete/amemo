@@ -1194,7 +1194,8 @@ async function fakeTeam(
     id: teamId(i),
     name: NAMES[i] ?? `Команда ${i}`,
     main: false,
-    atoms: 12 + i,
+    atoms: s.atoms ?? 12 + i,
+    ...(s.atoms_all == null ? {} : { atoms_all: s.atoms_all }),
     created_at: "2026-12-14T09:00:00Z",
     remote: remoteOf(s),
   }));
@@ -1683,32 +1684,141 @@ const V_LAB = { id: teamId(0), name: NAMES[0] };
 const V_FIELD = { id: teamId(1), name: NAMES[1] };
 const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOString();
 
+// One live cloud row per entry, with one personal copy each. An equal copy is still independent.
+// The actions count personal copies, so summing their counts would not work in the general case.
+const copies = (count, state) => Array(count).fill(state);
+const cloudRecords = () => [
+  ...copies(375, "same"),
+  ...copies(20, "newer"),
+  ...copies(3, "mine_newer"),
+  ...copies(7, "sets_only"),
+  ...copies(5, "look"),
+  ...copies(2, "kept"),
+  "equal",
+];
+const cloudCards = () => [...copies(300, "changed"), ...copies(12, "newer"), ...copies(3, "look")];
+
+async function summaryRoutes(page, records, cards) {
+  const atoms = records.length;
+  const [cloud] = await fakeTeam(page, {
+    states: [{ state: "in_sync", role: "member", atoms, atoms_all: atoms + cards.length }],
+  });
+  const kinds = { note: atoms, document: cards.length };
+  await kindsMock(page, cloud.id, ["decision", "deviation", "question", "note"], kinds);
+  let last = null;
+  /** @returns {import("../src/api/schema").components["schemas"]["CrystalVersions"]} */
+  const summary = () => {
+    const counts = { same: 0, newer: 0, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 0 };
+    for (const row of records) counts[row]++;
+    const shared = records.filter((row) => row !== "equal").length;
+    const documents = { changed: 0, newer: 0, look: 0 };
+    for (const card of cards) documents[card]++;
+    if (documents.look) {
+      documents.look_cards = ["Журнал замеров", "Схема мачты", "Паспорт датчика"].map((label, i) => ({
+        ref: `atm:${VREV(320 + i)}`,
+        label,
+      }));
+    }
+    return {
+      crystal: V_LAB,
+      running: last?.action ?? null,
+      done: last?.done ?? 0,
+      total: records.length,
+      shared,
+      counts,
+      documents,
+      stamp: last ? "stamp-2" : "stamp-1",
+      synced_at: cloud.remote.synced_at,
+      later: false,
+      last,
+      exposes: { chats: [], catalyst: false },
+    };
+  };
+  const path = `/api/v1/crystals/${cloud.id}/versions`;
+  await page.route(
+    (u) => u.pathname === path,
+    (route) => {
+      const request = route.request();
+      if (teamPageRead(request)) return json(route, summary());
+      if (request.method() !== "POST") return route.fallback();
+      const { action, stamp } = request.postDataJSON();
+      const before = summary();
+      if (last || action !== "update" || stamp !== before.stamp) {
+        return route.fulfill(problemJson(409, "stamp_stale"));
+      }
+      // The size of the run stays fixed at the click. By the next read six copies are up to date.
+      const total = before.counts.newer;
+      const started = {
+        action,
+        state: "running",
+        done: 0,
+        skipped: 0,
+        total,
+        changeset_id: null,
+        pairing: null,
+      };
+      for (let i = 0; i < 6; i++) records[records.indexOf("newer")] = "same";
+      last = { ...started, done: 6, changeset_id: VREV(650) };
+      return json(route, started, 202);
+    },
+  );
+  return { path, initial: summary(), kinds };
+}
+
 // Only this invented crystal needs kinds here. Wait for both reads and the member's read-only list.
 async function openTeamSummary(page) {
-  await kindsMock(page, V_LAB.id, ["decision", "deviation", "question", "note"]);
+  const sample = await summaryRoutes(page, cloudRecords(), cloudCards());
   const read = (matches) =>
     page.waitForResponse((r) => teamPageRead(r.request()) && matches(new URL(r.url())));
   const show = async () => {
-    await openTeamStorage(page);
-    await page.locator(`[data-to="storage/c-${V_LAB.id}"]`).click();
+    const listed = (await openTeamStorage(page)).find((c) => c.id === V_LAB.id);
+    expect(listed).toMatchObject({
+      name: V_LAB.name,
+      atoms: sample.initial.total,
+      atoms_all: sample.initial.total + sample.kinds.document,
+      remote: { synced_at: sample.initial.synced_at },
+    });
+    const button = page.locator(`[data-to="storage/c-${V_LAB.id}"]`);
+    await expect(button).toHaveAccessibleName(V_LAB.name);
+    await expect(button).toHaveAccessibleDescription(new RegExp(`\\b${listed.atoms}\\b`));
+    await button.click();
   };
-  const [kinds, vocab] = await Promise.all([
+  const [kinds, vocab, versions] = await Promise.all([
     read(
       (u) => u.pathname === `/api/v1/crystals/${V_LAB.id}/kinds` && u.searchParams.get("counts") === "true",
     ),
     read((u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === V_LAB.id),
+    read((u) => u.pathname === sample.path),
     show(),
   ]);
   expect(kinds.status()).toBe(200);
   expect(vocab.status()).toBe(200);
-  expect((await kinds.json()).crystal).toBe(V_LAB.id);
+  expect(await kinds.json()).toMatchObject({ crystal: V_LAB.id, counts: sample.kinds });
   expect(await vocab.json()).toContainEqual(expect.objectContaining({ code: "note" }));
+  expect(versions.status()).toBe(200);
+  const initial = await versions.json();
+  expect(initial).toEqual(sample.initial);
+  expect(initial).toMatchObject({ total: 413, shared: 412, counts: { equal: 1, newer: 20 } });
+  expect(initial.documents).toMatchObject({ changed: 300, newer: 12, look: 3 });
+  expect(initial.documents.look_cards).toHaveLength(initial.documents.look);
   const row = page.locator(`[data-team-crystal="${V_LAB.id}"]`);
   const excluded = row.locator(".settings__row", { hasText: t("storage.kinds") });
   await expect(excluded.locator(".setvalue")).toHaveText(/\S+/);
   await expect(row.locator(".setfault")).toHaveCount(0);
   const lines = row.getByRole("group", { name: t("versions.summary.title", { crystal: V_LAB.name }) });
-  return { row, lines };
+  const line = (label) => row.locator(".settings__row", { has: page.getByText(label, { exact: true }) });
+  const records = line(t("storage.records"));
+  await expect(records.locator(".setvalue")).toHaveText(String(initial.total));
+  const more = lines.getByRole("button", { name: t("versions.summary.open"), exact: true });
+  await more.waitFor();
+  const expand = async () => {
+    await more.click();
+    await expect(lines.getByText(t("versions.summary.shared", { count: initial.shared }))).toBeVisible();
+    for (const [part, count] of Object.entries(initial.counts)) {
+      await expect(line(t(`versions.summary.${part}`)).locator(".setvalue")).toHaveText(String(count));
+    }
+  };
+  return { row, lines, line, expand };
 }
 
 const ANNA_V = { name: "Анна", others: false };
@@ -3779,65 +3889,17 @@ const scenes = {
   },
   // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
   async "65-versions-summary"(page) {
-    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
-    let running = null;
-    let doneN = 0;
-    await page.route(
-      (u) => u.pathname.endsWith(`/api/v1/crystals/${V_LAB.id}/versions`),
-      (route) => {
-        if (route.request().method() === "POST") {
-          running = "update";
-          doneN = 6;
-          return json(
-            route,
-            {
-              action: "update",
-              state: "running",
-              done: 0,
-              skipped: 0,
-              total: 20,
-              changeset_id: null,
-              pairing: null,
-            },
-            202,
-          );
-        }
-        return json(route, {
-          crystal: V_LAB,
-          running,
-          done: doneN,
-          total: 812,
-          shared: 412,
-          counts: { same: 380, newer: 20, mine_newer: 3, sets_only: 7, look: 5, kept: 2, equal: 1 },
-          stamp: "stamp-1",
-          synced_at: V_AT(1),
-          later: false,
-          // the run is read from the summary: the running one, its total fixed at the click
-          last: running
-            ? {
-                action: "update",
-                state: "running",
-                done: doneN,
-                skipped: 0,
-                total: 20,
-                changeset_id: null,
-                pairing: null,
-              }
-            : null,
-          exposes: { chats: [], catalyst: false },
-        });
-      },
-    );
-    const { row, lines } = await openTeamSummary(page);
-    const more = lines.getByRole("button", { name: t("versions.summary.open") });
-    await more.waitFor();
+    const { lines, line, expand } = await openTeamSummary(page);
     await shot(page, "65-versions-summary-line");
-    await more.click();
-    const newer = lines.locator(".settings__row", { hasText: t("versions.summary.newer") });
-    await newer.waitFor();
+    await expand();
     await shot(page, "65-versions-summary");
-    await newer.getByRole("button").click();
-    await row.locator(".vsum__run").waitFor();
+    const newer = line(t("versions.summary.newer"));
+    await newer.getByRole("button", { name: t("versions.summary.update"), exact: true }).click();
+    const progress = lines.getByRole("status");
+    await expect(progress).toHaveText(t("versions.summary.running_update", { done: 6, total: 20 }));
+    await expect(newer.locator(".setvalue")).toHaveText("14");
+    await expect(line(t("versions.summary.same")).locator(".setvalue")).toHaveText("381");
+    await progress.scrollIntoViewIfNeeded();
     await shot(page, "65-versions-summary-running");
   },
   // 66. one way to show an author: a person, her agent (the «агент» bubble), a model alone and the Catalyst side by side
@@ -6691,7 +6753,7 @@ async function teamWorkRecords(page) {
   return teamWorkMade;
 }
 
-async function kindsMock(page, crystal, allowed) {
+async function kindsMock(page, crystal, allowed, counts) {
   // the made-up cloud crystal has no ontology on this service: its kinds are those of the main crystal
   await page.route(
     (u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === crystal,
@@ -6719,7 +6781,9 @@ async function kindsMock(page, crystal, allowed) {
         changed_at: null,
         upgraded_at: null,
         defaults: { allowed: ["decision", "deviation", "question", "note"], personal: ["person"] },
-        counts: { decision: 14, deviation: 3, question: 6, note: 41 },
+        ...(url.searchParams.get("counts") === "true"
+          ? { counts: counts ?? { decision: 14, deviation: 3, question: 6, note: 41 } }
+          : {}),
       });
     },
   );
