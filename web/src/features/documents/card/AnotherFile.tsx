@@ -1,6 +1,6 @@
-// «Ещё файл» for a card without a file, and beside «Это другой файл.» of «Указать» (literature 6.5, 6.10). The file
-// comes as by «Добавить» (POST /documents/add: a ticket of the native dialog in the app, the bytes in a browser) and
-// then joins the card (POST /documents/{card}/files). Nothing is copied.
+// «Ещё файл» for a card without a file, and beside «Это другой файл» of «Указать» (literature 6.5, 6.10).
+// The file comes through POST /documents/add by ticket, path or bytes, then joins the card through
+// POST /documents/{card}/files. Nothing is copied.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -97,17 +97,13 @@ export function AnotherFile({
     );
   return (
     <>
-      {known && <p role="alert">{t("docs.file.other")}</p>}
-      {onChoose ? (
-        <div className="file-block__do">
-          <button type="button" className="smallbtn" disabled={add.isPending} onClick={onChoose}>
-            {t("docs.file.choose")}
-          </button>
-          {button}
-        </div>
-      ) : (
-        button
+      {known && <span role="alert">{t("docs.file.other")}</span>}
+      {onChoose && (
+        <button type="button" className="smallbtn" disabled={add.isPending} onClick={onChoose}>
+          {t("docs.file.choose")}
+        </button>
       )}
+      {button}
       {oldApp && <p role="status">{t("docs.old_app")}</p>}
       {add.error && <p role="alert">{errorText(add.error, t("chat.offline"))}</p>}
     </>

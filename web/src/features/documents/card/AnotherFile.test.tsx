@@ -158,7 +158,7 @@ test("after a wrong file one can choose the right file without attaching the wro
   expect(sent).toEqual([]);
 });
 
-test("«Это другой файл.»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
+test("«Это другой файл»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
   const sent = way(added, { found: 5, total: 6 });
   await renderWithApp(<FileBlock o={object(OLD, "not_found")} owner />);
   const user = userEvent.setup();

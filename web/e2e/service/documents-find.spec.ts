@@ -1,6 +1,6 @@
 // lit-9: a file that moved. «Указать файл» opens the path field; «Указать» with a file of other
-// bytes answers «Это другой файл.», and «Ещё файл» adds that file to the card; «Найти» with the folder it moved to
-// binds it: «Найдено 1 из 1». «Проверить файлы» under «Ещё» answers «Не найдено: … · Изменилось: …».
+// bytes answers «Это другой файл», and «Ещё файл» adds that file to the card. «Найти» with the folder
+// it moved to binds it: «Найдено 1 из 1». «Проверить файлы» under «Ещё» checks the files.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -44,11 +44,11 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   writeFileSync(other, pdf("Another survey"));
   await block.getByLabel("Путь").fill(other);
   await block.getByRole("button", { name: "Указать", exact: true }).click();
-  await expect(block.getByText("Это другой файл.")).toBeVisible();
+  await expect(block.getByText("Это другой файл", { exact: true })).toBeVisible();
   // the same press goes on: that file joins the card as another file of the same work
   await block.getByRole("button", { name: "Ещё файл" }).click();
   await expect(block.getByText("Файл добавлен")).toBeVisible();
-  await expect(block.getByText("Это другой файл.")).toHaveCount(0);
+  await expect(block.getByText("Это другой файл", { exact: true })).toHaveCount(0);
 
   // The other file is attached, but the original is still missing.
   await expect(block.getByText("Файл не найден", { exact: true })).toBeVisible();

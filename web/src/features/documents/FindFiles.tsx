@@ -96,7 +96,7 @@ export function FindFiles({
   if (other && card)
     return (
       <div className="file-block__find">
-        <div className="file-block__do">
+        <div className="file-missing">
           <AnotherFile
             card={card}
             known={locate.variables}
