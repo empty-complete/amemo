@@ -81,17 +81,37 @@ export function useReading(
     if (!notice) return;
     // Move off the old answer before another Enter can choose a newly displayed value.
     const review = () => {
+      if (focus.current !== "notice" || !activeSheet(sheet)) return;
       focus.current = null;
-      if (activeSheet(sheet)) notice.focus();
+      notice.focus();
+      if (document.activeElement !== notice) focus.current = "notice";
     };
-    // Settings can restore the same button after its answer has changed underneath them.
-    if (covered()) {
-      sheet.addEventListener("focusin", review, { once: true });
-      return () => sheet.removeEventListener("focusin", review);
+    // Settings may still be leaving when the page redraws. Keep the notice pending until the
+    // window and the question are both active, including restoration of the old answer.
+    const active = document.activeElement;
+    const overlay = covered() || sheet.closest("[inert]");
+    if (!overlay && active !== document.body && !sheet.contains(active)) {
+      focus.current = null;
+      return;
     }
-    if (document.hasFocus() || !sheet.contains(document.activeElement)) return review();
-    window.addEventListener("focus", review, { once: true });
-    return () => window.removeEventListener("focus", review);
+    review();
+    if (!focus.current) return;
+    const observer = overlay ? new MutationObserver(review) : undefined;
+    observer?.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["inert"],
+    });
+    sheet.addEventListener("focusin", review);
+    window.addEventListener("focus", review);
+    document.addEventListener("visibilitychange", review);
+    return () => {
+      observer?.disconnect();
+      sheet.removeEventListener("focusin", review);
+      window.removeEventListener("focus", review);
+      document.removeEventListener("visibilitychange", review);
+    };
   });
 
   const open = (place: Place, by: HTMLElement, ref = "") => {

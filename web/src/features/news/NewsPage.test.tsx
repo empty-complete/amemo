@@ -369,7 +369,7 @@ test.each(["list", "comparison"])("an answer elsewhere leaves the inactive %s al
   }
 });
 
-test("the changed value moves focus off the answer when the window becomes active again", async () => {
+test.each(["list", "comparison"])("the changed value moves focus off the %s answer on return", async (entry) => {
   needsMock.show("two_values");
   const row = needsMock.rows[0] as Need;
   const next = structuredClone(row);
@@ -380,15 +380,22 @@ test("the changed value moves focus off the answer when the window becomes activ
   const phone = phoneWindow();
   try {
     const user = userEvent.setup();
-    const { client } = await renderWithApp(<Values item={row.key} />, "/news");
+    const list = entry === "list";
+    const { client } = await renderWithApp(list ? <NewsPage /> : <Values item={row.key} />, "/news");
     await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
     const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
-    const answer = within(panel).getByRole("button", { name: "Верно это" });
-    answer.focus();
+    const answer = within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
+    expect(await within(panel).findByRole("button", { name: "Следующая страница" })).toBeEnabled();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(answer).toHaveFocus();
     phone.active.mockReturnValue(false);
     needsMock.rows = [next];
     await act(() => client.refetchQueries({ queryKey: ["needs"] }));
     const notice = await within(panel).findByRole("alert");
+    expect(document.activeElement).toBe(answer);
+    window.dispatchEvent(new Event("focus"));
     expect(document.activeElement).toBe(answer);
     phone.active.mockReturnValue(true);
     window.dispatchEvent(new Event("focus"));
@@ -464,17 +471,23 @@ for (const entry of ["list", "comparison"]) {
     const answers = screen.getAllByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
     const answer = answers[0];
     if (!answer) throw new Error("Missing answer");
-    await user.click(answer);
-    const message = await screen.findByText(
-      why === "version"
-        ? "Вопрос и источник изменились. Сверьте значения заново."
-        : "Вопрос изменился. Прежнего источника больше нет.",
-    );
-    expect(message).toHaveFocus();
-    expect(panel).not.toBeInTheDocument();
-    expect(screen.getAllByRole("alert")).toEqual([message]);
-    await user.keyboard("{Enter}");
-    expect(sent).toEqual([row.key]);
+    // Removing the focused answer in jsdom also resets hasFocus, even in an active window.
+    const active = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await user.click(answer);
+      const message = await screen.findByText(
+        why === "version"
+          ? "Вопрос и источник изменились. Сверьте значения заново."
+          : "Вопрос изменился. Прежнего источника больше нет.",
+      );
+      expect(message).toHaveFocus();
+      expect(panel).not.toBeInTheDocument();
+      expect(screen.getAllByRole("alert")).toEqual([message]);
+      await user.keyboard("{Enter}");
+      expect(sent).toEqual([row.key]);
+    } finally {
+      active.mockRestore();
+    }
   });
 }
 
