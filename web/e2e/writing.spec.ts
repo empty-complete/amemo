@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { column, openColumn } from "./frame";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 import { openPlace } from "./settings";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
@@ -276,28 +277,139 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
   await expect(page.locator(".rec__page--still")).toHaveCount(0);
 });
 
-test("в окне источника одна кнопка сохраняет ширину, три делят строку или переносятся", async ({ page }) => {
-  await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
-  await page.getByRole("button", { name: "Все поля" }).click();
-  await page.getByRole("button", { name: "Добавить источник" }).click();
-  const dialog = page.getByRole("dialog", { name: "Источник" });
-  const buttons = dialog.locator(".modal__foot > button");
-  await expect(buttons).toHaveCSS("width", "168px");
-  await dialog.getByRole("button", { name: /Наблюдения_ноябрь\.xlsx/ }).click();
-  await expect(buttons).toHaveCount(3);
-  await page.evaluate(async () => void (await document.fonts.ready));
-  // At 360 px «Другой файл» needs more than a third. The first pair shares a row and «Добавить» gets its own.
-  for (const [width, expected] of [
-    [1024, [168, 168, 168]],
-    [390, [114, 114, 114]],
-    [360, [160, 160, 328]],
-  ] as const) {
-    await page.setViewportSize({ width, height: 844 });
-    await expect
-      .poll(() => buttons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width)))
-      .toEqual(expected);
-  }
-});
+function sourceFoot(foot: Element) {
+  const css = getComputedStyle(foot);
+  const box = foot.getBoundingClientRect();
+  const px = Number.parseFloat;
+  const left = box.left + px(css.paddingLeft);
+  const right = box.right - px(css.paddingRight);
+  const buttons = Array.from(foot.querySelectorAll("button"), (button) => {
+    const style = getComputedStyle(button);
+    const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const label = range.getBoundingClientRect();
+    const start = px(style.paddingLeft) + px(style.borderLeftWidth);
+    const end = px(style.paddingRight) + px(style.borderRightWidth);
+    const middle = (label.top + label.bottom) / 2;
+    const whole =
+      label.width > 0 &&
+      label.left >= left + start - 1 &&
+      label.right <= right - end + 1 &&
+      label.top >= top &&
+      label.bottom <= bottom &&
+      [...range.getClientRects()].every((rect) => rect.top < middle && rect.bottom > middle);
+    const center = left + width / 2;
+    const hit = [top + 3, bottom - 3].every((y) => button.contains(document.elementFromPoint(center, y)));
+    return { left, right, top, bottom, width, height, whole, hit, needed: start + label.width + end };
+  });
+  const fits = box.left >= -1 && box.right <= innerWidth + 1 && foot.scrollWidth <= foot.clientWidth + 1;
+  return { buttons, left, right, gap: px(css.columnGap), rowGap: px(css.rowGap), fits };
+}
+
+async function checkSourceFoot(foot: Locator, width: number, touch: boolean, count: 1 | 3) {
+  const narrow = width <= 704;
+  await expect(async () => {
+    const { buttons, left, right, gap, rowGap, fits } = await foot.evaluate(sourceFoot);
+    expect(fits).toBe(true);
+    expect(buttons).toHaveLength(count);
+    const [cancel, other, add] = buttons;
+    if (!cancel) throw new Error("Missing Cancel");
+    const room = right - left;
+    expect(gap).toBe(8);
+    for (const button of buttons) {
+      expect(button.whole).toBe(true);
+      expect(button.hit).toBe(true);
+      expect(button.height).toBeGreaterThanOrEqual(narrow || touch ? 44 : 32);
+      expect(button.left).toBeGreaterThanOrEqual(left - 1);
+      expect(button.right).toBeLessThanOrEqual(right + 1);
+      if (!narrow || count === 1) expect(button.width).toBeCloseTo(Math.max(168, button.needed), 0);
+    }
+    if (!other || !add) {
+      expect(cancel.right).toBeCloseTo(right, 0);
+      return;
+    }
+    expect(other.top).toBeCloseTo(cancel.top, 0);
+    expect(other.left - cancel.right).toBeCloseTo(gap, 0);
+    expect(other.width).toBeCloseTo(cancel.width, 0);
+    expect(add.right).toBeCloseTo(right, 0);
+    const third = (room - 2 * gap) / 3;
+    const widest = Math.max(...buttons.map((button) => button.needed));
+    const wrapped = add.top > cancel.top + 1;
+    // At a fractional pixel boundary either layout can be correct after rounding.
+    if (!narrow || Math.abs(widest - third) > 0.5) expect(wrapped).toBe(narrow && widest > third);
+    if (narrow) expect(cancel.left).toBeCloseTo(left, 0);
+    if (wrapped) {
+      expect(other.right).toBeCloseTo(right, 0);
+      expect(add.top - other.bottom).toBeCloseTo(rowGap, 0);
+      expect(add.width).toBeCloseTo(room, 0);
+    } else {
+      expect(add.top).toBeCloseTo(cancel.top, 0);
+      expect(add.left - other.right).toBeCloseTo(gap, 0);
+      expect(add.width).toBeCloseTo(cancel.width, 0);
+    }
+  }).toPass({ timeout: WINDOW });
+}
+
+for (const lang of ["ru", "en"] as const) {
+  test.describe(`source picker in ${lang}`, () => {
+    if (lang === "en") test.use({ locale: "en-US", storageState: stillProfile(MOCK_APP) });
+
+    test("the PDF and sheet keep the footer readable at every width", async ({ page, isMobile }) => {
+      const ru = lang === "ru";
+      const labels = ru ? ["Отмена", "Другой файл", "Добавить"] : ["Cancel", "Another file", "Add"];
+      await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+      await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+      await page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" }).click();
+      const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+      const foot = dialog.locator(".modal__foot");
+      const buttons = foot.locator(":scope > button");
+      await expect(buttons).toHaveCount(1);
+      await expect(buttons).toHaveAccessibleName(ru ? "Отмена" : "Cancel");
+      for (const width of [360, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkSourceFoot(foot, width, isMobile, 1);
+      }
+      for (const [file, preview] of [
+        [/Руководство_МС-1\.pdf/, ".pdf__inner canvas"],
+        [/Наблюдения_ноябрь\.xlsx/, ".sheet tbody td"],
+      ] as const) {
+        await dialog.getByRole("button", { name: file }).click();
+        await expect(dialog.locator(preview).first()).toBeVisible({ timeout: 15_000 });
+        await expect(buttons).toHaveCount(3);
+        for (const [i, label] of labels.entries()) {
+          await expect(buttons.nth(i)).toHaveAccessibleName(label);
+          await expect(buttons.nth(i)).toHaveText(label, { useInnerText: true });
+          await expect(buttons.nth(i)).toBeEnabled();
+          await expect(buttons.nth(i)).toHaveCSS("border-top-width", "1px");
+        }
+        await page.evaluate(async () => void (await document.fonts.ready));
+        for (const width of [1440, 1024, 390, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          await checkSourceFoot(foot, width, isMobile, 3);
+          await dialog.evaluate((el) => {
+            const modal = el.closest(".modal");
+            if (modal) modal.scrollTop = modal.scrollHeight;
+          });
+          const field = dialog.locator(".pick__quote textarea, .pick__row input");
+          await expect(field).toBeInViewport({ ratio: 0.99 });
+          expect(await uncovered(field)).toBe(true);
+          const inputEnd = await field.evaluate((el) => el.getBoundingClientRect().bottom);
+          const footTop = await foot.evaluate((el) => el.getBoundingClientRect().top);
+          expect(inputEnd).toBeLessThanOrEqual(footTop + 1);
+        }
+        await buttons.first().press("Tab");
+        await expect(buttons.nth(1)).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(buttons.last()).toBeFocused();
+        await buttons.nth(1).click();
+        await expect(buttons).toHaveCount(1);
+      }
+      await buttons.first().click();
+      await expect(dialog).toBeHidden();
+    });
+  });
+}
 
 test("запись по шаблону пакета с источником-таблицей", async ({ page, isMobile }) => {
   test.skip(isMobile, "протяжка по ячейкам — мышью");
