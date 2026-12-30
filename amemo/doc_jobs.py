@@ -258,8 +258,12 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                 cursor, ok = _fill_step(conn, ctx, job_id, params, cursor)
             else:
                 cursor, ok = step(conn, ctx, params or {}, cursor)
-        except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
-            if isinstance(cursor, dict):        # такой курсор сам не идёт дальше: шаг спрашивают ещё раз, но не вечно
+        except Exception as exc:        # noqa: BLE001 — сбой одного шага не останавливает очередь
+            if kind == "fill" and isinstance(cursor, dict) and "sending" in cursor:
+                # This runner only observed a reservation. The sender may already have committed a new cursor.
+                log.warning("cannot check fill reservation for job %s, will retry: %s", job_id, type(exc).__name__)
+                ok = WAIT
+            elif isinstance(cursor, dict):      # такой курсор сам не идёт дальше: шаг спрашивают ещё раз, но не вечно
                 if fell + 1 >= FALLS:
                     log.warning("the job %s fell %s times in a row and is ended", kind, FALLS, exc_info=True)
                     conn.execute("UPDATE doc_job SET state = 'failed', finished_at = %s WHERE id = %s",
