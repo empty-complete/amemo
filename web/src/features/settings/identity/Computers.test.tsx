@@ -118,7 +118,7 @@ test("a computer name cannot end the quote or supply the code in the row or pass
   }
 });
 
-test("«Повторить» on a row that waits closes the access again; a crystal that cannot is named", async () => {
+test("a confirmed retry leaves only the instruction for a detached crystal", async () => {
   const user = userEvent.setup();
   const sent: unknown[] = [];
   server.use(
@@ -144,6 +144,43 @@ test("«Повторить» on a row that waits closes the access again; a crys
   expect(await screen.findByText("Склад: закройте доступ на его сервере")).toBeInTheDocument();
   // the password is not asked: nothing but the window goes
   expect(sent).toEqual([{ key: KEY("e"), body: { window: expect.any(String) } }]);
+});
+
+test("an unknown result keeps the server instruction and the retry until confirmation", async () => {
+  const user = userEvent.setup();
+  let attempts = 0;
+  server.use(
+    http.post("*/api/v1/identity/computers/:key/revoke", ({ params }) => {
+      attempts += 1;
+      const confirmed = attempts === 2;
+      const pending = confirmed ? [] : ["Кухня", "Склад"];
+      keyMock.computers = keyMock.computers.map((c) =>
+        c.key === params.key ? { ...c, waiting: pending } : c,
+      );
+      return HttpResponse.json({
+        crystals: [
+          { crystal: "c2", name: "Кухня", state: confirmed ? "closed" : "unknown" },
+          { crystal: "c3", name: "Склад", state: confirmed ? "closed" : "waiting" },
+        ],
+        signed: false,
+        after: "simple_password",
+      });
+    }),
+  );
+  const ul = await list("locked");
+  const row = within(ul).getByText("Дача").closest("li") as HTMLElement;
+  const retry = () => within(row).getByRole("button", { name: "Повторить" });
+  const instruction = "Кухня: закройте доступ на его сервере";
+  await user.click(retry());
+  await vi.waitFor(() => expect(row).toHaveTextContent("Закрытие доступа не подтверждено: Кухня, Склад"));
+  expect(screen.getByText(instruction)).toBeVisible();
+  expect(row).not.toHaveTextContent("Доступ закрыт");
+  expect(retry()).toBeEnabled();
+  await user.click(retry());
+  await vi.waitFor(() => expect(row).toHaveTextContent("Доступ закрыт"));
+  expect(within(row).queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+  expect(screen.queryByText(instruction)).not.toBeInTheDocument();
+  expect(attempts).toBe(2);
 });
 
 test("the second computer waits for the first one: «этот · ждёт: Ноутбук»", async () => {
@@ -230,7 +267,7 @@ test("unknown needs manual closure and waiting has a retry in Computers", async 
   const user = userEvent.setup();
   server.use(
     http.post("*/api/v1/identity/computers/:key/revoke", ({ params }) => {
-      const pending = { state: "revoked", revoked: "2026-12-20T10:00:00Z", waiting: ["Кухня"] };
+      const pending = { state: "revoked", revoked: "2026-12-20T10:00:00Z", waiting: ["Кухня", "Склад"] };
       keyMock.computers = keyMock.computers.map((c) => (c.key === params.key ? { ...c, ...pending } : c));
       return HttpResponse.json({
         crystals: [
@@ -250,7 +287,9 @@ test("unknown needs manual closure and waiting has a retry in Computers", async 
   expect(within(result).getByText(waiting)).toBeVisible();
   expect(within(result).getByText("Склад: закройте доступ на его сервере")).toBeVisible();
   await user.click(within(result).getByRole("button", { name: "Готово" }));
-  const pending = await within(ul).findByText(/отозван 20 декабря.*Закрытие доступа не подтверждено: Кухня/);
+  const pending = await within(ul).findByText(
+    /отозван 20 декабря.*Закрытие доступа не подтверждено: Кухня, Склад/,
+  );
   const row = pending.closest("li") as HTMLElement;
   expect(within(row).getByRole("button", { name: "Повторить" })).toBeVisible();
 });
