@@ -390,24 +390,26 @@ def test_revoke_writes_what_waits_before_it_asks_a_server(monkeypatch):
                 self.closing.remove(params[0])
             return super().execute(sql, params)
 
-    kitchen, lab, gone = (SimpleNamespace(name=n, crystal=uuid.uuid4(), state=s)
-                          for n, s in (("kitchen", "offline"), ("lab", None), ("old", "detached")))
-    conn, seen = Row(), []
+    servers = [("kitchen", "offline"), ("lab", None), ("store", None), ("old", "detached")]
+    kitchen, lab, store, gone = (SimpleNamespace(name=n, crystal=uuid.uuid4(), state=s) for n, s in servers)
+    conn, seen, skipped = Row(), [], []
 
     def close(conn, r, key, t=None):
         seen.append((r.name, list(conn.closing)))
         if r is kitchen:
             raise sync.TransportError("no answer")
-        return True
+        return "unknown" if r is store else True
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
-    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [kitchen, lab, gone])
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [kitchen, lab, store, gone])
     monkeypatch.setattr(person_keys, "_close_there", close)
-    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None, lost=(): None)
+    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports, lost: skipped.append(lost))
     got = person_keys.revoke(conn, None, uuid.uuid4(), keys.derive(b"\x05" * 32, "computer").id())
-    both = [kitchen.crystal, lab.crystal]
-    assert sorted(seen) == [("kitchen", both), ("lab", both)] and conn.closing == [kitchen.crystal]
-    assert [c["state"] for c in got["crystals"]] == ["waiting", "closed", "unknown"]
+    person_keys.retry_closing(conn, gone, None)
+    connected = [kitchen.crystal, lab.crystal, store.crystal]
+    assert sorted(seen) == [(name, connected) for name in ("kitchen", "lab", "store")]
+    assert conn.closing == [kitchen.crystal, store.crystal] and skipped == [{"kitchen", "old"}]
+    assert [c["state"] for c in got["crystals"]] == ["waiting", "closed", "unknown", "unknown"]
 
 
 def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):

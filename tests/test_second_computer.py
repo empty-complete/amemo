@@ -7,7 +7,6 @@ first computer signed it.
 One server in this process and two bases; person_keys.HOME is one for the process, so each step names its computer."""
 import json
 import uuid
-from types import SimpleNamespace
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -239,15 +238,19 @@ def test_a_late_closing_leaves_the_row_under_the_new_id_as_it_is(home, monkeypat
     conn, crystal = home.work.conn, home.work.crystal
     conn.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s), (%s, %s, %s, NULL)",
                  (home.id, laptop, home.uid, [crystal], new, laptop, home.uid))
-    monkeypatch.setattr(person_keys, "_close_there", lambda *a: True)
-    person_keys.retry_closing(conn, SimpleNamespace(crystal=crystal), None)
-    rows = conn.execute("SELECT id, closing FROM computer_key WHERE key = %s", (laptop,)).fetchall()
-    assert dict(rows) == {home.id: [], new: None}
-    shown = person_keys.computers(conn, home.at(home.work), home.uid, new)["computers"]
-    assert [c["state"] for c in shown if c["key"] == laptop] == ["ask"]
+    remote = sync.by_crystal(conn, crystal)
+    answers = iter(["unknown", True])
+    monkeypatch.setattr(person_keys, "_close_there", lambda *a: next(answers))
+    for still_waiting in ([crystal], []):
+        person_keys.retry_closing(conn, remote, None)
+        rows = conn.execute("SELECT id, closing FROM computer_key WHERE key = %s", (laptop,)).fetchall()
+        assert dict(rows) == {home.id: still_waiting, new: None}
+        shown = person_keys.computers(conn, home.at(home.work), home.uid, new)["computers"]
+        assert [c["state"] for c in shown if c["key"] == laptop] == ["ask"]
 
 
-def test_a_late_closing_keeps_a_crystal_added_while_the_server_answered(home, monkeypatch):
+@pytest.mark.parametrize("answer", [True, "unknown"])
+def test_a_late_closing_keeps_a_crystal_added_while_the_server_answered(home, monkeypatch, answer):
     """a20: «Отозвать» is pressed while an exchange repeats the closing in one crystal: the other one still waits."""
     laptop, other = keys.derive(bytes([84]) * 32, "computer").id(), uuid.uuid4()
     conn, crystal = home.work.conn, home.work.crystal
@@ -256,10 +259,11 @@ def test_a_late_closing_keeps_a_crystal_added_while_the_server_answered(home, mo
 
     def close(*_):
         conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s", ([crystal, other], laptop))
-        return True
+        return answer
     monkeypatch.setattr(person_keys, "_close_there", close)
-    person_keys.retry_closing(conn, SimpleNamespace(crystal=crystal), None)
-    assert conn.execute("SELECT closing FROM computer_key WHERE key = %s", (laptop,)).fetchone() == ([other],)
+    person_keys.retry_closing(conn, sync.by_crystal(conn, crystal), None)
+    pending = [other] if answer is True else [crystal, other]
+    assert conn.execute("SELECT closing FROM computer_key WHERE key = %s", (laptop,)).fetchone() == (pending,)
 
 
 def test_no_key_is_made_by_itself_while_another_crystal_asks(home):

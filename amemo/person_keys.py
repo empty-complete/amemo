@@ -1337,7 +1337,7 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
         raise KeysRefused("this is not your key here", code="not_own")
     remotes = _remotes(conn)
     with conn.transaction():
-        # closing: кристаллы, где закрытие ещё ждёт связи; [] — закрыто везде (без подписи это «Доступ закрыт»).
+        # closing: кристаллы, где закрытие ещё не подтверждено; [] — ни один подключённый сервер не ждёт.
         # Отключённый здесь не ждёт: своего токена там нет, повтор не поможет — «закройте там»
         conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s",
                      ([r.crystal for r in remotes if r.state != "detached"], key))
@@ -1362,12 +1362,15 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
 
     result, lost = [], set()
     for remote, (done, silent) in _at_once(close, remotes):
-        if silent:
+        if silent or remote.state == "detached":
             lost.add(remote.name)
-        if done and remote.state != "detached":
+        # «Закройте там» относится к этой попытке. Пока сервер подключён, подтверждения всё ещё нет.
+        if done is True:
             _closed_there(conn, key, remote.crystal)
-        result.append({"crystal": str(remote.crystal), "name": remote.name,
-                       "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
+            outcome = "closed"
+        else:
+            outcome = "unknown" if done == "unknown" else "waiting"
+        result.append({"crystal": str(remote.crystal), "name": remote.name, "state": outcome})
     if sent:                                   # cancel уходит сразу: расклад изменился или в прошлый раз не дошёл
         _push_all(conn, transports, lost)
     doc = keyfile.read(state)
@@ -1399,14 +1402,16 @@ def _push_all(conn, transports: dict | None = None, lost: Iterable[str] = ()) ->
 
 
 def retry_closing(conn, remote, transport) -> None:
-    """Перед обменом: ключи, чьё закрытие на этом сервере не дошло, — закрыть ещё раз."""
+    """Перед обменом ещё раз запросить закрытие, пока сервер не подтвердил его однозначно."""
+    if remote.state == "detached":
+        return
     for (key,) in conn.execute("SELECT DISTINCT key FROM computer_key WHERE %s = ANY(closing)",
                                (remote.crystal,)).fetchall():
         try:
             done = _close_there(conn, remote, key, transport)
         except Exception:  # noqa: BLE001
             done = False
-        if done:
+        if done is True:
             _closed_there(conn, key, remote.crystal)
 
 
