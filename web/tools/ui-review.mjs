@@ -10,7 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import appScenes from "./app-scenes.mjs";
 import { asPage } from "./as-page.mjs";
 import catalystScenes from "./catalyst-scenes.mjs";
@@ -1183,6 +1183,9 @@ const REFUSED = {
     { code: "kind_not_allowed", message: "the kind is not allowed here" },
   ],
 };
+// The team's scenes decorate the sample page. A program's view must come straight from the service.
+const teamPageRead = (request) => request.method() === "GET" && !("x-amemo-agent" in request.headers());
+
 async function fakeTeam(
   page,
   { states, records = [], teamRefs = [], publish = false, passOn = false, chain = false },
@@ -1200,8 +1203,10 @@ async function fakeTeam(
   await page.route(
     (u) => u.pathname === "/api/v1/crystals",
     async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      const real = await (await route.fetch()).json();
+      if (!teamPageRead(route.request())) return route.fallback();
+      const response = await asPage(route);
+      if (!response.ok()) return route.fulfill({ response });
+      const real = await response.json();
       const extra = [...teams];
       if (connected) {
         polls++;
@@ -1382,9 +1387,10 @@ async function fakeTeam(
             u.pathname === `/api/v1/records/${r}`,
         ),
       async (route) => {
-        if (route.request().method() !== "GET" || new URL(route.request().url()).searchParams.has("revision"))
+        if (!teamPageRead(route.request()) || new URL(route.request().url()).searchParams.has("revision"))
           return route.fallback();
-        const response = await route.fetch();
+        const response = await asPage(route);
+        if (!response.ok()) return route.fulfill({ response });
         const body = await response.json();
         return route.fulfill({
           response,
@@ -1411,7 +1417,9 @@ async function fakeTeam(
     await page.route(
       (u) => u.pathname === "/api/v1/records",
       async (route) => {
-        const response = await route.fetch();
+        if (!teamPageRead(route.request())) return route.fallback();
+        const response = await asPage(route);
+        if (!response.ok()) return route.fulfill({ response });
         const body = await response.json();
         const items = (body.items ?? []).map((r) =>
           teamRefs.includes(r.ref) ? { ...r, crystal: { id: teams[0].id, name: teams[0].name } } : r,
@@ -1609,6 +1617,29 @@ async function openStorage(page) {
   await openPlace(page, "storage");
   await page.locator('.setwin [data-to^="storage/c-"]').first().waitFor();
   await page.waitForTimeout(400);
+}
+
+// Check the first list, before a later refetch with the session cookie could repair a program's view.
+async function openTeamStorage(page) {
+  const [first] = await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/v1/crystals" && teamPageRead(r.request()),
+    ),
+    openStorage(page),
+  ]);
+  expect(first.status()).toBe(200);
+  const { crystals } = await first.json();
+  const mains = crystals.filter((c) => c.main);
+  expect(mains).toHaveLength(1);
+  const [main] = mains;
+  expect(main).not.toHaveProperty("access");
+  expect(main.atoms).toBeGreaterThan(0);
+  expect(main.atoms_all).toBeGreaterThanOrEqual(main.atoms);
+  const button = page.locator(`.setwin [data-to="storage/c-${main.id}"]`);
+  await expect(button).toHaveAccessibleName(main.name);
+  const plural = new Intl.PluralRules("ru").select(main.atoms);
+  await expect(button).toHaveAccessibleDescription(t(`crystals.atoms_${plural}`, { count: main.atoms }));
+  return crystals;
 }
 
 async function addCrystal(page, key) {
@@ -3143,7 +3174,13 @@ const scenes = {
   },
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
-    await openStorage(page);
+    const main = (await openTeamStorage(page)).find((c) => c.main);
+    if (!phone) {
+      const link = page.locator(".crystal-branch a[data-mark=crystal]", {
+        has: page.getByText(main.name, { exact: true }),
+      });
+      await expect(link.locator(".n")).toHaveText(main.atoms.toLocaleString("ru"));
+    }
     await shot(page, "41-team-list");
     await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
     await page.locator("[data-team-crystal]").waitFor();
