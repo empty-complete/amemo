@@ -84,7 +84,7 @@ REASONS = {
     "auth_required": "The agent client needs you to sign in.",
     "usage_limit": "The agent client reached its usage limit.",
     "interrupted": "The run was interrupted before it finished.",
-    "runs_limit": "Catalyst has no runs left for today; the work continues later.",
+    "runs_limit": "Catalyst reached its background run limit in the last 24 hours. Work will resume later.",
     "week_share": "Catalyst used its part of the weekly limit; the work continues after the reset.",
     "week_full": "The weekly limit is almost used; the work continues after the reset.",
     "stopped": "You stopped the pass; the next one goes on from there.",

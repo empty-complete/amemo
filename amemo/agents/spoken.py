@@ -295,7 +295,7 @@ def turn(conn, ref, body, *, owner, cancel, env=None) -> dict:
         row = conn.execute("SELECT policy FROM catalyst_settings WHERE owner = %s", (who,)).fetchone()
         limit = (row[0] if row else {}).get("runs", resources.DEFAULTS["runs"])
         if resources.runs_used(conn, who) >= limit:
-            raise chat.ChatError(429, "runs_limit", "no runs left today")
+            raise chat.ChatError(429, "runs_limit", "run limit reached in the last 24 hours")
 
     def generate(prompt):
         _permitted(conn, owner, record)
