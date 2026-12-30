@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { selectButton, selectValue } from "../select";
 import { addByPath, expandCare } from "./documents";
 
 const pdf = (text: string) =>
@@ -470,14 +471,22 @@ async function openRemoved(page: Page, items: Record<string, unknown>[]) {
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./documents");
-  const filter = page.locator(".docs-filters__small");
-  await expect(filter.locator(".uisel__value")).toHaveText("Все 0");
-  await filter.locator(".uisel__field").click();
+  const filter = selectButton(page.locator(".docs-filters__small"), "Фильтры");
+  await expect(filter).toHaveAccessibleName("Все 0 Фильтры");
+  await expect(selectValue(filter)).toHaveValue("all");
+  await filter.click();
   const removed = `Убранные ${items.length}`;
+  const loaded = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/v1/documents" && url.searchParams.get("filter") === "removed";
+  });
   await page.getByRole("listbox").getByRole("option", { name: removed, exact: true }).click();
-  await expect(filter.locator(".uisel__value")).toHaveText(removed);
+  expect((await loaded).ok()).toBe(true);
   const rows = page.locator(".docs-row[data-removed]");
   await expect(rows).toHaveCount(items.length);
+  await expect(filter).toHaveAccessibleName(`${removed} Фильтры`);
+  await expect(filter).toHaveText(removed);
+  await expect(selectValue(filter)).toHaveValue("removed");
   await expect(rows.getByRole("button", { name: "Вернуть", exact: true })).toHaveCount(items.length);
   await page.evaluate(async () => void (await document.fonts.ready));
   return rows;
