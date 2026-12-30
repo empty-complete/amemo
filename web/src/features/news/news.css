@@ -302,16 +302,13 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-short {
   display: none;
 }
-/* the whole name stays for a reader of the screen: it is the name of the button */
 .news-cite[data-brief] [data-name] {
-  position: absolute;
-  width: 1px;
-  clip-path: inset(50%);
+  display: none;
 }
 .news-cite[data-brief] .news-short {
   display: inline;
 }
-/* The original supplies the natural width and stays readable by assistive technology. */
+/* The original supplies the natural width. File lists also use it as their accessible text. */
 .news-fit {
   display: block;
   position: relative;
@@ -330,6 +327,9 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 }
 .news-fit[data-cut] > :first-child {
   clip-path: inset(50%);
+}
+.news-short .news-fit[data-cut] > :first-child {
+  visibility: hidden;
 }
 .news-fit[data-cut] > :last-child {
   visibility: visible;
@@ -609,9 +609,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     max-width: 100%;
   }
   .news-cite [data-name] {
-    position: absolute;
-    width: 1px;
-    clip-path: inset(50%);
+    display: none;
   }
   .news-short {
     display: inline;

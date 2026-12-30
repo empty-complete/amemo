@@ -87,26 +87,26 @@ export function Citation({
   const short = word && word !== name ? `${word.replace(/[.…]+$/u, "")}…` : name;
   const page = place.page && (place.page > 1 || (file.data?.pages ?? 0) > 1) ? place.page : null;
   const number = page ? t("news.page", { n: page }) : "";
+  // Voice control uses the printed caption. A screen reader also gets the unabridged title.
+  const [shown, setShown] = useState<string | null>(null);
+  const title = shown ?? name;
+  const comma = number && (brief || shown !== null) ? "," : "";
   return (
     <button
       type="button"
       className="news-cite"
-      aria-label={number ? `${name}${brief ? "," : ""} ${number}` : name}
+      aria-label={number ? `${title}${comma} ${number}` : title}
+      aria-description={title !== name ? name : undefined}
       data-brief={brief || undefined}
       data-tip=""
       data-whole={name}
       onClick={(e) => onOpen(place, e.currentTarget)}
     >
-      {/* Only the short form has a comma. A reader gets the full name and the same page. */}
-      <span data-name="">{brief && number ? `${name}, ${number}` : name}</span>
+      <span data-name="">{name}</span>
       <span className="news-short" aria-hidden="true">
-        <ShortName name={short} comma={!!number} />
+        <ShortName name={short} comma={!!number} onFit={setShown} />
       </span>
-      {number && (
-        <span className="news-page-number" aria-hidden={brief || undefined}>
-          {number}
-        </span>
-      )}
+      {number && <span className="news-page-number">{number}</span>}
       <Icon name="chev" size={14} />
     </button>
   );

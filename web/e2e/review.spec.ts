@@ -648,7 +648,8 @@ for (const lang of ["ru", "en"] as const) {
           await expect(row).not.toHaveAttribute("data-done", "true");
           await expect(choices).toHaveText([`12 ${unit}`, `15 ${unit}`]);
           await expect(facts).toHaveText([`12 ${joined} –`, `15 ${joined} – Когда останавливать кабины`]);
-          await expect(cite).toHaveAccessibleName(`Паспорт канатной дороги ${number}`);
+          await expect(cite).toHaveAccessibleName(`Паспорт…, ${number}`);
+          await expect(cite).toHaveAccessibleDescription("Паспорт канатной дороги");
           await row.locator("a.need-title").press("Tab");
           await expect(cite).toBeFocused();
           await expect(cite).toBeInViewport({ ratio: 0.99 });
@@ -743,7 +744,10 @@ for (const lang of ["ru", "en"] as const) {
         await expectReadable(facts.first());
         await expectReadable(facts.last());
         await expect(cite).toBeInViewport({ ratio: 0.99 });
-        await expect(cite).toHaveAccessibleName(`Паспорт канатной дороги ${number}`);
+        await expect(cite).toHaveAccessibleName(
+          width < 1440 ? `Паспорт…, ${number}` : `Паспорт канатной дороги ${number}`,
+        );
+        await expect(cite).toHaveAccessibleDescription(width < 1440 ? "Паспорт канатной дороги" : "");
         await expect(pageNumber).toHaveText(number);
         await expectReadable(pageNumber);
         if (width < 1440) {
@@ -769,7 +773,8 @@ for (const lang of ["ru", "en"] as const) {
         if (compare) await row.locator("a.need-title").click();
         const source = compare ? page.locator(".news-value").first() : row;
         const cite = source.locator(".news-cite");
-        await expect(cite).toHaveAccessibleName(`Паспорт канатной дороги ${number}`);
+        await expect(cite).toHaveAccessibleName(`Паспорт…, ${number}`);
+        await expect(cite).toHaveAccessibleDescription("Паспорт канатной дороги");
         await cite.press("Enter");
         const panel = page.locator(".news-document");
         const footer = panel.locator("footer");
@@ -900,8 +905,10 @@ test("a document link keeps the same spacing in either order", async ({ page }) 
   await expectValueSpacing(row);
   await citationTarget(cite, 44);
   const short = cite.locator(".news-short");
-  await expect(cite).toHaveAccessibleName(`${name} стр. 3`);
-  await expect(short.locator(".news-fit[data-cut] > :last-child")).toHaveText(/^SP_.+…,$/);
+  const shown = short.locator(".news-fit[data-cut] > :last-child");
+  await expect(shown).toHaveText(/^SP_.+…,$/);
+  await expect(cite).toHaveAccessibleName(`${await shown.innerText()} стр. 3`);
+  await expect(cite).toHaveAccessibleDescription(name);
   expect(await cite.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   const actions = row.locator(":scope > .need-actions");
   expect((await actions.boundingBox())?.y).toBeCloseTo(
@@ -985,7 +992,6 @@ for (const brief of [false, true]) {
       await page.setViewportSize({ width, height: 900 });
       await cite.scrollIntoViewIfNeeded();
       await page.evaluate(async () => void (await document.fonts.ready));
-      await expect(cite).toHaveAccessibleName(`${name}${brief ? "," : ""} ${number}`);
       const pageNumber = cite.locator(".news-page-number");
       await expect(pageNumber).toHaveText(number);
       await expectReadable(pageNumber);
@@ -993,6 +999,8 @@ for (const brief of [false, true]) {
       if (width === 1440 && !brief) {
         await expect(cite.locator(".news-short")).toBeHidden();
         await expect(cite.locator("[data-name]")).toHaveText(name);
+        await expect(cite).toHaveAccessibleName(`${name} ${number}`);
+        await expect(cite).toHaveAccessibleDescription("");
         continue;
       }
       const shown = cite.locator(".news-fit[data-cut] > :last-child");
@@ -1021,7 +1029,10 @@ for (const brief of [false, true]) {
       const ending = shown.locator("span");
       await expect(ending).toHaveText("…,");
       await expectReadable(ending);
-      const prefix = (await shown.innerText()).slice(0, -2);
+      const caption = await shown.innerText();
+      await expect(cite).toHaveAccessibleName(`${caption} ${number}`);
+      await expect(cite).toHaveAccessibleDescription(name);
+      const prefix = caption.slice(0, -2);
       expect(word.startsWith(prefix)).toBe(true);
       if (width === 360) {
         narrow = prefix.length;
@@ -1078,7 +1089,8 @@ test("a long title gives way to the value and the document beside it", async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(cite.locator(".news-short")).toBeVisible();
   await expect(cite.locator(".news-fit:not([data-cut]) > :first-child")).toHaveText("Паспорт…,");
-  await expect(cite).toHaveAccessibleName("Паспорт канатной дороги стр. 12");
+  await expect(cite).toHaveAccessibleName("Паспорт…, стр. 12");
+  await expect(cite).toHaveAccessibleDescription("Паспорт канатной дороги");
 });
 
 test("a long quote is read whole, and the link to its document stands whole under it", async ({ page }) => {
@@ -1096,7 +1108,8 @@ test("a long quote is read whole, and the link to its document stands whole unde
       expect(await box.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     }
     const cite = fact.locator(".news-cite");
-    await expect(cite).toHaveAccessibleName("Паспорт канатной дороги, стр. 33");
+    await expect(cite).toHaveAccessibleName("Паспорт…, стр. 33");
+    await expect(cite).toHaveAccessibleDescription("Паспорт канатной дороги");
     const [above, link] = [await quote.boundingBox(), await cite.boundingBox()];
     if (!above || !link) throw new Error("Missing quote or link");
     expect(link.y).toBeGreaterThanOrEqual(above.y + above.height - 1);

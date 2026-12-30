@@ -1,9 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-type Props = { name: string; comma?: boolean; extension?: string };
+type Props = {
+  name: string;
+  comma?: boolean;
+  extension?: string;
+  onFit?: (shown: string | null) => void;
+};
 
 /** Leave room for the whole ending. Native ellipsis can hide a comma or leave a dot just before it. */
-export function ShortName({ name, comma = false, extension = "" }: Props) {
+export function ShortName({ name, comma = false, extension = "", onFit }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   const original = useRef<HTMLSpanElement>(null);
   const ending = useRef<HTMLSpanElement>(null);
@@ -18,7 +23,11 @@ export function ShortName({ name, comma = false, extension = "" }: Props) {
     if (!room || !source || !end || !text) return;
     const fit = () => {
       const width = room.getBoundingClientRect().width;
-      if (!width || source.getBoundingClientRect().width <= width) return setPrefix(null);
+      if (!width || source.getBoundingClientRect().width <= width) {
+        setPrefix(null);
+        onFit?.(width ? name : null);
+        return;
+      }
       const available = width - end.getBoundingClientRect().width;
       const range = document.createRange();
       range.setStart(text, 0);
@@ -32,14 +41,16 @@ export function ShortName({ name, comma = false, extension = "" }: Props) {
         else high = mid - 1;
       }
       const boundary = new Intl.Segmenter().segment(full).containing(low)?.index ?? low;
-      setPrefix(full.slice(0, boundary).replace(/[.\s…]+$/u, ""));
+      const start = full.slice(0, boundary).replace(/[.\s…]+$/u, "");
+      setPrefix(start);
+      onFit?.(`${start}…`);
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(room);
     observer.observe(source);
     return () => observer.disconnect();
-  }, [full, name.length]);
+  }, [full, name, onFit]);
   return (
     <span className="news-fit" ref={box} data-cut={prefix !== null || undefined}>
       <span ref={original}>{full}</span>
