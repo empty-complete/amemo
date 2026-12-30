@@ -19,7 +19,7 @@ import { SaveKey } from "../settings/identity/KeyWindows";
 import { refusedOf, settingsWindow, teamOf } from "../settings/store";
 import { Access } from "./Access";
 import { backup, decide, refresh } from "./actions";
-import { Citation, Document, useDocumentFooter } from "./Document";
+import { Citation, Document } from "./Document";
 import { useGuard } from "./guard";
 import {
   type Action,
@@ -38,7 +38,8 @@ import {
   versionOf,
   when,
 } from "./kinds";
-import { More, Word } from "./parts";
+import { More, ReloadQuestion, Word } from "./parts";
+import { useReading } from "./reading";
 import { ShortName } from "./ShortName";
 import { type Answer, needId, openItems, type Visit } from "./state";
 
@@ -90,15 +91,15 @@ function Facts({
   return (
     <div className="need-facts" data-failed={!!error || undefined}>
       {error && (
-        <span className="need-error" role="alert">
+        <span className="need-error" role="alert" tabIndex={-1}>
           {error}
         </span>
       )}
-      {facts.map(({ text, path, place, rest, files, as }, i) => {
+      {facts.map(({ text, ref, path, place, rest, files, as }, i) => {
         const last = path ? Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) : -1;
         return (
           <span
-            key={`${text}-${place?.object ?? i}`}
+            key={ref ?? `${text}-${place?.object ?? i}`}
             className="need-fact"
             data-as={as}
             data-tip={path ? "" : undefined}
@@ -139,6 +140,7 @@ export type RowProps = {
   atRecord?: boolean;
   shownField?: string;
   onFailure?: (delta: number) => void;
+  retry?: boolean;
 };
 
 export function openSettings(row: Need) {
@@ -164,7 +166,16 @@ export function openSettings(row: Need) {
   requestAnimationFrame(focus);
 }
 
-export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailure }: RowProps) {
+export function NeedRow({
+  row,
+  visit,
+  id,
+  inside,
+  atRecord,
+  shownField,
+  onFailure,
+  retry = false,
+}: RowProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
@@ -183,14 +194,13 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
     return () => onFailure(-1);
   }, [guard.error, onFailure]);
   const [dialog, setDialog] = useState<HTMLElement | null>(null);
-  const [place, setPlace] = useState<{ value: Place; by: HTMLElement }>();
-  const reading = visit.reading === key ? place : undefined;
-  const inDocument = useDocumentFooter(!!reading);
   const [code, setCode] = useState<{ text: string; host: string; until: string }>();
   const [copied, setCopied] = useState(false);
   const [again, setAgain] = useState("");
   const [aim, setAim] = useState<"copy" | "back">();
   const box = useRef<HTMLLIElement>(null);
+  const reading = useReading(row, visit, box, guard, retry);
+  const { doc, inDocument } = reading;
   const first = left[0] ?? items[0] ?? row;
   const view = group && left.length ? { ...row, items: left, n: left.length } : row;
   const v = describeNeed(view, t, lang, inside, atRecord);
@@ -266,10 +276,11 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   const citedValues = !inside && !group && v.facts.some((fact) => fact.as === "value" && fact.place);
   useLayoutEffect(() => {
     // Keep the row still during the press, but a failed retry must not pin the phone layout on a wide sheet.
-    if (!citedValues || !guard.error) return;
+    if ((!citedValues && !reading.revised) || !guard.error) return;
     box.current?.style.removeProperty("--question");
+    box.current?.style.removeProperty("--facts");
     box.current?.style.removeProperty("min-height");
-  }, [citedValues, guard.error]);
+  }, [citedValues, guard.error, reading.revised]);
   const lock = () => {
     const el = box.current;
     if (!el) return;
@@ -296,7 +307,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
     else void navigate(path(first));
   };
   const restore = () => {
-    setPlace(undefined);
+    reading.clear();
     setAim("back");
   };
   const act = (action: Action, el: HTMLElement) => {
@@ -367,7 +378,11 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   const question = inside && !both ? cut(v.name) : ask;
   const repeated = open && failedChildren > 0 && guard.error === "news.failed";
   const error =
-    again || (guard.error && !repeated && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
+    (retry && t("news.refreshFailed")) ||
+    again ||
+    (guard.error && !visit.checking.has(key) && !repeated && t(guard.error)) ||
+    (save.error && dialog ? t("news.failed") : "");
+  const separate = citedValues || reading.revised || retry;
   let facts = v.facts;
   if (shownField) {
     const { fields, value } = values(row, "edit");
@@ -381,13 +396,9 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   const info = (
     <Facts
       facts={facts}
-      error={citedValues || inDocument ? "" : error}
+      error={separate || inDocument ? "" : error}
       brief={kind === "refuted" && !values(row, "refuted").says}
-      open={(value, by) => {
-        visit.reading = key;
-        visit.changed();
-        setPlace({ value, by });
-      }}
+      open={reading.open}
     />
   );
   let buttons: Button[] = v.buttons;
@@ -404,7 +415,9 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   if (inside && (kind === "versions" || kind === "declined")) buttons = [];
   const actions = (footer = false) => (
     <div className="need-actions" data-one={buttons.length === 1 || undefined} aria-busy={!!guard.busy}>
-      {done ? (
+      {retry ? (
+        <ReloadQuestion />
+      ) : done ? (
         <>
           <span>{expired ? t("news.expired") : said ? result(said) : t("news.answered")}</span>
           {said?.undo && guard.error !== "news.changed" && (
@@ -486,8 +499,8 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
             </span>,
           )}
         </h2>
-        {citedValues && !inDocument && error && (
-          <div className="need-error" role="alert">
+        {separate && !inDocument && error && (
+          <div className="need-error" role="alert" tabIndex={-1}>
             {error}
           </div>
         )}
@@ -541,15 +554,12 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
           />
         )}
       </Leaving>
-      {reading && (
+      {doc && (
         <Document
-          key={[reading.value.object, reading.value.version, reading.value.page].join(":")}
-          place={reading.value}
+          key={doc.id}
+          place={doc.place}
           footer={inDocument ? { question, error, actions: actions(true) } : undefined}
-          close={() => {
-            setPlace(undefined);
-            reading.by.focus();
-          }}
+          close={reading.close}
         />
       )}
     </li>

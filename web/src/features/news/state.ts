@@ -1,5 +1,5 @@
-import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
@@ -34,6 +34,7 @@ export type Answer = {
 };
 
 export const mark = (key: string) => key.replace(/\.[a-f0-9]{8}$/, "");
+export const isValueQuestion = (row: Need) => row.kind === "two_values" || row.kind === "refuted";
 export const flat = (rows: Need[]) => rows.flatMap((r) => [r, ...r.items]);
 export const single = (row: Need) => (row.items.length ? row.items : [row]);
 export const openItems = (row: Need, answers: Record<string, Answer>) =>
@@ -53,10 +54,17 @@ export function reconcile(
   const result: Need[] = [];
   for (const old of previous) {
     if (!old.items.length) {
+      if (taken.has(old.key)) continue;
       const now = known.get(old.key);
       if (answers[old.key] || holding.has(old.key) || active.some((r) => r.key === old.key)) {
         result.push(now ?? old);
         taken.add(old.key);
+      } else if (isValueQuestion(old)) {
+        const next = active.find((r) => mark(r.key) === mark(old.key));
+        if (next && !taken.has(next.key)) {
+          result.push(next);
+          taken.add(next.key);
+        }
       }
       continue;
     }
@@ -85,6 +93,7 @@ export function reconcile(
 /** One visit, also while reading the source, a record or the values. No requests, ids or codes in tab storage. */
 export class Visit {
   rows: Need[] = [];
+  checking = new Map<string, number>();
   answers: Record<string, Answer> = {};
   holding = new Set<string>();
   receipts = new Map<string, { result: Restored; taken?: Taken }>();
@@ -148,6 +157,28 @@ export class Visit {
     this.focus = row.key;
     this.changed();
   }
+}
+
+// A 409 needs a successful read, even when the data in the query cache looks unchanged.
+export function useQuestions(visit: Visit) {
+  const client = useQueryClient();
+  const list = useQuery(needs);
+  const [gone, setGone] = useState("");
+  const reads = client.getQueryState(needs.queryKey)?.dataUpdateCount ?? 0;
+  const fresh = list.isSuccess && !list.isFetching ? list.data.items : undefined;
+  useLayoutEffect(() => {
+    if (!fresh) return;
+    if (gone && fresh.some((r) => !r.late && mark(r.key) === mark(gone))) setGone("");
+    for (const [key, at] of visit.checking) {
+      if (reads === at) continue;
+      visit.checking.delete(key);
+      const current = fresh.find((r) => !r.late && mark(r.key) === mark(key));
+      if (!current) setGone(key);
+      if (visit.focus === key) visit.focus = current?.key ?? "";
+      visit.changed();
+    }
+  }, [visit, fresh, reads, gone]);
+  return { list, gone };
 }
 
 const visits = new WeakMap<QueryClient, Map<string, Visit>>();

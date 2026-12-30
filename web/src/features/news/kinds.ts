@@ -21,6 +21,7 @@ export type Button = { label: string; action: Action };
 /** as: a value, or the words of a document; neither is cut (news.css). */
 export type Fact = {
   text: string;
+  ref?: string;
   place?: Place | null;
   path?: boolean;
   rest?: string;
@@ -300,6 +301,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       if (amounts.length === 2 && amounts.every((v) => v && v.length <= 15)) {
         either(amounts[0] ?? "", amounts[1] ?? "");
         facts = sides.map((s, i) => ({
+          ref: s.ref,
           text: `${amounts[i]} –${s.place ? "" : ` ${s.title ?? word("here")}`}`,
           place: s.place,
           as: s.place ? "value" : undefined,

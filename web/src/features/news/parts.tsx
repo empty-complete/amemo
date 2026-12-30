@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
 import { Wait } from "../../ui/motion/Wait";
+import { needs } from "./state";
 import "./i18n/load";
 import "./news.css";
 
@@ -58,6 +60,20 @@ export function More({ n, onClick }: { n: number; onClick: () => void }) {
     <button type="button" className="news-line" onClick={onClick}>
       {t("news.more", { n })} <Icon name="down" size={14} />
     </button>
+  );
+}
+
+export function ReloadQuestion() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  return (
+    <div data-reload="">
+      <Word
+        className="news-btn"
+        label={t("news.retry")}
+        onClick={() => void client.refetchQueries({ queryKey: needs.queryKey }, { cancelRefetch: false })}
+      />
+    </div>
   );
 }
 

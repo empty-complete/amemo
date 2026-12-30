@@ -37,8 +37,9 @@ export const useDocumentFooter = (open: boolean) =>
 
 // The document may be inside the question itself. Leave its ancestors and the app bar alone.
 function coverSheet(panel: HTMLElement) {
-  const sheet = panel.closest(".news-page");
-  if (!sheet) return;
+  const page = panel.closest(".news-page");
+  if (!page) return;
+  const sheet = page.closest(".main__in") ?? page;
   const covered = new Set<Element>();
   const cover = (child: Element) => {
     if (child.contains(panel) || child.hasAttribute("inert")) return;
@@ -208,7 +209,7 @@ export function Document({
         <footer>
           <strong>{footer.question}</strong>
           {footer.error && (
-            <span className="need-error" role="alert">
+            <span className="need-error" role="alert" tabIndex={-1}>
               {footer.error}
             </span>
           )}
