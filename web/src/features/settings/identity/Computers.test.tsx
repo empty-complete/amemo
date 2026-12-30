@@ -139,7 +139,7 @@ test("«Повторить» on a row that waits closes the access again; a crys
   await user.click(within(row).getByRole("button", { name: "Повторить" }));
   await vi.waitFor(() => expect(row).not.toHaveTextContent("ждёт связи"));
   expect(within(ul).queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
-  expect(await screen.findByText("Склад: закройте на его сервере")).toBeInTheDocument();
+  expect(await screen.findByText("Склад: закройте доступ на его сервере")).toBeInTheDocument();
   // the password is not asked: nothing but the window goes
   expect(sent).toEqual([{ key: KEY("e"), body: { window: expect.any(String) } }]);
 });
@@ -215,7 +215,7 @@ test("revoking with a password keeps only the places still open until Done", asy
   expect(revoke).toHaveClass("button--danger");
   await user.click(revoke);
   const result = await screen.findByRole("dialog", { name: "Ноутбук отозван" });
-  expect(within(result).getByText("Кухня: закроется, когда будет связь")).toBeVisible();
+  expect(within(result).getByText("Кухня: доступ закроется, когда будет связь")).toBeVisible();
   expect(result).not.toHaveTextContent("Лаборатория");
   await user.keyboard("{Escape}");
   expect(result).toBeVisible();
@@ -244,7 +244,7 @@ test("«Новый ключ» after revoking an exposed key opens with «Пре�
   await leave.done();
   expect(dialog).not.toBeInTheDocument();
   const result = await screen.findByRole("dialog", { name: "Ноутбук отозван" });
-  expect(within(result).getByText("Кухня: закроется, когда будет связь")).toBeVisible();
+  expect(within(result).getByText("Кухня: доступ закроется, когда будет связь")).toBeVisible();
   expect(within(result).queryByRole("button", { name: "Новый ключ" })).toBeNull();
   await user.click(within(result).getByRole("button", { name: "Готово" }));
   expect(keyMock.sent.at(-1)).toEqual({ path: "new", body: expect.objectContaining({ stolen: true }) });
