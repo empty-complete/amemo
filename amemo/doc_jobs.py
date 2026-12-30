@@ -18,7 +18,7 @@
   Шаг, который ждёт свой процесс (список, amemo/cite/worker.py), отвечает (курсор, WAIT): счёт он ведёт сам, а
     исполнитель переходит к следующей работе.
 
-Работы без сети: шаг читает только файлы этого компьютера (П2.3)."""
+У fill на время обращения к модели вместо общей блокировки занят только его курсор."""
 from __future__ import annotations
 
 import logging
@@ -174,6 +174,40 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
             conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
 
 
+def _fill_step(conn, ctx, job_id, params, cursor):
+    """Reserve one card before releasing the runner lock. Other runners can still work on unrelated jobs.
+    After a lost connection the delivery is uncertain. Count the reserved card as skipped on resume."""
+    by, counted, total = conn.execute(
+        "SELECT by, done + failed, total FROM doc_job WHERE id = %s", (job_id,)).fetchone()
+    if isinstance(cursor, dict) and "sending" in cursor:
+        if conn.execute(
+                "SELECT 1 FROM pg_stat_activity a JOIN doc_job j ON j.id = %s "
+                "WHERE a.pid = (j.cursor->>'pid')::integer AND (a.backend_start IS NULL OR "
+                "extract(epoch FROM a.backend_start) = (j.cursor->>'started')::numeric)", (job_id,)).fetchone():
+            return cursor, WAIT
+        return counted + 1, False
+    if total is None or counted >= total:
+        return counted, None
+    inputs = params.get("inputs") if isinstance(params, dict) else None
+    if not by or by != getattr(ctx, "agent", None) or not isinstance(inputs, list) or len(inputs) != total \
+            or params.get("by") != by or type(cursor) is not int or cursor != counted:
+        # This includes a stopped A19 job with card IDs but no confirmed inputs.
+        return total, (0, total - counted)
+    claimed = conn.execute(
+        "UPDATE doc_job j SET cursor = jsonb_build_object('sending', j.cursor, 'pid', a.pid, "
+        "'started', extract(epoch FROM a.backend_start)::text) FROM pg_stat_activity a "
+        "WHERE j.id = %s AND j.state = 'running' AND a.pid = pg_backend_pid() AND a.backend_start IS NOT NULL",
+        (job_id,)).rowcount
+    if not claimed:
+        return cursor, WAIT
+    conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
+    try:
+        return STEPS["fill"](conn, ctx, {**params, "job": job_id}, cursor)
+    finally:
+        if not conn.closed:
+            conn.execute("SELECT pg_advisory_lock(%s)", (JOBS_LOCK,))
+
+
 def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
     waiting: list = []                  # работы, чей шаг ждёт свой процесс: в этот раз их больше не зовут
@@ -206,11 +240,12 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                     worked = True
             continue
         step = STEPS[kind]
-        if kind == "fill":
-            params = {**(params or {}), "job": job_id}
         fell = cursor.pop("fell", 0) if isinstance(cursor, dict) else 0
         try:
-            cursor, ok = step(conn, ctx, params or {}, cursor)
+            if kind == "fill":
+                cursor, ok = _fill_step(conn, ctx, job_id, params, cursor)
+            else:
+                cursor, ok = step(conn, ctx, params or {}, cursor)
         except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
             if isinstance(cursor, dict):        # такой курсор сам не идёт дальше: шаг спрашивают ещё раз, но не вечно
                 if fell + 1 >= FALLS:
@@ -224,7 +259,8 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                 cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
         try:
             if ok == WAIT:
-                conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
+                if kind != "fill":  # the sending runner owns the cursor
+                    conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
                 waiting.append(job_id)
                 continue
             worked = True

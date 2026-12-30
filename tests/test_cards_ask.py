@@ -456,6 +456,60 @@ def test_a_new_job_needs_proof_from_the_runner_and_the_row(kb, store, tmp_path, 
     assert doc_jobs.view(kb)[0]["failed"] == 1 and not asked
 
 
+@pytest.mark.parametrize("resume", [False, True])
+def test_waiting_for_a_model_holds_no_transaction_or_locks_and_does_not_repeat_the_step(
+        start, kb, store, tmp_path, monkeypatch, resume):
+    tick = app._jobs_tick
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Agreed"))
+    ids = [card, str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON))]
+    client = start(person=True)
+    asked, observed = [], []
+
+    def model(conn):
+        def generate(prompt):
+            asked.append(prompt)
+            if len(asked) > 1:
+                pytest.fail("the other runner repeated this step")
+            observed.append(conn.info.transaction_status)
+            observed.append(kb.execute("SELECT count(*) FROM pg_locks WHERE pid = %s AND granted",
+                                       (conn.info.backend_pid,)).fetchone()[0])
+            # Another runner on the same base can finish a different job, even after stop/continue.
+            doc_jobs.stop(kb, job["id"])
+            doc_jobs.resume(kb, job["id"], agent=PERSON)
+            other = doc_jobs.start(kb, "folder", params={"files": []}, total=0, by=PERSON)
+            observed.append(doc_jobs.tick(kb, SimpleNamespace(store=store, agent=PERSON), budget=5))
+            observed.append(doc_jobs._row(kb, other["id"])["state"])
+            return "{}"
+        return generate
+
+    monkeypatch.setattr(cards_fill, "model", model)
+    job = client.post(URL, json={"cards": ids, "ask": True, "plan": _preview(client, ids, 1)}).json()["job"]
+    if resume:
+        doc_jobs.stop(kb, job["id"])
+        doc_jobs.resume(kb, job["id"], agent=PERSON)
+    assert tick(client.app)
+    assert observed == [psycopg.pq.TransactionStatus.IDLE, 0, True, "done"]
+    assert asked == [_prompt("Agreed")]
+    result = doc_jobs._row(kb, job["id"])
+    assert (result["done"], result["failed"]) == (1, 0)
+
+
+def test_a_lost_runner_does_not_replay_an_uncertain_dispatch(kb, store, tmp_path, monkeypatch):
+    ids = [_document(kb, store, _text(kb, store, tmp_path / f"{n}.txt", f"Paper {n}")) for n in (1, 2)]
+    inputs = cards_fill.fill_inputs(kb, store, ids, agent=PERSON)
+    job = doc_jobs.start(kb, "fill", params={"by": PERSON, "inputs": inputs}, total=2, by=PERSON,
+                         cursor={"sending": 0, "pid": -1, "started": "0"})
+    assert doc_jobs.interrupted(kb) == 1
+    doc_jobs.resume(kb, job["id"], agent=PERSON)
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    assert doc_jobs.tick(kb, SimpleNamespace(store=store, agent=PERSON), budget=5)
+    assert asked == [_prompt("Paper 2")]
+    result = doc_jobs.view(kb)[0]
+    assert (result["state"], result["done"], result["failed"]) == ("done", 1, 1)
+
+
 @pytest.mark.parametrize("change", ["missing", "replacement"])
 def test_broken_pdf_is_skipped_twice_but_a_later_change_still_invalidates_the_plan(
         start, kb, store, tmp_path, monkeypatch, change):
