@@ -33,7 +33,7 @@
     "skipped_notion": "Not moved: database views and formulas, comments, embeds.",
     "skipped_evernote": "Not moved: encrypted text, reminders, history.",
     "not_taken": "Not moved",
-    "notes": "Notes",
+    "notes": "Total notes",
     "folders": "Folders",
     "tags": "Tags",
     "links": "Links between notes",
@@ -155,7 +155,6 @@
     "links_n_other": "{{count}} links",
     "new_n": "{{n}} new",
     "changed_n": "{{n}} changed",
-    "name_taken": "This name is taken",
     "name_none": "Enter a name",
     "mine": "My edits in amemo: {{n}}",
     "mine_keep": "Keep",
@@ -173,7 +172,7 @@
     "start": "Bring",
     "empty": "No notes in it",
     "empty_zip": "No notes in the archive",
-    "summary": "{{notes}} notes, {{links}} links",
-    "left": "Left out {{count}}"
+    "summary": "Notes: {{notes}}, links: {{links}}",
+    "left": "Not moved: {{count}}"
   }
 }

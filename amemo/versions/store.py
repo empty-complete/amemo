@@ -27,7 +27,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import canon
+from .. import canon, records
 from ..ids import uuid7
 from . import content, merge, state
 from .errors import VersionError
@@ -1389,19 +1389,23 @@ def _discover_due(conn, crystal: uuid.UUID) -> bool:
 # pairs of a crystal that are «same» without reading a body: not marked different, my record in use and in a personal
 # crystal, the current revisions of both rows have one content hash (one body: one version key), and the last answer,
 # if any, saw the current cloud revision (so its key is the cloud key: the base does not move). Everything else goes
-# through facts().
+# through facts(). Keep all pairs of one cloud row together there if several personal crystals hold it.
 _PLAIN = (
-    "WITH p AS (SELECT id, mine, cloud FROM version_pair WHERE crystal = %(c)s AND different IS NULL "
-    "  AND cloud IS NOT NULL), "
+    "WITH p AS (SELECT id, mine, cloud, count(*) OVER (PARTITION BY cloud) AS copies FROM version_pair "
+    "  WHERE crystal = %(c)s AND different IS NULL AND cloud IS NOT NULL), "
     "cur AS (SELECT DISTINCT ON (r.atom_id) r.atom_id, r.content_hash, coalesce(r.origin, r.id) AS wire "
     "  FROM atom_revision r WHERE r.atom_id IN (SELECT mine FROM p UNION ALL SELECT cloud FROM p) "
     "  AND r.review_state <> 'declined' ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC), "
     "last AS (SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision FROM version_answer va "
     "  WHERE va.pair IN (SELECT id FROM p) AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC), "
-    "plain AS (SELECT p.id FROM p JOIN atom a ON a.id = p.mine JOIN crystal cr ON cr.id = a.crystal "
+    f"plain AS (SELECT p.id, (b.crystal = %(c)s AND {records.in_use_sql('b')} "
+    f"  AND {records.library_row_sql('a')} AND {records.library_row_sql('b')}) AS is_record "
+    "  FROM p JOIN atom a ON a.id = p.mine JOIN crystal cr ON cr.id = a.crystal "
+    "  JOIN atom b ON b.id = p.cloud "
     "  JOIN cur co ON co.atom_id = p.mine "
     "  JOIN cur cc ON cc.atom_id = p.cloud LEFT JOIN last l ON l.pair = p.id "
-    f"  WHERE a.status <> ALL(%(retired)s) AND {PERSONAL_CRYSTAL} AND co.content_hash = cc.content_hash "
+    f"  WHERE p.copies = 1 AND a.status <> ALL(%(retired)s) AND {PERSONAL_CRYSTAL} "
+    "  AND co.content_hash = cc.content_hash "
     "  AND (l.pair IS NULL OR l.seen_revision = cc.wire)) ")
 # a pair counts in its crystal only while my record is in a personal crystal: published to another cloud crystal,
 # it is a row there and cannot take a cloud text (actions-17); it counts again when it comes home
@@ -1410,13 +1414,14 @@ _MINE_HOME = ("EXISTS (SELECT 1 FROM atom a JOIN crystal cr ON cr.id = a.crystal
 
 
 def crystal_pairs_split(conn: psycopg.Connection, crystal: uuid.UUID) -> tuple[int, list[Pair]]:
-    """The number of plainly equal pairs of a crystal (_PLAIN) and the other pairs, which need facts()."""
+    """The number of plainly equal record pairs and the other pairs that need facts()."""
     params = {"c": crystal, "retired": list(RETIRED)}
-    # one pass: the plain ones are counted from the same CTE that leaves them out of the rest
+    # Equal cards and equal retired cloud copies need no facts(), but only live library records count.
     rows = conn.execute(
         _PLAIN + f", rest AS (SELECT {PAIR_COLUMNS} FROM version_pair v WHERE crystal = %(c)s "
         f"AND NOT EXISTS (SELECT 1 FROM plain WHERE plain.id = v.id) AND {_MINE_HOME}) "
-        "SELECT (SELECT count(*) FROM plain), rest.* FROM (SELECT 1) one LEFT JOIN rest ON true ORDER BY rest.id",
+        "SELECT (SELECT count(*) FROM plain WHERE is_record), rest.* "
+        "FROM (SELECT 1) one LEFT JOIN rest ON true ORDER BY rest.id",
         params).fetchall()
     plain = rows[0][0] if rows else 0
     return plain, [_pair(r[1:]) for r in rows if r[1] is not None]
@@ -1464,7 +1469,8 @@ def row_of(f: PairFacts) -> str | None:
     if s.quiet:
         return "kept"
     if s.kind == state.Kind.SAME:
-        return "same"
+        # Equal keys win over CLOUD_RETIRED in the state machine. Only live copies count as matches.
+        return "same" if f.cloud is not None and f.cloud.status in LIVE else None
     if s.kind == state.Kind.CLOUD_NEWER:
         # the cloud side alone changed, and only in sets (a tag added there): one line «Разные только теги» and one
         # click for it, not «Обновить»
@@ -1536,19 +1542,29 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
         move_silently(conn, items)
         mark = stamp(conn, cid, at, items)
     counts = dict.fromkeys(ROWS, 0)
-    counts["same"] = plain
+    shared, same = set(), set()
     # pairs of document cards are compared in their wire form and counted by the lines «Документы» (lit-32): a
     # change made by a machine never asks
     from .. import card_sync
     card_pairs = card_sync.pair_ids(conn, cid)
     for f in items:
-        row = row_of(f) if f.pair.id not in card_pairs else None
-        if row:
+        if f.pair.id in card_pairs:
+            continue
+        row = row_of(f)
+        if not row or f.cloud is None:
+            continue
+        # Actions count own records. Shared and same count cloud records, once per row in the cloud total.
+        if row != "same":
             counts[row] += 1
+        if f.cloud.crystal == cid and f.cloud.status in LIVE and not card_sync.is_card(f.cloud.payload):
+            shared.add(f.cloud.atom)
+            if row == "same":
+                same.add(f.cloud.atom)
+    counts["same"] = plain + len(same)
     documents = card_sync.summary(conn, cid)
     counts["equal"] = len(equal_candidates(conn, cid))
-    total = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status = ANY(%s)",
-                         (cid, list(LIVE))).fetchone()[0]
+    total = conn.execute(f"SELECT count(*) FROM atom a WHERE a.crystal = %s AND {records.in_use_sql('a')} "
+                         f"AND {records.library_row_sql('a')}", (cid,)).fetchone()[0]
     synced = conn.execute("SELECT synced_at FROM remote WHERE crystal = %s", (cid,)).fetchone()
     run = actions.RUNS.get(cid)
     # who would read the cloud text the bulk actions write: over the personal crystals of the records of their rows
@@ -1563,7 +1579,7 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
     return {"crystal": {"id": str(cid), "name": name}, "exposes": exposes,
             "running": run.action if run is not None and run.state == "running" else None,
             "done": run.done if run is not None else 0, "total": total,
-            "shared": plain + sum(1 for f in items if f.pair.different is None and f.cloud is not None),
+            "shared": plain + len(shared),
             "counts": counts, "stamp": mark,
             "documents": {**{k: documents[k] for k in ("changed", "newer", "look")},
                           **({"look_cards": documents["look_cards"]} if documents["look_cards"] else {})},

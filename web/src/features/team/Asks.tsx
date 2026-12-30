@@ -501,7 +501,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
             {numbers.length > 0 && (
               <Group dense>
                 {numbers.map(({ word, id }) => (
-                  <Row key={word} label={t(word)} value={id} />
+                  <Row key={word} label={t(word)} value={<code className="teamask__number">{id}</code>} />
                 ))}
               </Group>
             )}

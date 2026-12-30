@@ -244,7 +244,7 @@ test("a request: the name and «Просит впустить»; where it came f
   expect(within(origin).getByText("По ссылке «для лаборатории»")).toBeInTheDocument();
   expect(screen.getByText("см. https://example.org")).toBeInTheDocument();
   // neither answer is filled: there may be many rows
-  for (const word of [S.decline, S.accept])
+  for (const word of ["Отказать", S.accept])
     expect(screen.getByRole("button", { name: word })).toHaveClass("button--outline");
   // the message is plain text: an address in it is no link
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -309,6 +309,10 @@ test("a refused join of a known person: the two numbers stand once, in the windo
   let dialog = await screen.findByRole("alertdialog", { name: S.compare });
   const rows = [...dialog.querySelectorAll(".settings__row")].map((r) => r.textContent);
   expect(rows).toEqual([S.number_asks + shownId(offered), S.number_was + shownId(known)]);
+  expect([...dialog.querySelectorAll("code")].map((el) => el.textContent)).toEqual([
+    shownId(offered),
+    shownId(known),
+  ]);
   expect(within(dialog).getByText("Называет себя автором 128 записей")).toBeInTheDocument();
   // the role the click gives (read-11)
   expect(within(dialog).getByText("Анна · Участник")).toBeInTheDocument();
@@ -438,7 +442,7 @@ test("the id of a signed request was declined meanwhile: «Этот номер �
   expect(screen.getByRole("button", { name: S.is_author })).toBeInTheDocument();
 });
 
-test("«Новый номер»: the name whole and the number under it; «Отклонить» asks first", async () => {
+test("«Новый номер»: the name whole and the number under it; «Отказать» asks first", async () => {
   const decided: unknown[] = [];
   const row = { since: "2026-12-26T10:00:00Z", days: null, first: false, stolen: false };
   const waiting = [
@@ -464,10 +468,21 @@ test("«Новый номер»: the name whole and the number under it; «От�
   expect(within(other).getByText("KK-KK · ноутбук")).toBeInTheDocument();
   expect(within(other).getByText("Прежний ключ украден")).toBeInTheDocument();
   expect(within(other).getByRole("button", { name: ru.team.ids.accept })).toHaveClass("button--outline");
-  await userEvent.click(within(other).getByRole("button", { name: ru.team.ids.decline }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Отклонить: Борис?" });
+  const decline = within(other).getByRole("button", { name: "Отказать" });
+  await userEvent.click(decline);
+  const dialog = await screen.findByRole("alertdialog", { name: "Отказать: Борис?" });
+  const computers = "Участник потеряет доступ со всех компьютеров с номером KK-KK.";
+  const issued = "Выданные с них доступы и приглашения тоже перестанут действовать.";
+  expect(within(dialog).getByText(computers)).toBeVisible();
+  expect(within(dialog).getByText(issued)).toBeVisible();
+  expect(dialog).toHaveAccessibleDescription(`${computers} ${issued}`);
   expect(decided).toEqual([]);
-  await userEvent.click(within(dialog).getByRole("button", { name: ru.team.ids.decline }));
+  await userEvent.click(within(dialog).getByRole("button", { name: ru.team.cancel }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(decided).toEqual([]);
+  await userEvent.click(decline);
+  const again = await screen.findByRole("alertdialog", { name: "Отказать: Борис?" });
+  await userEvent.click(within(again).getByRole("button", { name: ru.team.ids.decline }));
   await waitFor(() => expect(decided).toEqual([["u2", { id: "b", accept: false }]]));
   await waitFor(() => expect(screen.queryByText("Борис")).not.toBeInTheDocument());
 });

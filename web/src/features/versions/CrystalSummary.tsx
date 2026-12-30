@@ -173,13 +173,13 @@ function Summary({ crystal, onLeave }: Place) {
 
   // no comparison yet, an old service, none here, or it failed: the records are received all the same, so the row puts
   // no failure under that good news
-  if (s.isError || !d) return null;
+  if (!d) return null;
   const c = d.counts;
   const differ = c.newer + c.mine_newer + c.sets_only + c.look + c.kept;
   const canOpen = differ > 0 || c.equal > 0;
-  // the lines «Документы» (lit-32): cards are counted apart from records and never asked about one by one
+  // A retired cloud copy can still need a look. A completed action can leave no rows at all.
+  const showRecords = !s.isError && (d.shared > 0 || canOpen);
   const docs = d.documents ? d.documents.changed + d.documents.newer + d.documents.look : 0;
-  if (!d.shared && !c.equal) return null;
 
   // the run to show: the one the summary reports (running or last), else the pairing just made; an undone one goes
   const server = d.last && d.last.action !== "later" && d.last.action !== "stop" ? d.last : null;
@@ -265,22 +265,28 @@ function Summary({ crystal, onLeave }: Place) {
     ? t("versions.summary.different", { count: differ })
     : c.equal
       ? t("versions.summary.apart", { count: c.equal })
-      : !docs && t("versions.summary.line_quiet");
+      : null;
   const shared =
     d.shared > 0 &&
     (canOpen || docs ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same"));
+  const value = !open && line ? <span className="vsum__count">{line}</span> : null;
+  const hint = open ? shared : !canOpen && !docs && t("versions.summary.line_quiet");
 
   return (
     <>
-      <Row label={t("versions.title")} hint={open ? shared : line}>
-        {!open && canOpen && (
-          <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
-            {t("versions.summary.open")}
-          </Button>
-        )}
-      </Row>
-      <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />
-      {open &&
+      {showRecords && (
+        <Row label={t("versions.title")} value={value} hint={hint}>
+          {!open && canOpen && (
+            <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+              {t("versions.summary.open")}
+            </Button>
+          )}
+        </Row>
+      )}
+      {/* Keep the last document result mounted as the record rows appear and disappear. */}
+      <DocumentLines crystal={crystal.id} documents={s.isError ? undefined : d.documents} onLeave={onLeave} />
+      {showRecords &&
+        open &&
         ROWS.filter((r) => c[r.key] > 0).map(({ key, action, show }) => (
           <Row key={key} label={t(`versions.summary.${key}`)} value={c[key].toLocaleString(i18n.language)}>
             {action && (
@@ -305,7 +311,7 @@ function Summary({ crystal, onLeave }: Place) {
             )}
           </Row>
         ))}
-      {asking && (
+      {showRecords && asking && (
         <div className="setblock">
           <Exposure
             exposes={d.exposes}

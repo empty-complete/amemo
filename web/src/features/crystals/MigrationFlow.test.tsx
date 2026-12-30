@@ -1,6 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { q } from "../../api/queries";
+import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -28,13 +30,17 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function openFlow() {
+async function openFlowWithClient() {
   const user = userEvent.setup();
-  await renderWithApp(<SettingsView initial="storage" />);
+  const { client } = await renderWithApp(<SettingsView initial="storage" />);
   await user.click(await screen.findByRole("button", { name: "Добавить" }));
   await user.click(await screen.findByRole("menuitem", { name: "Перенести заметки" }));
   expect(await screen.findByRole("dialog", { name: "Перенести заметки" })).toBeInTheDocument();
-  return user;
+  return { user, client };
+}
+
+async function openFlow() {
+  return (await openFlowWithClient()).user;
 }
 
 test("the folder path is offered only to the owner of the local service; a .zip to everyone", async () => {
@@ -98,6 +104,8 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
     new File(["<en-export/>"], "Личное.enex", { type: "application/xml" }),
   ]);
   expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
+  expect(screen.getByText("Заметок: 6, связей: 1")).toBeVisible();
+  expect(screen.queryByText(/^Не перенесём/)).toBeNull();
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
   await user.keyboard("{Escape}");
   expect(await screen.findByText("Выбор пропадёт.")).toBeVisible();
@@ -124,18 +132,18 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   asLocalOwner();
   const user = await openFlow();
   await pick(user, "/home/sample/Vault");
-  expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
+  expect(await screen.findByText("Заметок: 208, связей: 640")).toBeVisible();
   expect(screen.getByRole("button", { name: "Другая папка" })).toBeEnabled();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
   await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   await user.keyboard("{Escape}");
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Выбор пропадёт.");
   await user.click(within(dialog).getByRole("button", { name: "Назад" }));
-  expect(within(dialog).getByText("Заметки 208, связей 640")).toBeVisible();
+  expect(within(dialog).getByText("Заметок: 208, связей: 640")).toBeVisible();
   // the last folder of a long path is never the part that is cut
   const folder = screen.getByText("Vault", { selector: ".migr__path > :last-child" });
   expect(folder.parentElement).toHaveTextContent("/home/sample/Vault");
-  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 2")).toBeVisible();
   expect(screen.getByText("Холсты .canvas")).not.toBeVisible();
   await user.click(screen.getByRole("button", { name: "Подробно" }));
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeVisible();
@@ -143,18 +151,21 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
   // the documents of the vault are not copied, so the vault must stay
   expect(screen.getByText(/Останутся в папке: 31 · Не нужны заметкам: 5/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
-  await user.clear(screen.getByLabelText("Имя нового кристалла"));
-  await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");
-  await user.click(screen.getByRole("button", { name: "Перенести" }));
-  // the reason stands at the field and the cursor is in it
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveAccessibleDescription(
-    "Такой кристалл уже есть",
-  );
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveFocus();
-  await user.clear(screen.getByLabelText("Имя нового кристалла"));
-  await user.type(screen.getByLabelText("Имя нового кристалла"), "Vault");
-  await user.click(screen.getByRole("button", { name: "Перенести" }));
+  const field = screen.getByLabelText("Имя нового кристалла");
+  const start = screen.getByRole("button", { name: "Перенести" });
+  expect(field).toHaveValue("Vault");
+  await user.clear(field);
+  await user.type(field, "  основной  ");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(field).toHaveFocus();
+  expect(start).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(field).toHaveValue("  основной  ");
+  await user.clear(field);
+  await user.type(field, "Vault");
+  expect(field).not.toHaveAttribute("aria-invalid");
+  expect(start).toBeEnabled();
+  await user.click(start);
   expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Остановить" }));
@@ -233,23 +244,145 @@ test("the browser offers archives even to a local owner, with no path input", as
   expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeEnabled();
 });
 
-test("a name that only the service knows is refused at its field, with the preview still there", async () => {
-  asLocalOwner();
+function watchStarts() {
+  const sent: unknown[] = [];
   server.use(
-    http.post("*/api/v1/migrations", () =>
-      HttpResponse.json(
-        { type: "about:blank", title: "a crystal named Сад exists", status: 409, code: "crystal_exists" },
-        { status: 409, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
+    http.post("*/api/v1/migrations", async ({ request }) => {
+      sent.push(await request.clone().json());
+      return undefined;
+    }),
   );
+  return sent;
+}
+
+const otherCrystal = (name: string) => ({
+  id: "0193b7c2-0000-7000-8000-00000000c0f1",
+  name,
+  main: false,
+  created_at: "2026-12-01T10:00:00Z",
+});
+
+test("Enter sends nothing for a listed name in either NFC or decomposed form", async () => {
+  asLocalOwner();
+  const { db } = await import("../../mocks/db");
+  db.crystals.push(otherCrystal("Ёлка"));
+  const sent = watchStarts();
   const user = await openFlow();
   await pick(user, "/home/sample/Vault");
-  await user.clear(await screen.findByLabelText("Имя нового кристалла"));
-  await user.type(screen.getByLabelText("Имя нового кристалла"), "Сад");
-  await user.click(screen.getByRole("button", { name: "Перенести" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Такой кристалл уже есть");
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
+  const field = await screen.findByLabelText("Имя нового кристалла");
+  const start = screen.getByRole("button", { name: "Перенести" });
+  for (const name of ["ёлка", "  Е\u0308лка  "]) {
+    await user.clear(field);
+    await user.type(field, name);
+    expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+    expect(start).toBeDisabled();
+    await user.keyboard("{Enter}");
+    expect(field).toHaveValue(name);
+    expect(field).toHaveFocus();
+  }
+  expect(sent).toEqual([]);
+});
+
+test("after a 409 the same preview can be submitted with a corrected name", async () => {
+  asLocalOwner();
+  const { db } = await import("../../mocks/db");
+  const sent = watchStarts();
+  const user = await openFlow();
+  await pick(user, "/home/sample/Vault");
+  const field = await screen.findByLabelText("Имя нового кристалла");
+  const start = screen.getByRole("button", { name: "Перенести" });
+  db.crystals.push(otherCrystal("Сад")); // created elsewhere after the list was read
+  await user.clear(field);
+  await user.type(field, "Сад");
+  expect(start).toBeEnabled();
+  expect(field).not.toHaveAttribute("aria-invalid");
+  await user.click(start);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(field).toHaveValue("Сад");
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(start).toBeDisabled();
+  await user.type(field, " ");
+  expect(start).toBeDisabled();
+  await user.keyboard("{Enter}");
+  await user.clear(field);
+  await user.type(field, "сад{Enter}");
+  expect(start).toBeDisabled();
+  expect(sent).toHaveLength(1);
+  expect(screen.getByText("Заметок: 208, связей: 640")).toBeVisible();
+  await user.clear(field);
+  await user.type(field, "Сад 2");
+  expect(field).toHaveValue("Сад 2");
+  expect(field).not.toHaveAttribute("aria-invalid");
+  expect(start).toBeEnabled();
+  await user.click(start);
+  expect(await screen.findByText("Переносим в кристалл «Сад 2»")).toBeVisible();
+  const source = { source: "obsidian", path: "/home/sample/Vault" };
+  expect(sent).toEqual([{ ...source, name: "Сад" }, { ...source, name: "Сад 2" }]);
+});
+
+test("only a fresh list showing the refused name free allows another submission", async () => {
+  asLocalOwner();
+  const { db } = await import("../../mocks/db");
+  const sent = watchStarts();
+  const { user, client } = await openFlowWithClient();
+  await pick(user, "/home/sample/Vault");
+  const field = await screen.findByLabelText("Имя нового кристалла");
+  const start = screen.getByRole("button", { name: "Перенести" });
+  const queryKey = q.crystals().queryKey;
+  const before = client.getQueryData(queryKey);
+  let release = () => {};
+  const delayed = new Promise<void>((ready) => {
+    release = ready;
+  });
+  server.use(
+    http.get(
+      "*/api/v1/crystals",
+      async () => {
+        await delayed;
+        return HttpResponse.json(before);
+      },
+      { once: true },
+    ),
+  );
+  const stale = client.invalidateQueries({ queryKey });
+  const other = otherCrystal("Ёлка");
+  db.crystals.push(other);
+  try {
+    await user.clear(field);
+    await user.type(field, "Ёлка{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
+  } finally {
+    release();
+    await act(() => stale);
+  }
+  expect(start).toBeDisabled();
+  await user.clear(field);
+  const typed = " Е\u0308лка ";
+  await user.type(field, typed);
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  const refresh = () => act(() => client.invalidateQueries({ queryKey }));
+  act(() => {
+    client.setQueryData(queryKey, (old) => old && { ...old });
+  });
+  expect(start).toBeDisabled();
+  server.use(http.get("*/api/v1/crystals", () => problem(503, "db_unavailable"), { once: true }));
+  await refresh();
+  expect(start).toBeDisabled();
+  await refresh();
+  expect(start).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(sent).toHaveLength(1);
+  other.name = "Зима";
+  await refresh();
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(field).toHaveValue(typed);
+  expect(field).toHaveFocus();
+  expect(field).not.toHaveAttribute("aria-invalid");
+  expect(screen.getByText("Заметок: 208, связей: 640")).toBeVisible();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("progressbar")).toBeVisible();
+  expect(sent[1]).toEqual({ source: "obsidian", path: "/home/sample/Vault", name: typed.trim() });
 });
 
 test("again into an existing crystal: changed and edited notes are listed, own edits stay unless replaced", async () => {
@@ -273,13 +406,18 @@ test("again into an existing crystal: changed and edited notes are listed, own e
   try {
     const user = await openFlow();
     await pick(user, "/home/sample/Vault");
-    expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
+    expect(await screen.findByText("Заметок: 208, связей: 640")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();
+    expect(screen.getByLabelText("Имя нового кристалла")).toHaveAccessibleDescription(
+      "Кристалл с таким именем уже есть.",
+    );
     // the crystal that already holds this source is chosen by itself
     await user.click(screen.getByRole("radio", { name: "В существующий" }));
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");
     const changes = await screen.findByRole("region", { name: "Что изменится" });
     const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
-    expect(within(changes).queryByText("Заметки 8, связей 4")).toBeNull();
+    expect(within(changes).queryByText("Заметок: 8, связей: 4")).toBeNull();
+    expect(line("Всего заметок")).toHaveTextContent("212");
     expect(within(changes).getByText("Новых 3, изменённых 5, 4 связи")).toBeVisible();
     expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
     expect(line("Нет в источнике")).toHaveTextContent("2");
@@ -469,14 +607,14 @@ test("notes moved in the source count as changed; replacing names the records of
   expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
   expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
   expect(line("Слиты или устарели — пропускаются")).toHaveTextContent("1");
-  expect(screen.getByText("Не перенесутся 3")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 3")).toBeVisible();
   expect(screen.getByText("Пропущена 1 заметка: её облачный кристалл отключён")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
   expect(screen.getByText("Изменённых 2")).toBeVisible();
-  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 2")).toBeVisible();
   expect(screen.getAllByText("Чужая.md").at(0)).toBeVisible();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
@@ -499,6 +637,30 @@ test("an exported note edited in amemo: nothing to do while it is kept, one chan
   expect(sent[0]).toMatchObject({ overwrite: true });
 });
 
+test("the preview separates notes to move, one left out and the total in the source", async () => {
+  asLocalOwner();
+  const preview = inspected({ notes: 8, atoms: 7, links: 7, same_elsewhere: 1 });
+  server.use(http.post("*/api/v1/migrations/inspect", () => HttpResponse.json(preview)));
+  const user = await openFlow();
+  await pick(user, "/home/sample/Выгрузка");
+  expect(await screen.findByText("Заметок: 7, связей: 7")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 1")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Подробно" }));
+  expect(screen.getByText("Всего заметок").closest(".migr__line")).toHaveTextContent("8");
+  try {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("Notes: 7, links: 7")).toBeVisible();
+    expect(screen.getByText("Not moved: 1")).toBeVisible();
+    expect(screen.getByText("Total notes").closest(".migr__line")).toHaveTextContent("8");
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("ru");
+    });
+  }
+});
+
 test("a new crystal of notes that are all unchanged in other crystals says so and has nothing to do", async () => {
   asLocalOwner();
   server.use(
@@ -513,7 +675,7 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
   ) as HTMLElement;
   expect(line).toHaveTextContent("5");
   expect(screen.getByText("0 заметок")).toBeVisible();
-  expect(screen.getByText("Не перенесутся 5")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 5")).toBeVisible();
   expect(screen.getByRole("button", { name: "Изменений нет" })).toBeDisabled();
 });
 
@@ -560,7 +722,7 @@ test("the preview and result count the same notes left out and the list explains
   );
   const user = await openFlow();
   await pick(user, "/home/sample/Сад");
-  expect(await screen.findByText("Не перенесутся 5")).toBeVisible();
+  expect(await screen.findByText("Не перенесём: 5")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Перенести" }));
   expect(await screen.findByText("Перенесена 1 заметка")).toBeInTheDocument();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
@@ -666,7 +828,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
   expect(stays).toHaveTextContent("1");
   expect(screen.getByText("Своя.md")).toBeInTheDocument();
   expect(screen.getByText("1 заметка из облачного кристалла пропущена: меняйте её там")).toBeInTheDocument();
-  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 2")).toBeVisible();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
 

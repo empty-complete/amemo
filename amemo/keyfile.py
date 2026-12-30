@@ -394,7 +394,8 @@ def settle(conn, state: Path | str, uid: uuid.UUID) -> dict:
 
 
 def view(conn, state: Path | str, uid: uuid.UUID) -> dict:
-    """Поля GET /identity: id, key {state, saved}, was (прежние свои id), waiting, computers, asks (net-6)."""
+    """Поля GET /identity: id, key {state, saved}, was (прежние свои id), waiting, computers, asks (net-6),
+    personal — число записей личных кристаллов в библиотеке."""
     found = settle(conn, state, uid)
     was = [r[0] for r in conn.execute(
         "SELECT id FROM person_key WHERE person = %s AND crystal IS NULL AND state = 'replaced' "
@@ -834,11 +835,16 @@ def _records(conn, uid: uuid.UUID | None) -> int:
 
 
 def personal_records(conn) -> int:
-    """Личных записей здесь — в кристаллах, не связанных с облачным: сервер этого числа знать не может, по нему
-    своё окно отличают от подделки на странице сервера."""
+    """«Все записи» только в личных кристаллах, без карточек документов и заметок из памяти Каталиста.
+    По этому числу, неизвестному серверу, своё окно «Ввести ключ» отличают от подделки на странице сервера."""
+    from . import folders, visibility
+    from .versions.store import PERSONAL_CRYSTAL
+
+    params = {}
+    chosen, once, _ = folders.count_conditions(conn, crystal=None, scope="library", owner=None, params=params)
     return conn.execute(
-        "SELECT count(*) FROM atom a LEFT JOIN crystal c ON c.id = a.crystal "
-        "WHERE (c.id IS NULL OR c.mirror IS NULL) AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a.crystal)"
+        "SELECT count(*) FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+        f"WHERE {PERSONAL_CRYSTAL} AND {visibility.sql('a')} AND {chosen} AND {once}", params
     ).fetchone()[0]
 
 

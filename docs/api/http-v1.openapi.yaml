@@ -11554,7 +11554,7 @@ components:
           type: array
           description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name), and nobody knows a key made here; id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself"
           items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, crystal_name: { type: [string, "null"] }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, shown: { type: [string, "null"] } } }
-        personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
+        personal: { type: integer, description: "Library count in personal crystals without document cards or Catalyst memory" }
         card_step: { type: string, enum: [due, cannot, passed], description: "The first step «Your Pass Card» on this computer (GET only): due — there is no key yet, also at a first launch from a backup, which carries none; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it" }
 
     KeyOpener:
@@ -11586,7 +11586,7 @@ components:
         id: { type: string }
         shown: { type: string }
         case: { type: string, enum: [connect, yours, is_you, before, place] }
-        personal: { type: integer, description: "Personal records here: a server cannot know this number" }
+        personal: { type: integer, description: "Same count as Identity.personal, shown in «Enter key» and unknown to a server" }
         name: { type: [string, "null"] }
         count: { type: [integer, "null"] }
         crystals: { type: array, items: { type: string } }
@@ -11616,7 +11616,7 @@ components:
         main: { type: boolean }
         purpose: { type: string, enum: [inbox, agent_inbox, catalyst], description: Stable personal destination for this owner }
         access: { type: string, enum: [read, read_write], description: "What the calling program may do here; the person does not get this field" }
-        atoms: { type: integer, description: "Records in use in the crystal: without those put away, refuted or joined with another" }
+        atoms: { type: integer, description: "Visible records except document cards and put-away, refuted or merged records" }
         atoms_all: { type: integer, description: "Records of every status: so many move with POST /crystals/{id}/merge" }
         created_at: { type: string, format: date-time }
         unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected cloud crystal — from the last exchange, without the network; null — unknown" }

@@ -16,7 +16,7 @@
     "remove": "Hide here",
     "removed": "Removed",
     "return": "Return",
-    "id": "Number: {{id}}",
+    "id": "Number:",
     "before": "before: {{id}} · until {{date}}",
     "by": "according to: {{crystal}}",
     "same_id": "Same number: {{name}}",
@@ -111,10 +111,10 @@
       "denied": "The old number answers: no · {{date}}",
       "writes": "The old number still writes · {{date}}",
       "count": "Claim to be this person: {{count}}",
-      "new_id": "New number: {{id}}",
+      "new_id": "New number:",
       "same": "Same person",
       "no": "Different",
-      "old_id": "Old number: {{id}}"
+      "old_id": "Old number:"
     },
     "from_server": "Remove from server",
     "to_server": "Return to server",

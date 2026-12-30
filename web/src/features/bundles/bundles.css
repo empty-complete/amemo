@@ -13,9 +13,6 @@
   gap: var(--s-sm);
   padding-top: var(--s-md);
 }
-.modal__foot > .bdownload {
-  min-width: var(--set-btn);
-}
 .modal__in:has(> .modal__foot > .bdownload) > .setgroup {
   margin-top: 0;
 }

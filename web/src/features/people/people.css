@@ -29,20 +29,40 @@
 .people__page {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--s-xs);
 }
 .people__page p {
   margin: 0;
 }
-p.people__id {
+.people__page > .uifield {
+  margin-top: var(--s-2xs);
+}
+/* The menu beside this button keeps it out of the rule for a single window action. */
+.modal__foot > .people__merge {
+  min-width: 10.5rem;
+  max-width: 100%;
+}
+.people__id,
+.people__number {
   display: flex;
   align-items: center;
-  gap: var(--s-2xs);
+  column-gap: var(--s-2xs);
+  min-width: 0;
 }
 .people__id {
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 0.9em;
+  flex-wrap: wrap;
   overflow-wrap: anywhere;
+}
+.people__number code {
+  font-family: var(--mono);
+}
+.people__number > .iconbtn {
+  flex: none;
+}
+/* In a comparison both numbers start under their labels, with their copy buttons in one column. */
+.people__numbers .people__number {
+  flex-basis: 100%;
+  white-space: nowrap;
 }
 .people__label {
   display: flex;

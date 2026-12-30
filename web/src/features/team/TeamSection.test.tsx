@@ -382,7 +382,7 @@ test.each([
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, about.about.make_owner);
   const dialog = await screen.findByRole("alertdialog", { name: "Сделать владельцем: Борис?" });
-  expect(within(dialog).getByText(new RegExp(shownId(to)))).toBeInTheDocument();
+  expect(within(dialog).getByText("Номер:").closest("p")).toHaveTextContent(shownId(to));
   expect([signed, plain]).toEqual([[], []]);
   const field = await within(dialog).findByLabelText("Пароль");
   if (one.password) {
@@ -431,8 +431,9 @@ test("an id only the server vouches for is named as new, and the change goes uns
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, about.about.make_owner);
   const dialog = await screen.findByRole("alertdialog", { name: "Сделать владельцем: Борис?" });
-  expect(within(dialog).getByText(`Новый номер: ${shownId(fresh)}`)).toBeInTheDocument();
+  expect(within(dialog).getByText("Новый номер:").closest("p")).toHaveTextContent(shownId(fresh));
   expect(within(dialog).getByText(about.about.unsigned_id)).toBeInTheDocument();
+  expect(dialog).toHaveAccessibleDescription(`${about.about.owner_loss} ${about.about.unsigned_id}`);
   expect(within(dialog).queryByLabelText("Пароль")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());

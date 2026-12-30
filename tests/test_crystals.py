@@ -101,6 +101,30 @@ def test_create_and_rename(kb):
     assert [c["name"] for c in crystals.listing(kb)] == ["Личное", "Работа и дом"]        # основной первым
 
 
+def test_crystal_list_counts_only_library_records_visible_to_the_agent(kb):
+    from amemo import visibility
+
+    main = crystals.main_id(kb)
+    crystals.create(kb, "Закрытый", agent=PERSON)
+    written = records.commit(kb, [
+        Item("atom", {"kind": "document", "label": {"ru": "План работ"}}),  # без bib — обычная запись
+        Item("atom", {"kind": "document", "label": {"ru": "Отчёт"}, "bib": {"type": "report", "title": "Отчёт"}}),
+        Item("atom", {"kind": "fact", "label": {"ru": "Личное"}, "scope": {"visibility": "private"}}),
+    ], agent=PERSON)
+    away = atom(kb, "Убранная")
+    records.set_status(kb, "atom", uuid.UUID(away[4:]), "deprecated", agent=PERSON)
+    own = api.crystal_list(kb)["crystals"][0]
+    assert (own["atoms"], own["atoms_all"]) == (2, 4)
+    with visibility.using([main]):
+        [listed] = api.crystal_list(kb)["crystals"]
+        assert listed["id"] == str(main)
+        assert listed["atoms"] == api.folder_tree(kb, crystal=main, author="library")["total"] == 1
+        assert "atoms_all" not in listed
+    with visibility.using([main], atoms=[rev.record_id for rev in written.revisions[1:]]):
+        [selected] = api.crystal_list(kb)["crystals"]
+        assert selected["atoms"] == 0 and "atoms_all" not in selected
+
+
 def test_move_atoms_logs_a_row_per_moved_atom(kb):
     a, b = atom(kb, "Анкер М10"), atom(kb, "Анкер М12")
     work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])

@@ -273,17 +273,18 @@ function Neighbours({
         {list.map((n) => {
           const looked = seen[n.id];
           const here = connected(n.crystal);
+          const host = hostOf(n.url);
+          const topics = (n.topics ?? []).join(", ");
           return (
             <Item
               key={n.id}
-              name={n.name || hostOf(n.url)}
-              state={[
-                (n.topics ?? []).join(", "),
-                t("about.row", { count: n.records ?? 0 }),
-                n.name && hostOf(n.url),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              name={n.name || host}
+              state={
+                <>
+                  {[topics, t("about.row", { count: n.records ?? 0 })].filter(Boolean).join(" · ")}{" "}
+                  {n.name && host && <span className="about__host">{host}</span>}
+                </>
+              }
             >
               <div className="about__actions">
                 {!here && (

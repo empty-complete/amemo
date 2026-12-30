@@ -1,11 +1,19 @@
 /* Team crystals in the main bundle: the state of the exchange, the record marks and the line on a record page.
    The dialogs and the team section load with their own stylesheet (team-dialogs.css). */
 /* the state of the exchange: one icon, the sentence in the tooltip */
+.setvalue:has(> .teamstate) {
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  white-space: normal;
+}
 .teamstate {
-  display: inline-grid;
+  display: grid;
+  flex: none;
   place-items: center;
   width: 24px;
   height: 24px;
+  margin-inline-start: auto;
   border-radius: 999px;
   color: var(--muted);
   cursor: default;
@@ -22,6 +30,12 @@
 }
 .teamstate[data-tone="bad"] {
   color: var(--danger);
+}
+@container settings (max-width: 29.99rem) {
+  /* The 16px sign starts at the edge of the value. Its 24px focus ring extends into the gutter. */
+  .teamstate {
+    margin-inline-start: calc(-1 * var(--s-2xs));
+  }
 }
 .teamrow__unsent {
   margin-inline-end: var(--s-sm);

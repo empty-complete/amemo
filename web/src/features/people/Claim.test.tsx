@@ -61,7 +61,7 @@ test("both cards name each other: the line itself offers «Один челове
     <Claim page={both} onSame={(o) => said.push(`same ${o}`)} onNo={(o) => said.push(`no ${o}`)} />,
   );
   expect(screen.getByText("Анна Петрова – это Анна П.?")).toBeInTheDocument();
-  expect(screen.getByText(`Прежний номер: ${shownId(OLD)}`)).toBeInTheDocument();
+  expect(screen.getByText("Прежний номер:").closest("p")).toHaveTextContent(shownId(OLD));
   expect(screen.queryByText(c.no_old)).toBeNull();
   await user.click(screen.getByRole("button", { name: c.same }));
   await user.click(screen.getByRole("button", { name: c.no }));
@@ -77,8 +77,8 @@ test("«Проверить» compares both numbers and keeps the old card for ve
   const dialog = await screen.findByRole("dialog", { name: "Анна Петрова – это Анна П.?" });
   const card = await within(dialog).findByRole("article", { name: "Pass Card: Анна" });
   expect(within(card).getByText("anna.example.org")).toBeInTheDocument();
-  expect(within(dialog).getByText(`Новый номер: ${shownId(NEW)}`)).toBeInTheDocument();
-  expect(within(dialog).getByText(`Прежний номер: ${shownId(OLD)}`)).toBeInTheDocument();
+  expect(within(dialog).getByText("Новый номер:").closest("p")).toHaveTextContent(shownId(NEW));
+  expect(within(dialog).getByText("Прежний номер:").closest("p")).toHaveTextContent(shownId(OLD));
   const copy = within(dialog).getAllByRole("button", { name: "Скопировать" });
   await user.click(copy[0] as HTMLElement);
   expect(write).toHaveBeenCalledWith(shownId(NEW));

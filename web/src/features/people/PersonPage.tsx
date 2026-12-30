@@ -10,11 +10,11 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
+import { Field } from "../../ui/Field";
 import { dayText } from "../../ui/format";
 import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
-import { shownId } from "../settings/identity/api";
 import { settingsWindow, teamOf } from "../settings/store";
 import {
   apart,
@@ -65,36 +65,32 @@ function Label({ page }: { page: Page }) {
     }
   };
   return (
-    <label className="people__label">
-      <span>{t("people.my_name")}</span>
-      <input
-        className="fld"
-        maxLength={80}
-        value={text ?? page.label ?? ""}
-        aria-invalid={error ? true : undefined}
-        onChange={(e) => {
-          setError("");
-          setText(e.target.value);
-        }}
-        onBlur={() => void save()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void save();
-          }
-          if (e.key === "Escape" && text !== null) {
-            e.preventDefault();
-            e.stopPropagation();
-            setText(null);
-          }
-        }}
-      />
-      {error && (
-        <span className="fielderr" role="alert">
-          {error}
-        </span>
+    <Field label={t("people.my_name")} wrong={error ? { text: error, quiet: true } : null}>
+      {(input) => (
+        <input
+          {...input}
+          className="fld"
+          maxLength={80}
+          value={text ?? page.label ?? ""}
+          onChange={(e) => {
+            setError("");
+            setText(e.target.value);
+          }}
+          onBlur={() => void save()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void save();
+            }
+            if (e.key === "Escape" && text !== null) {
+              e.preventDefault();
+              e.stopPropagation();
+              setText(null);
+            }
+          }}
+        />
       )}
-    </label>
+    </Field>
   );
 }
 
@@ -107,7 +103,7 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
   return (
     <MenuTrigger>
-      <Button size="sm" variant="outline">
+      <Button className="people__merge" size="sm" variant="outline">
         {t("people.one")}
       </Button>
       <Popover className="palette ctxmenu" placement="bottom start">
@@ -361,7 +357,7 @@ function Body({ p }: { p: Page }) {
             </p>
           ) : (
             <p key={id.id} className="people__id">
-              <CopyId id={id.id}>{t("people.id", { id: shownId(id.id) })}</CopyId>
+              <CopyId id={id.id} label={t("people.id")} />
               {id.by && p.ids.filter((x) => !x.until).length > 1 && (
                 <span className="people__muted"> · {t("people.by", { crystal: id.by })}</span>
               )}

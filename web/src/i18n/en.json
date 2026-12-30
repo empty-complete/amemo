@@ -1928,6 +1928,7 @@
     },
     "state": {
       "in_sync": "Everything is sent and received.",
+      "rejected": "The server did not accept all records.",
       "pending": "Some records are not sent. They go with the next exchange.",
       "exchanging": "An exchange with the server runs.",
       "waiting": "No exchange yet.",

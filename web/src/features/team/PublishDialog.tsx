@@ -59,6 +59,7 @@ export function PublishDialog({
   });
   const p = seen.isError ? undefined : seen.data;
   const there = thereOf(p, seen.error);
+  const previewFailed = !seen.isPending && !p && !there.length;
   // A chosen card can match the same work without having a paired version yet (lit-32).
   const cards = (p?.already_there ?? []).filter((c) => refs.includes(c.ref));
   const heldRefs = new Set([...there, ...cards].map((r) => r.ref));
@@ -143,9 +144,9 @@ export function PublishDialog({
         <p className="teamdlg__note" id={`${ids}-text`}>
           {t("team.publish.loading")}
         </p>
-      ) : seen.isError || !p ? (
-        !there.length && <PreviewError error={seen.error} retry={() => void seen.refetch()} />
-      ) : hasOutgoing || homeLinks.length > 0 ? (
+      ) : previewFailed ? (
+        <Fault role="alert">{errorText(seen.error, t("region.offline"))}</Fault>
+      ) : p && (hasOutgoing || homeLinks.length > 0) ? (
         <div className="teamdlg__confirm">
           {hasOutgoing && (
             <p id={`${ids}-text`} className="modal__lead">
@@ -207,6 +208,11 @@ export function PublishDialog({
         <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
           {t(p && !hasOutgoing && !version ? "window.close" : "team.cancel")}
         </Button>
+        {previewFailed && (
+          <Button size="sm" isPending={seen.isFetching} onPress={() => void seen.refetch()}>
+            {t("region.retry")}
+          </Button>
+        )}
         {version && (
           <Button size="sm" isDisabled={busy} onPress={() => toVersions(version.ref)}>
             {t("team.publish.send_version")}
@@ -219,21 +225,5 @@ export function PublishDialog({
         )}
       </WindowFoot>
     </Window>
-  );
-}
-
-function PreviewError({ error, retry }: { error: unknown; retry: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="settings__row" role="alert">
-      <span className="settings__label">
-        <Fault>{errorText(error, t("region.offline"))}</Fault>
-      </span>
-      <span className="settings__ctl">
-        <Button size="sm" variant="outline" onPress={retry}>
-          {t("region.retry")}
-        </Button>
-      </span>
-    </div>
   );
 }

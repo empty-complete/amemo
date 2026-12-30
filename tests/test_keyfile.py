@@ -369,6 +369,33 @@ def test_the_known_words_of_a_known_secret():
 
 # --- ввести ключ ---
 
+def test_enter_key_counts_only_library_records_in_personal_crystals(kb, state, me):
+    from amemo import crystals, folders, ids, records
+    from amemo.agents import memory
+    from amemo.catalyst import destinations, scope
+    from versions_support import cloud_crystal, write
+
+    homes = destinations.ensure(kb, PERSON)
+    write(kb, {"kind": "fact", "label": {"ru": "Личное"}, "scope": {"visibility": "private"}})
+    write(kb, {"kind": "document", "label": {"ru": "План"}}, crystal=homes["agent_inbox"], agent="model:bot")
+    write(kb, {"kind": "document", "label": {"ru": "Отчёт"}, "bib": {"type": "report", "title": "Отчёт"}})
+    away = write(kb, {"kind": "fact", "label": {"ru": "Убранная"}})
+    records.set_status(kb, "atom", away, "deprecated", agent=PERSON)
+    with scope.operation(kb, PERSON, service=True):
+        memory.write(kb, None, None, "Вывод из личной памяти", owner=PERSON, purpose="agreement", sources=())
+    library = folders.tree(kb, author="library", owner=PERSON)
+    assert keyfile.view(kb, state, me)["personal"] == library["total"] == 2
+
+    write(kb, {"kind": "fact", "label": {"ru": "Копия"}}, crystal=cloud_crystal(kb))
+    team = crystals.create(kb, "Команда", agent=PERSON)["id"]
+    write(kb, {"kind": "fact", "label": {"ru": "Общая"}}, crystal=team)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal) "
+               "VALUES (%s, 'team', 'https://team.example', 't', %s)", (ids.uuid7(), team))
+    assert folders.tree(kb, author="library", owner=PERSON)["total"] == 4
+    found = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes(16))})
+    assert found["personal"] == 2
+
+
 def test_enter_a_key_file_on_another_computer_takes_its_uid(kb, state, me, tmp_path):
     there = tmp_path / "there"
     document = locked(kb, there, me)
@@ -706,6 +733,253 @@ def test_the_whole_way_through_the_service(start, kb):
     w = window(person, "new")
     renewed = contract.check(person.post(f"{V1}/identity/new", json={"window": w}), "/identity/new", "post")
     assert renewed["key"]["state"] == "open" and renewed["id"] != made["id"]
+
+
+@pytest.mark.parametrize("signed,refused", [(False, "GET"), (True, "POST")])
+def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start, kb, monkeypatch, signed, refused):
+    from types import SimpleNamespace
+
+    from amemo import person_keys, sync
+    from test_person_keys import revoked_tokens, team_token
+    from test_rights import server_crystal
+
+    person = start(person=True)
+    made = contract.check(person.post(f"{V1}/identity/make"), "/identity/make", "post")
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    kb.execute("INSERT INTO computer_key (id, key, person) VALUES (%s, %s, %s)", (made["id"], lost, made["uid"]))
+    if signed:
+        # The laptop is only known under the previous id when the person signs the revocation.
+        new = person.post(f"{V1}/identity/new", json={"window": window(person, "new")})
+        assert contract.check(new, "/identity/new", "post")["id"] != made["id"]
+    else:
+        del person.headers["X-Amemo-Door"]
+
+    lab = server_crystal(kb, "lab")
+    calls = []
+    laptop = team_token(made["uid"], "laptop", key=lost)
+    child = team_token(made["uid"], "child", via=laptop["id"])
+    legacy = team_token(made["uid"], "legacy")
+    here = team_token(made["uid"], "here", current=True)
+    tokens = [laptop, child, legacy, here]
+    revoked = revoked_tokens(laptop, child)
+
+    def request(method, path, *, json_body=None, **kwargs):
+        calls.append((method, path, json_body))
+        if path == "/api/v1/sync/state":
+            return sync.Answer(200, b"{}")
+        if method == refused:
+            return sync.Answer(403, b"{}")
+        body = {"tokens": tokens, "device_invitations": []} if method == "GET" else revoked
+        return sync.Answer(200, json.dumps(body).encode())
+
+    wire = SimpleNamespace(request=request)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
+    get = ("GET", "/api/v1/team/tokens", None)
+    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": sorted([laptop["id"], child["id"]])})
+    send = [("GET", "/api/v1/sync/state", None)] if signed else []
+
+    def revoke(client, outcome):
+        response = client.post(f"{V1}/identity/computers/{lost}/revoke", json={"window": window(client, "revoke")})
+        answer = contract.check(response, "/identity/computers/{key}/revoke", "post")
+        assert answer["crystals"] == [{"crystal": str(lab), "name": "lab", "state": outcome}]
+        return answer["signed"]
+
+    def check(client, waiting):
+        shown = contract.check(client.get(f"{V1}/identity"), "/identity")
+        row, = [c for c in shown["computers"] if c["key"] == lost]
+        assert row["state"] == ("revoked" if signed else "closed")
+        assert row["waiting"] == waiting
+
+    assert revoke(person, "waiting") is signed
+    check(person, ["lab"])
+    assert calls == ([get, post] if refused == "POST" else [get]) + send
+
+    # A background retry can close the known family. The remaining token has no identifiable computer.
+    calls.clear()
+    refused = None
+    remote = sync.get(kb, "lab")
+    person_keys.retry_closing(kb, remote, wire)
+    assert calls == [get, post]
+    tokens = [legacy, here]
+    again = start(person=True)
+    del again.headers["X-Amemo-Door"]       # the retry itself signs nothing
+    check(again, ["lab"])
+    calls.clear()
+    assert revoke(again, "unknown") is False
+    check(again, ["lab"])
+    assert calls == [get] + send
+
+    calls.clear()
+    legacy["key"] = lost
+    revoked = revoked_tokens(legacy)
+    assert revoke(again, "closed") is False
+    check(again, [])
+    person_keys.retry_closing(kb, remote, wire)
+    assert calls == [get, ("POST", "/api/v1/team/tokens/revoke", {"tokens": [legacy["id"]]})] + send
+
+
+@pytest.mark.parametrize("retry", ["press", "exchange"])
+def test_incomplete_revoke_reply_keeps_the_computer_waiting_until_every_token_is_confirmed(
+        start, kb, monkeypatch, retry):
+    from types import SimpleNamespace
+
+    from amemo import person_keys, sync
+    from test_person_keys import revoked_tokens, team_token
+    from test_rights import server_crystal
+
+    person = start(person=True)
+    made = contract.check(person.post(f"{V1}/identity/make"), "/identity/make", "post")
+    del person.headers["X-Amemo-Door"]
+    lab = server_crystal(kb, "lab")
+    kb.execute("UPDATE remote SET member = %s WHERE crystal = %s", (made["uid"], lab))
+    remote = sync.get(kb, "lab")
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    kb.execute("INSERT INTO computer_key (id, key, person) VALUES (%s, %s, %s)", (made["id"], lost, made["uid"]))
+    laptop = team_token(made["uid"], "laptop", key=lost)
+    child = team_token(made["uid"], "child", via=laptop["id"])
+    listed = {"tokens": [laptop, child], "device_invitations": []}
+    ids = sorted([laptop["id"], child["id"]])
+    calls = []
+
+    def request(method, path, *, json_body=None, **kwargs):
+        calls.append((method, path, json_body))
+        return sync.Answer(200, json.dumps(listed if method == "GET" else reply).encode())
+
+    wire = SimpleNamespace(request=request)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
+
+    def attempt(how, waiting):
+        calls.clear()
+        if how == "exchange":
+            person_keys.retry_closing(kb, remote, wire)
+        else:
+            body = {"window": window(person, "revoke")}
+            response = person.post(f"{V1}/identity/computers/{lost}/revoke", json=body)
+            answer = contract.check(response, "/identity/computers/{key}/revoke", "post")
+            assert answer["signed"] is False
+            state = "waiting" if waiting else "closed"
+            assert answer["crystals"] == [{"crystal": str(lab), "name": "lab", "state": state}]
+        shown = contract.check(person.get(f"{V1}/identity"), "/identity")
+        row, = [c for c in shown["computers"] if c["key"] == lost]
+        assert row["waiting"] == waiting
+        assert calls == [("GET", "/api/v1/team/tokens", None),
+                         ("POST", "/api/v1/team/tokens/revoke", {"tokens": ids})]
+
+    reply = {}
+    attempt("press", ["lab"])
+    for reply in ({"invitations_deleted": 0}, {"tokens": None, "invitations_deleted": 0},
+                  {"tokens": {}, "invitations_deleted": 0}, revoked_tokens(), revoked_tokens(laptop)):
+        attempt(retry, ["lab"])
+    reply = revoked_tokens(laptop, child)
+    attempt(retry, [])
+    calls.clear()
+    person_keys.retry_closing(kb, remote, wire)
+    assert calls == []
+
+
+@pytest.mark.parametrize("first,second,renew,latest", [
+    ("exchange", "press", False, "unknown"),
+    ("exchange", "press", True, "unknown"),
+    ("press", "exchange", False, "unknown"),
+    ("press", "press", True, "unknown"),
+    ("exchange", "exchange", False, "unknown"),
+    ("press", "press", False, "incomplete"),
+    ("exchange", "press", False, "incomplete_post"),
+    ("press", "exchange", False, "closed"),
+])
+def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, monkeypatch,
+                                                              first, second, renew, latest):
+    """Two connections to the same base. The first server reply is already formed when the next attempt begins."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from psycopg.pq import TransactionStatus
+
+    from amemo import db, person_keys, sync
+    from test_person_keys import revoked_tokens, team_token
+    from test_rights import server_crystal
+
+    person = start(person=True)
+    made = contract.check(person.post(f"{V1}/identity/make"), "/identity/make", "post")
+    lost = keys.derive(b"\x06" * 32, "computer").id()
+    lab, side = server_crystal(kb, "lab"), server_crystal(kb, "side")
+    kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s)",
+               (made["id"], lost, made["uid"], [lab, side]))
+    remote = sync.get(kb, "lab")
+    ready, release = threading.Event(), threading.Event()
+    replies = {"closed": {"tokens": [], "device_invitations": []},
+               "unknown": {"tokens": [team_token(made["uid"], "unassigned")], "device_invitations": []},
+               "incomplete": {},
+               "incomplete_post": {"tokens": [team_token(made["uid"], "laptop", key=lost)], "device_invitations": []}}
+    calls = []
+
+    def wire(name, result, delay=False):
+        def request(method, path, **kwargs):
+            if path == "/api/v1/sync/state":
+                return sync.Answer(200, b"{}")
+            calls.append((name, method, path))
+            body = revoked_tokens() if result == "incomplete_post" and method == "POST" else replies[result]
+            answer = sync.Answer(200, json.dumps(body).encode())
+            if delay:
+                ready.set()
+                release.wait(10)
+            return answer
+        return SimpleNamespace(request=request)
+
+    slow = wire("lab", "unknown" if latest == "closed" else "closed", delay=True)
+    ways = {"lab": wire("lab", latest), "side": wire("side", "closed")}
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
+
+    def earlier(conn):
+        if first == "exchange":
+            return person_keys.retry_closing(conn, remote, slow)
+        return person_keys.revoke(conn, person.app.state.settings.state, uuid.UUID(made["uid"]), lost,
+                                  transports={**ways, "lab": slow})
+
+    def check(pending):
+        shown = contract.check(person.get(f"{V1}/identity"), "/identity")
+        row, = [c for c in shown["computers"] if c["key"] == lost]
+        assert row["state"] == ("revoked" if renew else "closed")
+        assert row["waiting"] == pending
+
+    with db.connect(dsn) as other, ThreadPoolExecutor(max_workers=1) as pool:
+        old = pool.submit(earlier, other)
+        try:
+            assert ready.wait(10)
+            if renew:
+                changed = person.post(f"{V1}/identity/new", json={"window": window(person, "new")})
+                assert contract.check(changed, "/identity/new", "post")["id"] != made["id"]
+            else:
+                del person.headers["X-Amemo-Door"]
+            if second == "press":
+                body = {"window": window(person, "revoke")}
+                reply = person.post(f"{V1}/identity/computers/{lost}/revoke", json=body)
+                got = contract.check(reply, "/identity/computers/{key}/revoke", "post")
+                assert {r["name"]: r["state"] for r in got["crystals"]} == {
+                    "lab": "waiting" if latest in ("incomplete", "incomplete_post") else latest, "side": "closed"}
+            else:
+                person_keys.retry_closing(kb, remote, ways["lab"])
+                if first == "exchange":
+                    person_keys.retry_closing(kb, sync.get(kb, "side"), ways["side"])
+            pending = [] if latest == "closed" else ["lab"]
+            check(pending + (["side"] if (first, second) == ("press", "exchange") else []))
+            assert not old.done()
+            assert other.info.transaction_status == TransactionStatus.IDLE
+        finally:
+            release.set()
+        result = old.result(timeout=10)
+    if first == "press":
+        assert {r["name"]: r["state"] for r in result["crystals"]} == {
+            "lab": "waiting" if pending else "closed", "side": "closed"}
+    check(pending)
+    expected = [("lab", "GET", "/api/v1/team/tokens")] * 2
+    if latest == "incomplete_post":
+        expected.append(("lab", "POST", "/api/v1/team/tokens/revoke"))
+    assert [c for c in calls if c[0] == "lab"] == expected
+    person_keys.retry_closing(kb, remote, wire("lab", "closed"))
+    check([])
+    assert not kb.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_closing:%'").fetchall()
 
 
 def test_revoking_a_computer_has_no_choice_of_crystals(start, kb, monkeypatch):

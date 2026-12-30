@@ -98,12 +98,34 @@
 .about__handover .setgroup {
   margin-top: 0;
 }
+.about__handover .people__id {
+  justify-content: flex-end;
+  overflow: visible;
+}
+/* The copy sign ends at the edge of the row. Its target extends into the padding. */
+.about__handover .people__number {
+  margin-inline-end: -0.625rem;
+  font-size: 0.9em;
+}
+.about__handover [role="status"] {
+  flex-basis: 100%;
+}
+.about__neighbours:has(> .setlist:empty:last-child) {
+  padding-bottom: 0;
+}
+/* The surrounding block already includes the group's 1px separator. */
+.about__neighbours:has(> .setlist:empty:last-child) > .settings__row {
+  min-height: calc(var(--set-row) - 1px);
+}
 .about__neighbours > .settings__row + .setlist:not(:empty) {
   border-top: 1px solid var(--separator);
 }
 .about__neighbours :is(.setitem__name > span:first-child, .setitem__sub) {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.about__host::before {
+  content: "·\a0";
 }
 .about__neighbours .about__actions,
 .about__ask {
@@ -128,6 +150,12 @@
   background: none;
 }
 @container settings (max-width: 29.99rem) {
+  .about__host {
+    display: block;
+  }
+  .about__host::before {
+    content: none;
+  }
   .about__neighbours .about__actions > .button {
     flex-grow: 1;
     flex-basis: 0;
@@ -155,4 +183,13 @@
 .moved .fld {
   min-width: 0;
   flex: 1 1 14rem;
+}
+.moved__signed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.moved__signed > svg {
+  color: var(--success);
 }

@@ -13,7 +13,7 @@ import { aboutApi } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
 import { InfoTip } from "../../../ui/InfoTip";
 import { CopyId } from "../../people/CopyId";
-import { IDENTITY, keyError, shownId, withWindow } from "../../settings/identity/api";
+import { IDENTITY, keyError, withWindow } from "../../settings/identity/api";
 import { Fault, Group, Row } from "../../settings/Row";
 import { Confirm } from "../../team/Confirm";
 import "./i18n/load";
@@ -51,16 +51,6 @@ export function unsignedLine(
   return here ? t("about.handover_own") : t("about.handover_not_here");
 }
 
-function NewId({ id, fresh }: { id: string; fresh?: boolean }) {
-  const { t } = useTranslation();
-  const shown = { id: shownId(id) };
-  return (
-    <p className="people__id">
-      <CopyId id={id}>{fresh ? t("people.claim.new_id", shown) : t("people.id", shown)}</CopyId>
-    </p>
-  );
-}
-
 /** «Назначить владельцем» on the computer with the key of the owner: the id of the new owner stands before the
  * signature. A locked key asks for its password; without it the change goes unsigned, as in a browser of the server. */
 export function MakeOwner({
@@ -83,11 +73,11 @@ export function MakeOwner({
   const key = useKeyState();
   const [password, setPassword] = useState("");
   const locked = key === "locked" && !fresh;
+  const loss = t("about.owner_loss");
   return (
     <Confirm
       title={t("about.owner_question", { name })}
-      text={t("about.owner_loss")}
-      extra={fresh ? t("about.unsigned_id") : undefined}
+      text={fresh ? [loss, t("about.unsigned_id")] : loss}
       action={t("about.appoint")}
       ready={key !== undefined}
       dirty={!!password}
@@ -101,7 +91,9 @@ export function MakeOwner({
         }
       }}
     >
-      <NewId id={to} fresh={fresh} />
+      <p className="people__id">
+        <CopyId id={to} label={fresh ? t("people.claim.new_id") : t("people.id")} />
+      </p>
       {locked && (
         <div className="teamdlg__field">
           <span>
@@ -167,7 +159,7 @@ export function Handover({
       <Group title={t("about.handover")}>
         <Row label={t("identity.words_number")}>
           <span className="people__id setvalue">
-            <CopyId id={to}>{shownId(to)}</CopyId>
+            <CopyId id={to} />
           </span>
         </Row>
         {locked && (

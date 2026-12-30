@@ -8,14 +8,14 @@ import psycopg
 import pytest
 
 import contract
-from amemo import api, binding, bundle, crystals, db, oauth, rights, sync
+from amemo import api, binding, bundle, crystals, db, oauth, review, rights, sync, visibility
 from amemo.agents import hooks
 from amemo.ids import uuid7
 from amemo.service import access, http_find_all, http_rights, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import ORIGIN, V1, fact
-from versions_support import cloud_crystal, twin, write
+from versions_support import cloud_crystal, head, many, twin, write
 
 pytest_plugins = ["test_service_write", "test_cli"]          # the fixtures kb, env, run and start
 
@@ -241,6 +241,167 @@ def asked(client, path, params=None, *, who=CODEX, status=200, method="get", rou
                               headers={"X-Amemo-Agent": who} if who else {})
     assert response.status_code == status, (path, response.text)
     return contract.check(response, route or path, method)
+
+
+def test_crystal_list_keeps_the_merge_count_for_the_person(start, kb):
+    person, program = start(person=True), start()
+    work = own_crystal(kb, "Мастерская")
+    write(kb, note("Рама"), crystal=work)
+
+    def counts():
+        shown = asked(program, "/crystals")["crystals"]
+        assert all("atoms_all" not in c for c in shown)
+        visible = next(c for c in shown if c["id"] == str(work))
+        assert (visible["access"], visible["atoms"]) == ("read_write", 1)
+        listed = contract.check(person.get(f"{V1}/crystals"), "/crystals")["crystals"]
+        own = next(c for c in listed if c["id"] == str(work))
+        assert "access" not in own
+        return own["atoms"], own["atoms_all"]
+
+    assert counts() == (1, 1)
+    write(kb, note("Личное", scope={"visibility": "private"}), crystal=work)
+    assert counts() == (2, 2)
+    write(kb, note("Убранная"), status="deprecated", crystal=work)
+    card = {"kind": "document", "label": {"ru": "Смета"}, "bib": {"type": "report", "title": "Смета"}}
+    write(kb, card, crystal=work)
+    assert counts() == (2, 4)
+    merged = person.post(f"{V1}/crystals/{work}/merge", json={"into": str(crystals.main_id(kb))})
+    assert contract.check(merged, "/crystals/{id}/merge", "post")["atoms"] == 4
+
+
+def test_unfinished_connections_are_only_listed_for_the_person(start, kb):
+    person, program = start(person=True), start()
+    before = asked(program, "/crystals")
+    assert before["crystals"] and before["unfinished"] == []
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, sync_error) "
+               "VALUES (%s, 'workshop', 'https://workshop.example', 'amt_test', %s, 'Мастерская', 'Сбой входа')",
+               (uuid7(), uuid7()))
+    assert asked(program, "/crystals") == before
+    choose(kb, "codex", "deny", sort="own")
+    choose(kb, "codex", "deny", sort="cloud")
+    assert asked(program, "/crystals") == {"crystals": [], "unfinished": []}
+    listed = contract.check(person.get(f"{V1}/crystals"), "/crystals")
+    assert listed["unfinished"] == [{"name": "workshop", "url": "https://workshop.example",
+                                     "crystal_name": "Мастерская", "error": "Сбой входа"}]
+
+
+def exchange_counts(remote):
+    return remote["unsent"], remote["rejected"], remote["diverged"]
+
+
+def refuse_unit(kb, remote, *expected):
+    assert sync.queue_units(kb, remote) == 1
+    records, = kb.execute("UPDATE sync_outbox SET state = 'rejected' WHERE remote = %s AND state = 'unsent' "
+                          "RETURNING records", (remote.id,)).fetchone()
+    assert set(records) == set(expected)
+
+
+def divergence(kb, record):
+    item = review.insert_item(kb, "atom", record, head(kb, record)[0], "divergence", changeset_id=None,
+                              details={}, agent=OWNER, at=kb.execute("SELECT now()").fetchone()[0])
+    return item["id"]
+
+
+def test_exchange_counts_follow_the_selected_records_of_this_crystal(kb):
+    team = server_crystal(kb, "team")
+    remote = sync.get(kb, "team")
+    with sync.local_writes(kb):
+        first, retry, known, moved = many(kb, [note(s) for s in ("Рама", "Ось", "Вал", "Опора")], crystal=team)
+        divergence(kb, first)
+        claimed = divergence(kb, known)
+        closed = divergence(kb, retry)
+        kb.execute("UPDATE review_item SET state = 'claimed', claimed_by = %s, "
+                   "claimed_until = now() + interval '1 hour' WHERE id = %s", (OWNER, claimed))
+        kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s", (closed,))
+    refuse_unit(kb, remote, first, retry, known, moved)
+    kb.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'atom')", (known, remote.id))
+    with sync.local_writes(kb):
+        withdrawn = write(kb, note("Отозвана"), status="deprecated", crystal=team)
+        document = {"kind": "document", "label": {"ru": "Смета"}, "bib": {"type": "report", "title": "Смета"}}
+        card = write(kb, document, crystal=team)
+
+    def counts():
+        return exchange_counts(sync.summary(kb, team))
+
+    assert counts() == (4, 3, 2)
+    with visibility.using([team], atoms=[first, known, withdrawn]):
+        assert counts() == (1, 1, 2)
+    with visibility.using([team], atoms=[card]):
+        assert counts() == (1, 0, 0)
+    with visibility.using([team], atoms=[retry, card]):
+        assert counts() == (2, 1, 0)
+    with visibility.using([team], atoms=[]):
+        assert counts() == (0, 0, 0)
+    with visibility.using([]):
+        assert counts() == (0, 0, 0)
+
+    # A new attempt supersedes only its own refusal. The old unit still mentions the record taken home.
+    with sync.local_writes(kb):
+        write(kb, note("Новая ось"), record_id=retry)
+    sync.queue_units(kb, remote)
+    home = crystals.main_id(kb)
+    assert api.crystal_move(kb, home, [f"atm:{moved}"], agent=OWNER)["count"] == 1
+    assert counts() == (3, 2, 2)
+    with visibility.using([team, home]):
+        assert counts() == (3, 1, 2)
+    with visibility.using([team], atoms=[retry, card]):
+        assert counts() == (2, 0, 0)
+
+
+def test_http_and_cli_exchange_counts_ignore_private_records_and_their_changes(kb, start, run, told):
+    person, program = start(person=True), start()
+    team = server_crystal(kb, "team")
+    remote = sync.get(kb, "team")
+    choose(kb, "codex", "deny", crystal=crystals.main_id(kb))
+
+    def counts(rows, access):
+        row = next(c for c in rows if c["id"] == str(team))
+        assert row.get("access") == access
+        return exchange_counts(row["remote"])
+
+    def compare(full, limited):
+        assert counts(asked(program, "/crystals")["crystals"], "read") == limited
+        assert counts(told("remote", "status"), "read") == limited
+        listed = contract.check(person.get(f"{V1}/crystals"), "/crystals")
+        assert counts(listed["crystals"], None) == full
+        code, out, err = run("remote", "status", "--json")
+        assert code == 0, err
+        assert counts(json.loads(out), None) == full
+
+    private = {"visibility": "private"}
+    with sync.local_writes(kb):
+        hidden = write(kb, note("Личная запись", scope=private), crystal=team)
+        divergence(kb, hidden)
+    refuse_unit(kb, remote, hidden)
+    compare((1, 1, 1), (0, 0, 0))
+
+    with sync.local_writes(kb):
+        seen, other = many(kb, [note("Рама"), note("Эскиз", scope=private)], crystal=team)
+        divergence(kb, seen)
+        closed = divergence(kb, other)
+    refuse_unit(kb, remote, seen, other)
+    compare((3, 3, 3), (1, 1, 1))
+    assert counts(told("crystal", "list")["crystals"], "read") == (1, 1, 1)
+
+    with sync.local_writes(kb):
+        kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s", (closed,))
+        write(kb, note("Новый эскиз", scope=private), record_id=other)
+    assert sync.queue_units(kb, remote) == 1
+    compare((3, 2, 2), (1, 1, 1))
+    kb.execute("UPDATE sync_outbox SET state = 'accepted' WHERE state = 'unsent' AND %s = ANY(records)", (other,))
+    kb.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'atom')", (other, remote.id))
+    compare((2, 2, 2), (1, 1, 1))
+
+    with sync.local_writes(kb):
+        added = write(kb, note("Расчёт", scope=private), crystal=team)
+        divergence(kb, added)
+    refuse_unit(kb, remote, added)
+    compare((3, 3, 3), (1, 1, 1))
+    path = f"/crystals/{team}/sync/records"
+    states = contract.check(person.get(f"{V1}{path}"), "/crystals/{id}/sync/records")["records"]
+    assert {r["ref"] for r in states if r["state"] == "rejected" and r["item"]} == {
+        f"atm:{rid}" for rid in (hidden, seen, added)}
+    assert asked(program, path, status=403, route="/crystals/{id}/sync/records")["code"] == "forbidden"
 
 
 def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb, monkeypatch):

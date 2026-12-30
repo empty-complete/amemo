@@ -33,7 +33,7 @@ import { refusedOf, settingsWindow } from "../settings/store";
 import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
 import { splitLink } from "./ConnectDialog";
 import { PublishDialog } from "./PublishDialog";
-import { type LinkState, linkState } from "./state";
+import { type LinkState, LOOK, linkState, writeGate } from "./state";
 import { TeamSection } from "./TeamSection";
 
 const S = ru.team.state;
@@ -62,6 +62,13 @@ test("an invitation link splits into the address and the code", () => {
 test("«in sync» only for in_sync with nothing waiting", () => {
   const r = (over: Record<string, unknown>) => remote(over) as Parameters<typeof linkState>[0];
   expect(linkState(r({}))).toBe("in_sync");
+  const refused = r({ rejected: 2 });
+  expect(linkState(refused)).toBe("rejected");
+  expect(LOOK[linkState(refused)]).toEqual(["warn", "wait"]);
+  expect(writeGate(refused)).toEqual(writeGate(r({})));
+  expect(linkState(r({ rejected: 2, unsent: 3 }))).toBe("rejected");
+  expect(linkState(r({ rejected: 2, lost: 1 }))).toBe("partial");
+  expect(linkState(r({ rejected: 2, state: "revoked" }))).toBe("revoked");
   expect(linkState(r({ unsent: 2 }))).toBe("pending");
   expect(linkState(r({ lost: 1 }))).toBe("partial");
   expect(linkState(r({ busy: true }))).toBe("exchanging");
@@ -426,6 +433,7 @@ test.each(["New", "exchange"])("opening a refusal from %s shows just the refused
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
   expect(within(row).queryByRole("img", { name: S.in_sync })).toBeNull();
+  expect(within(row).getByRole("img", { name: S.rejected })).toHaveAttribute("data-state", "rejected");
   if (from === "exchange") {
     expect(row).not.toHaveTextContent("Отчёт за ноябрь");
     await userEvent.click(within(row).getByRole("link", { name: "Не принято: 2" }));
@@ -788,7 +796,8 @@ test("publish: the whole chain is named before the only press that sends it", as
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в кристалл «Метеостанция»" });
+  const dialog = await screen.findByRole("dialog", { name: /^Опубликовать в\sкристалл «Метеостанция»$/ });
+  expect(within(dialog).getByRole("heading").textContent).toBe("Опубликовать в\u00a0кристалл «Метеостанция»");
   const list = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
   for (const title of ["Погрешность", "Метеостанция МС-1", "Площадка"])
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
@@ -868,7 +877,7 @@ test("publish: a matching card without a paired version only offers Close", asyn
   expect(screen.getByText(ru.window.close, { selector: ".modal__foot button" })).toBeVisible();
 });
 
-test("publish: a failed preview has a fault and a retry in its row", async () => {
+test("publish: a failed preview puts Cancel and Retry together below the fault", async () => {
   const user = userEvent.setup();
   connectTeam();
   let down = true;
@@ -881,13 +890,17 @@ test("publish: a failed preview has a fault and a retry in its row", async () =>
   const dialog = await screen.findByRole("dialog");
   const refusal = await within(dialog).findByRole("alert");
   expect(refusal).toHaveTextContent("Нет связи с сервером.");
-  expect(refusal).toHaveClass("settings__row");
-  expect(refusal.querySelector(".setfault")).toBeInTheDocument();
+  expect(refusal).toHaveClass("setfault");
+  expect(within(refusal).queryByRole("button")).toBeNull();
+  const retry = within(dialog).getByRole("button", { name: ru.region.retry });
+  expect(retry.parentElement).toHaveClass("modal__foot");
+  expect(retry.previousElementSibling).toBe(within(dialog).getByRole("button", { name: ru.team.cancel }));
   expect(within(dialog).queryByRole("button", { name: "Опубликовать" })).toBeNull();
   down = false;
-  await user.click(within(refusal).getByRole("button", { name: ru.region.retry }));
+  await user.click(retry);
   expect(await within(dialog).findByRole("button", { name: "Опубликовать" })).toBeEnabled();
   expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: ru.region.retry })).toBeNull();
 });
 
 test("publish: a changed text needs a new press with the latest digest, files and mark", async () => {
