@@ -113,6 +113,10 @@
 .about__neighbours:has(> .setlist:empty:last-child) {
   padding-bottom: 0;
 }
+/* The surrounding block already includes the group's 1px separator. */
+.about__neighbours:has(> .setlist:empty:last-child) > .settings__row {
+  min-height: calc(var(--set-row) - 1px);
+}
 .about__neighbours > .settings__row + .setlist:not(:empty) {
   border-top: 1px solid var(--separator);
 }
