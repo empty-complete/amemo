@@ -39,9 +39,9 @@ import {
   when,
 } from "./kinds";
 import { More, ReloadQuestion, Word } from "./parts";
-import { useReading } from "./reading";
+import { activeSheet, useReading } from "./reading";
 import { ShortName } from "./ShortName";
-import { type Answer, needId, openItems, type Visit } from "./state";
+import { type Answer, isValueQuestion, needId, openItems, type Visit } from "./state";
 
 const MARK: Record<string, IconName> = {
   backup: "archive",
@@ -261,15 +261,16 @@ export function NeedRow({
       () => undefined,
     );
   }, [code, key, qc, remote.data, remote.dataUpdatedAt, row, said, sign, visit]);
+  const valueQuestion = isValueQuestion(row);
   // the focus goes to the new button in the same drawing that shows it, once the window over the page is gone
   useEffect(() => {
     if (!aim) return;
     setAim(undefined);
     const el = box.current;
-    if (!el || el.closest("[inert]")) return;
+    if (!el || el.closest("[inert]") || (valueQuestion && !activeSheet(el))) return;
     const last = aim === "copy" ? "button:last-child" : '[aria-keyshortcuts="Control+Z"]';
     (el.querySelector<HTMLElement>(`:scope > .need-actions ${last}`) ?? el).focus({ preventScroll: true });
-  }, [aim]);
+  }, [aim, valueQuestion]);
   const done = !!said || (group && !left.length) || expired;
   // A pair with a citation takes one line on a wide sheet and two on a phone. Keep its error
   // outside the pair so neither a retry nor a change of width can clip the second choice.

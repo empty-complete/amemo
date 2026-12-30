@@ -25,9 +25,10 @@ type WithAnswers = typeof window & {
   refuseAnswer: () => void;
   reread: boolean;
 };
+type Revision = "replaced" | "late" | "unavailable" | "gone" | "long" | "triple" | "already";
 
 // Only this test's GET changes after the first press, even if its POST is still pending.
-async function reviseValues(page: Page, outcome: "replaced" | "late" | "unavailable" | "gone") {
+async function reviseValues(page: Page, outcome: Revision) {
   if (outcome === "late") await page.clock.install();
   await page.addInitScript((outcome) => {
     const fetch = window.fetch;
@@ -45,6 +46,10 @@ async function reviseValues(page: Page, outcome: "replaced" | "late" | "unavaila
         const key = path.slice("/api/v1/needs/".length);
         posts.push({ key, answer });
         if (key.endsWith(".22222222")) return Response.json({ undo: "new-answer" });
+        if (outcome === "already") {
+          const who = { name: "Ирина Волкова", uid: null, agent: null, client: null };
+          return Response.json({ code: "already", answer: "right", who }, { status: 409 });
+        }
         if (outcome === "late")
           await new Promise<void>((resolve) => {
             state.refuseAnswer = resolve;
@@ -62,7 +67,7 @@ async function reviseValues(page: Page, outcome: "replaced" | "late" | "unavaila
         failed = true;
         return Response.json({ code: "db_unavailable" }, { status: 503 });
       }
-      if (posts.length > 1 || (posts.length && outcome === "gone"))
+      if (posts.length > 1 || (posts.length && (outcome === "gone" || outcome === "already")))
         return Response.json({ ...data, items: [], count: 0 });
       row.key += posts.length ? ".22222222" : ".11111111";
       if (posts.length) {
@@ -74,6 +79,16 @@ async function reviseValues(page: Page, outcome: "replaced" | "late" | "unavaila
         right.value.amount = 19;
         sides.reverse();
         row.refs.reverse();
+        if (outcome === "long") {
+          right.value.amount = null;
+          right.value.value_text = "от 15 до 19 при порывах";
+          right.value.unit = null;
+        }
+        if (outcome === "triple") {
+          const third = { ref: "atm:0194a3c0-0000-7000-8000-000000000204", title: "При порывах" };
+          sides.push({ ...right, ...third, value: { ...right.value, amount: 21 } });
+          row.refs.push(third);
+        }
         if (afterRefusal) state.reread = true;
       }
       return Response.json(data);
@@ -450,6 +465,48 @@ for (const comparison of [false, true]) {
       expect(await posts()).toEqual([first, { key: next, answer: comparison ? ref : "right" }]);
     });
   }
+}
+
+for (const outcome of ["long", "triple", "already"] as const) {
+  test(`focus returns to the sheet after a document answer is ${outcome}`, async ({ page }) => {
+    const posts = await reviseValues(page, outcome);
+    const comparison = outcome === "already";
+    await page.setViewportSize({ width: comparison ? 390 : 360, height: 844 });
+    await page.goto("./news?needs=two_values");
+    const row = page.locator('[data-question^="two_values:"]');
+    const key = await row.getAttribute("data-question");
+    if (comparison) await row.locator("a.need-title").press("Enter");
+    const sheet = comparison ? page.locator(".news-values") : row;
+    const cite = sheet.locator(".news-cite");
+    const panel = page.locator(".news-document");
+    const press = (key: string) => page.keyboard.press(key);
+    await cite.press("Enter");
+    await expect(panel.locator("header button")).toBeFocused();
+    await expect(panel.locator(".news-pager")).toBeVisible();
+    for (let i = 0; i < 3; i++) await press("Tab");
+    await expect(panel.locator("footer button").first()).toBeFocused();
+    await press("Enter");
+    if (comparison) {
+      await expect(sheet.locator(".need-actions.shows")).toHaveText("Выбрано · Ирина Волкова");
+      await expect(page.getByRole("button", { name: "Отменить" })).toHaveCount(0);
+    } else {
+      await expect(panel.getByRole("alert")).toBeFocused();
+      await expect(panel.locator("footer button")).toHaveText("Сравнить");
+      await expect(cite).toHaveCount(0);
+      await expect(row.locator(".need-fact")).toHaveCount(outcome === "triple" ? 3 : 2);
+      await press("Escape");
+    }
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator(".news-page [inert]")).toHaveCount(0);
+    const target = comparison ? page.locator(".news-pair h1") : row.getByRole("alert");
+    await expect(target).toBeFocused();
+    await press("Enter");
+    await press("Tab");
+    const next = comparison ? cite : row.getByRole("button", { name: /^Сравнить,/ });
+    await expect(next).toBeFocused();
+    const answer = comparison ? "atm:0194a3c0-0000-7000-8000-000000000202" : "left";
+    expect(await posts()).toEqual([{ key, answer }]);
+  });
 }
 
 for (const entry of ["refuted", "two_values", "comparison"]) {

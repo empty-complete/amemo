@@ -9,7 +9,7 @@ import { Citation, Document } from "./Document";
 import { useGuard } from "./guard";
 import { type Action, describeNeed, type Place, type Side, together, values } from "./kinds";
 import { Back, Failed, Loading, ReloadQuestion, Word } from "./parts";
-import { useReading } from "./reading";
+import { activeSheet, useReading } from "./reading";
 import { flat, mark, useQuestions, useVisit } from "./state";
 
 function Column({
@@ -78,12 +78,14 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const said = row && visit.answers[row.key];
   const missing = [gone, ...visit.checking.keys()].some((key) => key && mark(key) === mark(item));
   const heading = row ? mark(row.key) : list.isSuccess ? "answered" : "";
-  const undo = !!said?.undo && !doc;
+  const result = doc ? undefined : said;
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus a new heading, never a background refetch
   useEffect(() => {
-    if (root.current?.querySelector(".news-document")) return;
-    root.current?.querySelector<HTMLElement>(undo ? "[aria-keyshortcuts]" : "h1")?.focus();
-  }, [undo, heading]);
+    const sheet = root.current;
+    if (!sheet || sheet.querySelector(".news-document") || !activeSheet(sheet)) return;
+    if (result && document.activeElement?.closest(".news-cite")) return;
+    sheet.querySelector<HTMLElement>(result?.undo ? "[aria-keyshortcuts]" : "h1")?.focus();
+  }, [result, heading]);
   if (!row || row.kind !== "two_values") {
     if (list.isPending) return <Loading />;
     if (list.isError) return <Failed retry={() => void list.refetch()} />;

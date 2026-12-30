@@ -291,16 +291,29 @@ test("a refusal stays beside the facts and an answer elsewhere names the person"
   expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
 });
 
-test.each(["list", "comparison"])("a retry in the document settles the %s only on success", async (entry) => {
-  needsMock.show("two_values");
-  needsMock.refuse = "changed";
-  const { key } = needsMock.rows[0] as Need;
+function phoneWindow() {
+  // The window can stay active even while removal of the focused button leaves focus on the body.
+  const active = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const match = window.matchMedia.bind(window);
   const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
     const result = match(query);
     if (query === "(width < 44rem)") Object.defineProperty(result, "matches", { value: true });
     return result;
   });
+  return {
+    active,
+    restore() {
+      media.mockRestore();
+      active.mockRestore();
+    },
+  };
+}
+
+test.each(["list", "comparison"])("a retry in the document settles the %s only on success", async (entry) => {
+  needsMock.show("two_values");
+  needsMock.refuse = "changed";
+  const { key } = needsMock.rows[0] as Need;
+  const phone = phoneWindow();
   try {
     const user = userEvent.setup();
     const list = entry === "list";
@@ -326,7 +339,63 @@ test.each(["list", "comparison"])("a retry in the document settles the %s only o
     await waitFor(() => expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull());
     expect(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ })).toBeEnabled();
   } finally {
-    media.mockRestore();
+    phone.restore();
+  }
+});
+
+test.each(["list", "comparison"])("an answer elsewhere leaves the inactive %s alone", async (entry) => {
+  needsMock.show("two_values");
+  needsMock.refuse = "already";
+  const { key } = needsMock.rows[0] as Need;
+  const phone = phoneWindow();
+  try {
+    const user = userEvent.setup();
+    const list = entry === "list";
+    await renderWithApp(list ? <NewsPage /> : <Values item={key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    server.use(
+      http.post("*/api/v1/needs/:key", () => {
+        phone.active.mockReturnValue(false);
+      }),
+    );
+    await user.click(within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" }));
+    await waitFor(() => expect(panel).not.toBeInTheDocument());
+    expect(screen.getByText(/Выбрано.*Ирина Волкова/)).toBeVisible();
+    expect(document.activeElement).toBe(document.body);
+  } finally {
+    phone.restore();
+  }
+});
+
+test("the changed value moves focus off the answer when the window becomes active again", async () => {
+  needsMock.show("two_values");
+  const row = needsMock.rows[0] as Need;
+  const next = structuredClone(row);
+  next.key += ".22222222";
+  const side = values(next, "two_values").sides[0];
+  if (!side) throw new Error("Missing first side");
+  side.value.amount = 18;
+  const phone = phoneWindow();
+  try {
+    const user = userEvent.setup();
+    const { client } = await renderWithApp(<Values item={row.key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    const answer = within(panel).getByRole("button", { name: "Верно это" });
+    answer.focus();
+    phone.active.mockReturnValue(false);
+    needsMock.rows = [next];
+    await act(() => client.refetchQueries({ queryKey: ["needs"] }));
+    const notice = await within(panel).findByRole("alert");
+    expect(document.activeElement).toBe(answer);
+    phone.active.mockReturnValue(true);
+    window.dispatchEvent(new Event("focus"));
+    expect(notice).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(needsMock.gone.size).toBe(0);
+  } finally {
+    phone.restore();
   }
 });
 
