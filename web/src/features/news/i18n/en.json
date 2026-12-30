@@ -74,7 +74,7 @@
     "copy": "Copy the code",
     "copied": "Copied",
     "given": "Access given",
-    "folder": "Folder {{folder}} wants to write to “{{name}}”",
+    "folder": "Folder {{folder}} wants to write to the crystal “{{name}}”",
     "file": "{{who}} asks for the file “{{name}}”",
     "give": "Give",
     "fileGiven": "The file is given",
