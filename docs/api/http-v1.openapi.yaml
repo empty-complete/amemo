@@ -844,10 +844,36 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/fill:
     post:
-      summary: "«Каталист» on cards: {cards} — how many cards have a file whose first pages would go to the model, no model; {cards, ask: true} — the press «Спросить» (one card at once, several as a job fill); only the text of the first two pages and the last goes (409 agent_not_connected)"
+      summary: "«Каталист» on cards. Without ask, count cards with an available first file. Include preview: true to receive a plan marker. Send it back with ask: true to confirm the same inputs (409 fill_changed if stale). Legacy asks freeze the inputs at the press. One card returns the result, several start a fill job. Only text from pages one, two and the confirmed last page goes to the model (409 agent_not_connected)."
       operationId: documentFill
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["cards"], "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 40, "items": {"type": "string", "format": "uuid"}}, "ask": {"type": "boolean"}}}}}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [cards]
+                  properties:
+                    cards: {type: array, minItems: 1, maxItems: 40, items: {type: string, format: uuid}}
+                    ask: {type: boolean, enum: [false]}
+                    preview: {type: boolean}
+                - type: object
+                  additionalProperties: false
+                  required: [cards, ask]
+                  properties:
+                    cards:
+                      type: array
+                      minItems: 1
+                      maxItems: 40
+                      items: {type: string, format: uuid}
+                      description: One distinct ID returns FillDone. Several return FillJob.
+                    ask: {type: boolean, enum: [true]}
+                    plan:
+                      type: string
+                      description: Returns 409 fill_changed if the plan is stale or no files qualify.
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/FillPlan"}, {"$ref": "#/components/schemas/FillDone"}, {"$ref": "#/components/schemas/FillJob"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -9379,7 +9405,7 @@ components:
     CareJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at", "result"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["care_look", "care_find", "care_keep", "care_cards", "care_scans", "care_extra"]}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}, "result": {"type": "object", "additionalProperties": false, "properties": {"changed": {"type": "integer", "description": "care_look: files with other bytes; each has a new version now"}, "found": {"type": "integer", "description": "care_find"}, "left": {"type": "integer", "description": "care_find: files still not found"}, "bound": {"type": "integer", "description": "care_find: files that waited for a place and have one now"}, "cut": {"type": "boolean", "description": "care_find: the search stopped at a limit; a narrower folder is needed"}, "offers": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}, "description": "care_find with a folder: files of the same work, for documentFindApply; an offer waits an hour"}, "code": {"type": "string", "enum": ["zotero_closed", "zotero_silent", "zotero_forbidden", "zotero_version"], "description": "care_keep: why files were not read"}, "name": {"type": "string", "description": "care_scans: the scan that is read now"}, "page": {"type": "integer"}, "pages": {"type": "integer"}, "copies": {"type": "integer", "description": "care_extra: copies removed"}, "bytes": {"type": "integer", "description": "care_extra: bytes freed"}, "texts": {"type": "integer", "description": "care_extra: earlier versions whose text was removed"}, "stay": {"type": "integer", "description": "care_extra: copies that stayed"}}}}, "description": "A job of the care of documents with its result; only the fields of its kind"}
     CareStatus: {"type": "object", "additionalProperties": false, "required": ["checked_at", "partial", "due", "jobs"], "properties": {"checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
     DocumentCare: {"type": "object", "additionalProperties": false, "required": ["lines", "filters", "checked_at", "partial", "due", "jobs"], "properties": {"lines": {"type": "array", "items": {"$ref": "#/components/schemas/CareLine"}, "description": "Only lines above zero, in the order of the page"}, "filters": {"type": "object", "additionalProperties": false, "required": ["drafts", "proposals", "copy", "removed"], "properties": {"drafts": {"type": "integer"}, "proposals": {"type": "integer"}, "copy": {"type": "integer"}, "removed": {"type": "integer"}, "all": {"type": "integer"}}, "description": "Rows each filter of the list would show"}, "checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
-    FillPlan: {"type": "object", "additionalProperties": false, "required": ["files"], "properties": {"files": {"type": "integer"}}}
+    FillPlan: {"type": "object", "additionalProperties": false, "required": ["files"], "properties": {"files": {"type": "integer"}, "plan": {"type": "string"}}}
     FillDone: {"type": "object", "additionalProperties": false, "required": ["written", "proposal"], "properties": {"written": {"type": "array", "items": {"type": "string"}}, "proposal": {"type": ["string", "null"], "format": "uuid"}}}
     FillJob: {"type": "object", "additionalProperties": false, "required": ["job"], "properties": {"job": {"$ref": "#/components/schemas/DocJob"}}}
     LookupPlan: {"type": "object", "additionalProperties": false, "required": ["recipients", "cards"], "properties": {"recipients": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["to", "count"], "properties": {"to": {"type": "string", "enum": ["doi", "arxiv", "isbn", "title"]}, "count": {"type": "integer"}}}}, "cards": {"type": "integer"}}}

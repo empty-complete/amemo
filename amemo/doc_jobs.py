@@ -18,7 +18,7 @@
   Шаг, который ждёт свой процесс (список, amemo/cite/worker.py), отвечает (курсор, WAIT): счёт он ведёт сам, а
     исполнитель переходит к следующей работе.
 
-Работы без сети: шаг читает только файлы этого компьютера (П2.3)."""
+У fill на время обращения к модели вместо общей блокировки занят только его курсор."""
 from __future__ import annotations
 
 import logging
@@ -111,10 +111,15 @@ def stop(conn: psycopg.Connection, job_id) -> dict:
     return _row(conn, job_id)
 
 
-def resume(conn: psycopg.Connection, job_id) -> dict:
+def resume(conn: psycopg.Connection, job_id, *, agent: str | None = None) -> dict:
     job_id = _uuid(job_id)
     try:
         with conn.transaction():
+            # A different service on this base must not restart a fill for the original owner's runner.
+            fill = conn.execute("SELECT by, params->>'by' FROM doc_job WHERE id = %s AND kind = 'fill' FOR UPDATE",
+                                (job_id,)).fetchone()
+            if fill and (not agent or fill != (agent, agent)):
+                raise JobError("only the owner can continue this fill", "forbidden", 403)
             conn.execute("UPDATE doc_job SET state = 'running', stopped_at = NULL WHERE id = %s AND state = 'stopped' "
                          "AND (kind <> 'folder' OR finished_at IS NULL) AND kind = ANY(%s)",
                          (job_id, list(STEPS)))
@@ -169,6 +174,52 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
             conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
 
 
+def fill_applied(conn, job_id, agent, source) -> bool:
+    """Advance exactly the reserved input in the transaction that writes its answer, even after a stop."""
+    return conn.execute(
+        "UPDATE doc_job SET cursor = to_jsonb(done + failed + 1), done = done + 1 "
+        "WHERE id = %s AND kind = 'fill' AND state IN ('running', 'stopped') AND done + failed < total "
+        "AND by = %s AND params->>'by' = %s AND cursor->>'pid' = pg_backend_pid()::text "
+        "AND cursor->'sending' = to_jsonb(done + failed) AND params->'inputs'->(done + failed) = %s",
+        (job_id, agent, agent, Jsonb(source))).rowcount == 1
+
+
+def _fill_step(conn, ctx, job_id, params, cursor):
+    """Reserve one card before releasing the runner lock. Other runners can still work on unrelated jobs.
+    Only a reservation still present after losing the connection has an unknown outcome."""
+    by, counted, total = conn.execute(
+        "SELECT by, done + failed, total FROM doc_job WHERE id = %s", (job_id,)).fetchone()
+    if isinstance(cursor, dict) and "sending" in cursor:
+        if cursor["sending"] != counted:  # the first runner committed its answer since the scheduler read the row
+            return cursor, WAIT
+        if conn.execute(
+                "SELECT 1 FROM pg_stat_activity a JOIN doc_job j ON j.id = %s "
+                "WHERE a.pid = (j.cursor->>'pid')::integer AND (a.backend_start IS NULL OR "
+                "extract(epoch FROM a.backend_start) = (j.cursor->>'started')::numeric)", (job_id,)).fetchone():
+            return cursor, WAIT
+        return counted + 1, False
+    if total is None or counted >= total:
+        return counted, None
+    inputs = params.get("inputs") if isinstance(params, dict) else None
+    if not by or by != getattr(ctx, "agent", None) or not isinstance(inputs, list) or len(inputs) != total \
+            or params.get("by") != by or type(cursor) is not int or cursor != counted:
+        # This includes a stopped A19 job with card IDs but no confirmed inputs.
+        return total, (0, total - counted)
+    claimed = conn.execute(
+        "UPDATE doc_job j SET cursor = jsonb_build_object('sending', j.cursor, 'pid', a.pid, "
+        "'started', extract(epoch FROM a.backend_start)::text) FROM pg_stat_activity a "
+        "WHERE j.id = %s AND j.state = 'running' AND a.pid = pg_backend_pid() AND a.backend_start IS NOT NULL",
+        (job_id,)).rowcount
+    if not claimed:
+        return cursor, WAIT
+    conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
+    try:
+        return STEPS["fill"](conn, ctx, {**params, "job": job_id}, cursor)
+    finally:
+        if not conn.closed:
+            conn.execute("SELECT pg_advisory_lock(%s)", (JOBS_LOCK,))
+
+
 def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
     waiting: list = []                  # работы, чей шаг ждёт свой процесс: в этот раз их больше не зовут
@@ -203,9 +254,16 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
         step = STEPS[kind]
         fell = cursor.pop("fell", 0) if isinstance(cursor, dict) else 0
         try:
-            cursor, ok = step(conn, ctx, params or {}, cursor)
-        except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
-            if isinstance(cursor, dict):        # такой курсор сам не идёт дальше: шаг спрашивают ещё раз, но не вечно
+            if kind == "fill":
+                cursor, ok = _fill_step(conn, ctx, job_id, params, cursor)
+            else:
+                cursor, ok = step(conn, ctx, params or {}, cursor)
+        except Exception as exc:        # noqa: BLE001 — сбой одного шага не останавливает очередь
+            if kind == "fill" and isinstance(cursor, dict) and "sending" in cursor:
+                # This runner only observed a reservation. The sender may already have committed a new cursor.
+                log.warning("cannot check fill reservation for job %s, will retry: %s", job_id, type(exc).__name__)
+                ok = WAIT
+            elif isinstance(cursor, dict):      # такой курсор сам не идёт дальше: шаг спрашивают ещё раз, но не вечно
                 if fell + 1 >= FALLS:
                     log.warning("the job %s fell %s times in a row and is ended", kind, FALLS, exc_info=True)
                     conn.execute("UPDATE doc_job SET state = 'failed', finished_at = %s WHERE id = %s",
@@ -215,15 +273,25 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                 cursor, ok = {**cursor, "fell": fell + 1}, (0, 0)
             else:
                 cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
+        if kind == "fill" and conn.closed:
+            return True  # another session will find either the committed advance or the abandoned reservation
         try:
             if ok == WAIT:
-                conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
+                if kind != "fill":  # the sending runner owns the cursor
+                    conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
                 waiting.append(job_id)
                 continue
             worked = True
             if ok is None:
                 conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",
                              (_now(), job_id))
+                continue
+            if kind == "fill" and isinstance(ok, bool):
+                # Success has already advanced the cursor atomically with the answer. Even a late failure or
+                # stale observation of a lost session must not overwrite that commit or the next reservation.
+                if not ok:
+                    conn.execute("UPDATE doc_job SET cursor = %s, failed = failed + 1 "
+                                 "WHERE id = %s AND done + failed = %s", (Jsonb(cursor), job_id, cursor - 1))
                 continue
             done, failed = ok if isinstance(ok, tuple) else (int(bool(ok)), int(not ok))
             conn.execute("UPDATE doc_job SET cursor = %s, done = done + %s, failed = failed + %s WHERE id = %s",

@@ -272,6 +272,32 @@ test("a phone keeps the hint below Retry and the fault for absent or empty value
   }
 });
 
+test("a phone keeps the full style file alert beside Choose", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  await seed(page);
+  await page.addInitScript(() => localStorage.setItem("amemo.locale", "en"));
+  const sheet = await openPlace(page, "documents/library/style");
+  const choose = sheet.getByRole("button", { name: "Choose", exact: true });
+  const picker = page.waitForEvent("filechooser");
+  await choose.press("Enter");
+  const name = "JournalOfGlassScienceAndTechnology.csl";
+  await (await picker).setFiles({ name, mimeType: "application/xml", buffer: Buffer.from(" ") });
+  const error = sheet.getByRole("alert");
+  await expect(error).toHaveText(`${name}: this is not a style file`);
+  await expect(choose).toBeEnabled();
+  const layout = await error.evaluate((el) => {
+    const fault = el.getBoundingClientRect();
+    const button = el.closest(".settings__row")?.querySelector(".uifile button")?.getBoundingClientRect();
+    if (!button) return null;
+    const center = (rect: DOMRect) => rect.top + rect.height / 2;
+    return {
+      beside: fault.right <= button.left && Math.abs(center(fault) - center(button)) < 1,
+      fits: el.scrollWidth <= el.clientWidth,
+    };
+  });
+  expect(layout).toEqual({ beside: true, fits: true });
+});
+
 test("both outline buttons keep their border in a window footer", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");

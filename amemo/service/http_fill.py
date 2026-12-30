@@ -1,34 +1,35 @@
 """«Каталист» на карточках (литература, lit-20; спецификация, раздел 5.6).
 
-POST /documents/fill — {"cards": [...]} без «ask»: сколько карточек с файлом получат строку «Первые страницы уйдут
-модели.», без модели; {"cards": [...], "ask": true} — нажатие «Спросить»: одна карточка — модель сразу и итог
+POST /documents/fill — {"cards": [...]} без «ask»: сколько карточек с файлом, без модели. С preview: true — ещё
+и маркер плана для проверки при «Спросить». С ask: true — одна карточка — модель сразу и итог
 ({"written", "proposal"}), набор — работа fill со счётом и «Стоп» ({"job"}). Модели уходит текст только первых двух
 страниц и последней (cards_fill.ask). Только человек своей службы; на сервере команды адреса нет (403)."""
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, doc_jobs, team, visibility
+from .. import cards_fill, doc_jobs, team
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
 from .http_v1 import _body, _call
 
 
-def _plan(conn, ids: list[str]) -> dict:
-    """Карточки набора, у которых есть собственный файл: им и уходят страницы."""
-    n = conn.execute(
-        "SELECT count(DISTINCT r.atom_id) FROM atom_current r JOIN source s ON s.atom_revision_id = r.id "
-        "WHERE r.atom_id = ANY(%s::uuid[]) AND s.quote IS NULL AND s.object_id IS NOT NULL", (ids,)).fetchone()[0]
-    return {"files": n}
+def _plan(agent: str, ids: list[str], inputs: list[dict]) -> str:
+    """A comparison only. The client never supplies the files or the authority to read them."""
+    return hashlib.sha256(json.dumps([agent, ids, inputs], sort_keys=True).encode()).hexdigest()
 
 
 async def endpoint(request):
     session.person_only(request, "Catalyst")
-    agent = request.state.agent
+    agent = request.app.state.settings.agent
+    if request.state.agent != agent:
+        raise problems.Problem(403, "person_required", "Only the owner can fill cards")
     body = await _body(request)
     store = request.app.state.store
 
@@ -36,22 +37,30 @@ async def endpoint(request):
         if team.initialised(conn):
             raise Refused("unavailable", 403)
         ids = body.get("cards")
-        if set(body) - {"cards", "ask"} or body.get("ask", False) not in (True, False) or not isinstance(ids, list) \
-                or not ids or len(ids) > cards_fill.ASK_CARDS or not all(isinstance(i, str) for i in ids):
+        ask = body.get("ask", False)
+        allowed = {"cards", "ask", "plan" if ask else "preview"}
+        if set(body) - allowed or not isinstance(ask, bool) \
+                or not isinstance(body.get("preview", False), bool) or not isinstance(body.get("plan", ""), str) \
+                or not isinstance(ids, list) or not ids or len(ids) > cards_fill.ASK_CARDS \
+                or not all(isinstance(i, str) for i in ids):
             raise Refused("invalid_request", 422)
         try:
             ids = list(dict.fromkeys(str(uuid.UUID(i)) for i in ids))
         except ValueError:
             raise Refused("invalid_request", 422) from None
-        every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
-        with visibility.using(every):
-            if not body.get("ask"):
-                return _plan(conn, ids)
-            generate = cards_fill.model(conn)
-            if len(ids) == 1:
-                return cards_fill.ask(conn, store, ids[0], agent=agent, generate=generate)
-            return {"job": doc_jobs.start(conn, cards_fill.FILL, params={"cards": ids, "by": agent}, total=len(ids),
-                                          by=agent)}
+        inputs = cards_fill.fill_inputs(conn, store, ids, agent=agent)
+        if not ask:
+            return {"files": len(inputs), **({"plan": _plan(agent, ids, inputs)} if body.get("preview") else {})}
+        # A19 presses have no marker. Freeze their inputs here too, before any work can be deferred.
+        if "plan" in body and body["plan"] != _plan(agent, ids, inputs):
+            raise Refused("fill_changed", 409)
+        if not inputs:
+            raise Refused("fill_changed", 409)
+        if len(ids) == 1:
+            return cards_fill.ask(conn, store, ids[0], agent=agent, confirmed=inputs[0])
+        cards_fill.model(conn)  # Check availability before queuing. Each step resolves its own confirmed connection.
+        return {"job": doc_jobs.start(conn, cards_fill.FILL, params={"inputs": inputs, "by": agent},
+                                      total=len(inputs), by=agent)}
 
     try:
         result = await _call(request, call)

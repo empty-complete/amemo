@@ -1,32 +1,85 @@
-// «Ещё файл» for a card without a file, and beside «Это другой файл.» of «Указать» (literature 6.5, 6.10). The file
-// comes as by «Добавить» (POST /documents/add: a ticket of the native dialog in the app, the bytes in a browser) and
-// then joins the card (POST /documents/{card}/files). Nothing is copied.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+// «Ещё файл» for a card without a file, and beside «Это другой файл» of «Указать» (literature 6.5, 6.10).
+// The file comes through POST /documents/add by ticket, path or bytes, then joins the card through
+// POST /documents/{card}/files. Nothing is copied.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText, LocalError } from "../../../api/errors";
+import { q } from "../../../api/queries";
 import type { operations } from "../../../api/schema";
 import { FileButton } from "../../../ui/FileButton";
+import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
 import { landOwnSaves } from "../../write/afterOwnSaves";
 import { addBytes } from "../addBytes";
-import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
+import "../documents.css";
 
 type Chosen = { ticket: string } | { paths: string[] };
-export type Attachment = operations["documentFile"]["responses"][200]["content"]["application/json"];
+type Joined = operations["documentFile"]["responses"][200]["content"]["application/json"];
+export type Attachment = Joined & { card: string; object: string; version: number; name: string };
 
-export function AttachmentResult({ result }: { result: Attachment }) {
+// Only the name can be cut. Leave the closing quote and the counts outside its box.
+const SLOT = "\n";
+const basename = (value?: string) => value?.split(/[\\/]/).at(-1)?.normalize();
+const objectId = (value: string) => value.replace(/^obj:/, "");
+
+function NamedFile({ text, name, icon }: { text: string; name: string; icon?: boolean }) {
+  const [before, after] = text.split(SLOT);
+  return (
+    <span className="file-block__named">
+      {icon && <Icon name="file" size={14} />}
+      {before}
+      <bdi data-tip="">{name}</bdi>
+      {after}
+    </span>
+  );
+}
+
+export function AttachmentResult({ result, missing }: { result: Attachment; missing?: string }) {
   const { t } = useTranslation();
-  if (result.added)
-    return (
-      <p role="status">
-        {result.quotes ? t("docs.find.added_quotes", { ...result.quotes }) : t("docs.find.added")}
-      </p>
-    );
-  if (result.quotes) return <QuotesFound quotes={result.quotes} />;
-  return <p role="status">{t("docs.added", { count: 0 })}</p>;
+  // An object with several cards has no active record query. Follow the card we actually wrote, even then.
+  const record = useQuery({ ...q.record(`atm:${result.card}`), enabled: !!missing, retry: false });
+  const selected = objectId(result.object);
+  const own = record.isSuccess
+    ? record.data.sources.filter((s) => !s.quote && objectId(s.object) === selected)
+    : [];
+  // An existing attachment is recognized by object. The record may still name an earlier version.
+  const exact = own.filter((s) => s.object_version === result.version);
+  const matches = result.added || exact.length ? exact : own;
+  const source = matches.length === 1 ? matches[0] : undefined;
+  const title =
+    source && "edition_label" in source && typeof source.edition_label === "string"
+      ? source.edition_label
+      : source?.object_name;
+  const saved = basename(title);
+  const chosen = basename(result.name) || t("docs.file.title");
+  const other = missing && objectId(missing) !== selected;
+  const different = source && source.object_version !== result.version;
+  const text = different
+    ? t(other ? "docs.find.other_version" : "docs.find.selected_version", {
+        file: SLOT,
+        version: result.version,
+      })
+    : result.added
+      ? t(other ? "docs.find.other" : "docs.find.added", { file: SLOT })
+      : t(other ? "docs.find.already_other" : "docs.find.already", { file: SLOT });
+  const inCard = different
+    ? t("docs.find.recorded_version", { file: SLOT, version: source.object_version })
+    : t("docs.find.in_card", { file: SLOT });
+  return (
+    <span className="file-block__added" role="status">
+      <span className="file-block__result">
+        <NamedFile icon text={result.quotes ? `${text}.` : text} name={chosen} />
+        {result.quotes && <span> {t("docs.find.quotes", { ...result.quotes })}</span>}
+      </span>
+      {saved && (different || saved !== chosen) && <NamedFile text={inCard} name={saved} />}
+      {different && !saved && (
+        <span>{t("docs.find.recorded_number", { version: source.object_version })}</span>
+      )}
+    </span>
+  );
 }
 
 export function AnotherFile({
@@ -58,7 +111,9 @@ export function AnotherFile({
       if (!file) throw new LocalError(t("error.code.not_readable"));
       const body = { object: file.id, version: file.version };
       await landOwnSaves(`atm:${card}`);
-      return data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
+      const joined = data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
+      // The open object is still the missing file, even after the card is read again.
+      return { ...joined, card, ...body, name: file.name };
     },
     onSuccess: (result) => onAdded?.(result),
     onError: () => setGiven(undefined),
@@ -97,17 +152,13 @@ export function AnotherFile({
     );
   return (
     <>
-      {known && <p role="alert">{t("docs.file.other")}</p>}
-      {onChoose ? (
-        <div className="file-block__do">
-          <button type="button" className="smallbtn" disabled={add.isPending} onClick={onChoose}>
-            {t("docs.file.choose")}
-          </button>
-          {button}
-        </div>
-      ) : (
-        button
+      {known && <span role="alert">{t("docs.file.other")}</span>}
+      {onChoose && (
+        <button type="button" className="smallbtn" disabled={add.isPending} onClick={onChoose}>
+          {t("docs.file.choose")}
+        </button>
       )}
+      {button}
       {oldApp && <p role="status">{t("docs.old_app")}</p>}
       {add.error && <p role="alert">{errorText(add.error, t("chat.offline"))}</p>}
     </>

@@ -12,12 +12,12 @@
 .file-missing,
 .srcpanel__state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs);
   color: var(--muted);
 }
 .srcpanel__state {
-  flex-wrap: wrap;
   font-size: var(--t-label);
 }
 .srcpanel > .muted {

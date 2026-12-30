@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
 import { FileButton } from "../../ui/FileButton";
-import { Row } from "../settings/Row";
+import { Fault, Row } from "../settings/Row";
 
 type Ask = { kind: "replace"; body: string } | { kind: "parent"; body: string; parent: string; name: string };
 
@@ -87,7 +87,13 @@ export function AddStyle({
         ref={row}
         label={t("styles.file")}
         info={t("styles.file_info")}
-        fault={bad && t("styles.bad", { file: fileName })}
+        value={
+          bad ? (
+            <span className="styles-set__fault">
+              <Fault role="alert">{t("styles.bad", { file: fileName })}</Fault>
+            </span>
+          ) : undefined
+        }
       >
         <FileButton
           accept={[".csl"]}

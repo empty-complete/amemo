@@ -27,7 +27,7 @@ async def endpoint(request):
             if path.endswith("/undo"):
                 return doc_jobs.undo(conn, request.app.state.store, job, agent=request.state.agent)
             if path.endswith("/continue"):
-                return doc_jobs.resume(conn, job)
+                return doc_jobs.resume(conn, job, agent=request.app.state.settings.agent)
             return {"items": doc_jobs.view(conn)}
         except doc_jobs.JobError as e:
             raise Refused(e.code, e.status) from None

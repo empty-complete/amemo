@@ -56,7 +56,6 @@ export function Collections({
       <Group>
         <Row
           label={t("zotero.what")}
-          info={t("zotero.readonly")}
           value={whole ? t("zotero.whole") : undefined}
           fault={list.error && errorText(list.error, t("region.offline"))}
         >
@@ -66,7 +65,7 @@ export function Collections({
             isDisabled={busy}
             onPress={() => onPick({ whole: !whole, picked: [] })}
           >
-            {whole ? t("zotero.part") : t("zotero.whole")}
+            {whole ? t("zotero.part") : t("zotero.select_all")}
           </Button>
         </Row>
         {!whole && (

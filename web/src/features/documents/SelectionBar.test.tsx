@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -9,6 +10,7 @@ import { UndoToasts } from "../write/UndoToast";
 import { SETTINGS } from "../zotero/view";
 import { CardAction } from "./CardAction";
 import { DocumentRow, rowState } from "./DocumentRow";
+import { Fill } from "./Fill";
 import { SelectionBar } from "./SelectionBar";
 import type { DocumentRowData } from "./useDocuments";
 
@@ -184,17 +186,101 @@ test("planning a fill names both destinations and cancellation sends nothing", a
     }),
     http.post("*/api/v1/documents/fill", async ({ request }) => {
       requests.push(await request.json());
-      return HttpResponse.json({ files: 1 });
+      return HttpResponse.json({ files: 1, plan: "first" });
     }),
   );
   const close = vi.fn();
   const user = userEvent.setup();
   await renderWithApp(<CardAction cards={cards} action="fill" close={close} done={() => {}} />);
   expect(await screen.findByText(/doi\.org/)).toBeInTheDocument();
-  expect(screen.getByText("Первые две страницы и последняя из 1 файла уйдут модели.")).toBeInTheDocument();
+  expect(screen.getByText("1 карточка. Возьмём первый файл.")).toBeVisible();
+  expect(screen.getByText(/только доступный текст первых двух страниц и последней/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Отмена" }));
   expect(close).toHaveBeenCalledOnce();
-  expect(requests).toEqual([{ cards }, { cards }]);
+  expect(requests).toEqual([{ cards }, { cards, preview: true }]);
+});
+
+test.each(["list", "card"])("the %s stops when the displayed plan changes", async (from) => {
+  const cards = from === "list" ? [row(1).id, row(2).id] : [row(1).id];
+  const requests: unknown[] = [];
+  const close = vi.fn();
+  server.use(
+    http.post("*/api/v1/documents/lookup", async ({ request }) => {
+      if (((await request.json()) as { search?: boolean }).search) requests.push("lookup");
+      return HttpResponse.json({ cards: cards.length, recipients: [{ to: "doi", count: 1 }] });
+    }),
+    http.post("*/api/v1/documents/fill", async ({ request }) => {
+      const body = (await request.json()) as { ask?: boolean };
+      requests.push(body);
+      return body.ask
+        ? problem(409, "Changed", "", "fill_changed")
+        : HttpResponse.json({ files: 1, plan: "first" });
+    }),
+  );
+  const { client } = await renderWithApp(
+    from === "list" ? (
+      <CardAction cards={cards} action="fill" close={close} done={() => {}} />
+    ) : (
+      <Fill cards={cards} onClose={close} />
+    ),
+  );
+  expect(await screen.findByText("1 карточка. Возьмём первый файл.")).toBeVisible();
+  await client.invalidateQueries();
+  const button = screen.getByRole("button", { name: "Заполнить" });
+  await userEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Откройте окно заполнения заново");
+  expect(button).toBeDisabled();
+  expect(close).not.toHaveBeenCalled();
+  expect(requests).toEqual([{ cards, preview: true }, { cards, ask: true, plan: "first" }]);
+});
+
+test("the fill window cannot fall back to an unmarked ask", async () => {
+  const calls: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/documents/fill", async ({ request }) => {
+      calls.push(await request.json());
+      return HttpResponse.json({ files: 1 });
+    }),
+  );
+  const cards = [row(1).id];
+  await renderWithApp(<Fill cards={cards} onClose={() => {}} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Откройте окно заполнения заново");
+  expect(screen.getByRole("button", { name: "Заполнить" })).toBeDisabled();
+  expect(calls).toEqual([{ cards, preview: true }]);
+});
+
+test.each([
+  [3, "3 карточки"],
+  [11, "11 карточек"],
+  [21, "21 карточка"],
+] as const)("the fill plan counts %i cards with a file, even in a larger selection", async (files, phrase) => {
+  const cards = Array.from({ length: files + 1 }, (_, i) => row(i).id);
+  server.use(
+    http.post("*/api/v1/documents/lookup", () => HttpResponse.json({ cards: cards.length, recipients: [] })),
+    http.post("*/api/v1/documents/fill", () => HttpResponse.json({ files, plan: "first" })),
+  );
+  await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={() => {}} />);
+  expect(await screen.findByText(`${phrase}. Из каждой возьмём первый файл.`)).toBeVisible();
+  expect(screen.getByText(/Если номер последней неизвестен, ограничимся первыми двумя/)).toBeVisible();
+  expect(screen.getByText(/Файлы без текста на этих страницах пропустим/)).toBeVisible();
+});
+
+test("the English plan explains missing text and the last page of each file", async () => {
+  const cards = [row(1).id, row(2).id, row(3).id];
+  server.use(
+    http.post("*/api/v1/documents/lookup", () => HttpResponse.json({ cards: 3, recipients: [] })),
+    http.post("*/api/v1/documents/fill", () => HttpResponse.json({ files: 2, plan: "first" })),
+  );
+  await i18n.changeLanguage("en");
+  try {
+    await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={() => {}} />);
+    expect(await screen.findByText("2 cards. We’ll use the first file on each card.")).toBeVisible();
+    expect(screen.getByText(/only the available text from each file’s first two pages/)).toBeVisible();
+    expect(screen.getByText(/If the last page number is unknown/)).toBeVisible();
+    expect(screen.getByText(/skip files with no text on those pages/)).toBeVisible();
+  } finally {
+    await i18n.changeLanguage("ru");
+  }
 });
 
 test.each([41, 500])("catalogue lookup still takes %i cards without sending pages", async (count) => {
@@ -231,7 +317,7 @@ test("when catalogues fail only the lookup is retried", async () => {
   server.use(
     http.post("*/api/v1/documents/fill", async ({ request }) => {
       if (((await request.json()) as { ask?: boolean }).ask) calls.push("fill");
-      return HttpResponse.json({ files: 1 });
+      return HttpResponse.json({ files: 1, plan: "first" });
     }),
     http.post("*/api/v1/documents/lookup", async ({ request }) => {
       if (((await request.json()) as { search?: boolean }).search) {
@@ -247,7 +333,7 @@ test("when catalogues fail only the lookup is retried", async () => {
   await screen.findByText(/doi\.org/);
   await userEvent.click(screen.getByRole("button", { name: "Заполнить" }));
   await screen.findByRole("alert");
-  expect(screen.getByText(/Каталист заполняет/)).toBeInTheDocument();
+  expect(screen.getByText("Каталист заполняет 1 карточку")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
   await waitFor(() => expect(calls).toEqual(["fill", "lookup", "lookup"]));
 });

@@ -240,7 +240,7 @@ async function fixtures(page, state, json) {
   await answer("documents/jobs", {
     items: has("adding") ? [{ ...job("folder", 12, 48), folder: "Книги" }] : [],
   });
-  await answer("documents/fill", { files: 3 });
+  await answer("documents/fill", { files: 3, plan: "preview" });
   await answer("documents/lookup", { cards: 3, recipients: [{ to: "doi", count: 2 }] });
   await route("documents/add", (r) => {
     if (has("look")) return pause(r);
@@ -314,7 +314,7 @@ async function settingsPage(page, state, { t, openPlace }) {
     await win.getByRole("searchbox", { name: t("settings.find") }).fill("копии");
   if (state === "settings-library-manager")
     await row("zotero.manager").locator(".uisel button").first().click();
-  if (state === "settings-library-hint") await tip("zotero.what");
+  if (state === "settings-library-hint") await tip("zotero.manager");
   if (state === "settings-library-access") await tip("zotero.status");
   if (state === "settings-menu" || state === "settings-library-menu")
     await win.locator(".chipfield__input").first().click();
@@ -453,6 +453,44 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
   }
 }
 
+// Keep the original list data and the names of the existing scenes. Use the actual localized controls.
+async function listSizes(page, locale, { phone, open, json, shot }) {
+  await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await fixtures(page, "list", json);
+  await open(page, "/ui/documents", 400);
+  await page.locator(`html[lang="${locale}"] .docs-row`).first().waitFor();
+  const add = page.locator(".docs-page__head button:has(.docs-add__plus)");
+  const menu = page.getByRole("menu");
+  const search = page.locator(".docs-search");
+  const reveal = page.locator(".docs-row").nth(1).locator(".docs-row__reveal");
+  for (const width of phone ? [390, 360] : [1440, 1024]) {
+    const take = (state, extra) => shot(page, `documents-list-${state}-${locale}-${width}`, extra);
+    await page.setViewportSize({ width, height: phone ? 844 : 900 });
+    await page.evaluate(async () => void (await document.fonts.ready));
+    await take("closed");
+    await search.focus();
+    await take("search-focus");
+    if (phone) {
+      await reveal.tap();
+      await take("full-title");
+      await reveal.tap();
+    }
+    await add.press("Enter");
+    await menu.waitFor();
+    const panel = await page.locator(".palette.stepmenu").boundingBox();
+    const field = await search.boundingBox();
+    if (!panel || !field) throw new Error("Missing Add menu or document search field");
+    await take("add", { menuWidth: panel.width, searchGap: field.y - panel.y - panel.height });
+    await menu.getByRole("menuitem", { name: /ISBN/ }).click();
+    const dialog = page.getByRole("dialog").last();
+    await dialog.getByRole("textbox").fill("978-0-00-000000-2");
+    await take("isbn");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  }
+}
+
 export default function documentScenes(ctx) {
   const scenes = {};
   for (const state of states) {
@@ -464,6 +502,9 @@ export default function documentScenes(ctx) {
       await page.waitForTimeout(500);
       await ctx.shot(page, name);
     };
+  }
+  for (const locale of ["ru", "en"]) {
+    scenes[`documents-list-sizes-${locale}`] = (page) => listSizes(page, locale, ctx);
   }
   return scenes;
 }

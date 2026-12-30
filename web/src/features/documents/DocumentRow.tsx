@@ -1,8 +1,9 @@
 import { Button } from "@heroui/react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check } from "../../ui/Check";
+import { IconButton } from "../../ui/IconButton";
 import { Sign } from "../../ui/InfoTip";
 import { Icon, type IconName } from "../../ui/icons";
 import { recordPath } from "../record/ref";
@@ -35,6 +36,79 @@ export function rowState(doc: DocumentRowData) {
   if (doc.state === "no_file") return "no_file";
 }
 
+function useClippedText() {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box || open) return;
+    const measure = () => {
+      const clipped = box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight + 1;
+      if (clipped !== cut) setCut(clipped);
+    };
+    const size = new ResizeObserver(measure);
+    size.observe(box);
+    document.fonts?.addEventListener("loadingdone", measure);
+    measure();
+    return () => {
+      size.disconnect();
+      document.fonts?.removeEventListener("loadingdone", measure);
+    };
+  }, [cut, open]);
+  return { ref, cut, open, toggle: () => setOpen(!open) };
+}
+
+/** Removed rows have no link to open. Only clipped text needs a separate stop before Restore. */
+function RemovedText({ id, className, text }: { id: string; className: string; text: string }) {
+  const { ref, cut, open, toggle } = useClippedText();
+  const words = (
+    <span ref={ref} id={id} className={className} data-tip="" data-lines={open ? undefined : "2"}>
+      {text}
+    </span>
+  );
+  if (!cut) return words;
+  return (
+    <button type="button" className="docs-row__expand" aria-expanded={open} onClick={toggle}>
+      {words}
+    </button>
+  );
+}
+
+function DocumentName({ doc, id }: { doc: DocumentRowData; id: string }) {
+  const { t } = useTranslation();
+  const { ref, cut, open, toggle } = useClippedText();
+  const label = (
+    <span ref={ref} id={id} className="docs-row__label" data-tip="" data-lines={open ? undefined : "2"}>
+      {doc.label}
+    </span>
+  );
+  return (
+    <span className="docs-row__title" data-open={open || undefined}>
+      {doc.card ? (
+        <Link {...recordPath(`atm:${doc.card}`)} className="docs-row__name">
+          {label}
+        </Link>
+      ) : (
+        <Link to="/object/$id" params={{ id: doc.object ?? doc.id }} className="docs-row__name">
+          {label}
+        </Link>
+      )}
+      {cut && (
+        <IconButton
+          className="docs-row__reveal"
+          icon="down"
+          label={t("docs.page.full_title")}
+          aria-controls={id}
+          aria-describedby={id}
+          aria-expanded={open}
+          onPress={toggle}
+        />
+      )}
+    </span>
+  );
+}
+
 export function DocumentRow({
   doc,
   chosen,
@@ -56,11 +130,9 @@ export function DocumentRow({
   useEffect(() => () => clearTimeout(timer.current), []);
   const icon = doc.kind === "web" ? "link" : (TYPE_ICONS[doc.type ?? ""] ?? "file");
   const state = rowState(doc);
-  const label = (
-    <span className="docs-row__label" data-tip="">
-      {doc.label}
-    </span>
-  );
+  const titleId = useId();
+  const stateId = useId();
+  const joined = doc.merged && t("docs.page.joined", { label: doc.merged.label });
   return (
     <li
       className="docs-row"
@@ -70,7 +142,7 @@ export function DocumentRow({
       data-selecting={selecting || undefined}
       onPointerDown={(e) => {
         held.current = false;
-        if (!onRestore && e.pointerType === "touch") {
+        if (!onRestore && e.pointerType === "touch" && !(e.target as Element).closest(".docs-row__reveal")) {
           timer.current = setTimeout(() => {
             held.current = true;
             onChoose(!chosen, false);
@@ -113,15 +185,9 @@ export function DocumentRow({
         )}
       </span>
       {onRestore ? (
-        label
-      ) : doc.card ? (
-        <Link {...recordPath(`atm:${doc.card}`)} className="docs-row__name">
-          {label}
-        </Link>
+        <RemovedText key={doc.label} id={titleId} className="docs-row__label" text={doc.label} />
       ) : (
-        <Link to="/object/$id" params={{ id: doc.object ?? doc.id }} className="docs-row__name">
-          {label}
-        </Link>
+        <DocumentName key={doc.label} doc={doc} id={titleId} />
       )}
       <span className="docs-row__meta">
         <span className="docs-row__by muted">
@@ -143,11 +209,13 @@ export function DocumentRow({
           )}
         </span>
         {onRestore ? (
-          <span className="docs-row__state" data-tip="">
-            {doc.merged
-              ? t("docs.page.joined", { label: doc.merged.label })
-              : doc.object && t("docs.page.safe")}
-          </span>
+          joined ? (
+            <RemovedText key={joined} id={stateId} className="docs-row__state" text={joined} />
+          ) : (
+            <span id={stateId} className="docs-row__state" data-tip="">
+              {doc.object && t("docs.page.safe")}
+            </span>
+          )
         ) : (
           <>
             <span className="docs-row__state" data-state={state}>
@@ -161,7 +229,7 @@ export function DocumentRow({
         )}
       </span>
       {onRestore && (
-        <Button size="sm" variant="outline" onPress={onRestore}>
+        <Button size="sm" variant="outline" aria-describedby={`${titleId} ${stateId}`} onPress={onRestore}>
           {t("docs.page.back")}
         </Button>
       )}

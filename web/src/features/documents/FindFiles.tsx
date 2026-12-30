@@ -41,6 +41,7 @@ export function FindFiles({
     setAsking(null);
     void client.invalidateQueries({ queryKey: ["object", id] });
     void client.invalidateQueries({ queryKey: ["documents"] });
+    void client.invalidateQueries({ queryKey: ["document-card"] });
     // the quotes of the file were checked again: the records that cite it show their new verdicts
     void client.invalidateQueries({ queryKey: ["record"] });
     void client.invalidateQueries({ queryKey: ["around"] });
@@ -59,10 +60,7 @@ export function FindFiles({
   const accept = useMutation({
     mutationFn: async (body: { ids: string[] } | { no: string[] }) =>
       data(await api.POST("/documents/find/apply", { body })),
-    onSuccess: () => {
-      done();
-      void client.invalidateQueries({ queryKey: ["document-card"] });
-    },
+    onSuccess: done,
   });
   const find = useMutation({
     mutationFn: async (body: Body) =>
@@ -77,6 +75,10 @@ export function FindFiles({
   const run = async (what: "locate" | "find") => {
     begin();
     setAttached(undefined);
+    if (what === "locate" && accept.isSuccess) {
+      find.reset();
+      accept.reset();
+    }
     if (what === "find" || other) locate.reset();
     if (!app) return setAsking(asking === what ? null : what);
     try {
@@ -96,7 +98,7 @@ export function FindFiles({
   if (other && card)
     return (
       <div className="file-block__find">
-        <div className="file-block__do">
+        <div className="file-missing">
           <AnotherFile
             card={card}
             known={locate.variables}
@@ -147,7 +149,7 @@ export function FindFiles({
           )}
         </div>
       )}
-      {attached && <AttachmentResult result={attached} />}
+      {attached && <AttachmentResult result={attached} missing={id} />}
       {!other && partly && <span className="muted">{t("error.partly")}</span>}
       {asking && (
         <form className="docs-add__path" onSubmit={submit}>
