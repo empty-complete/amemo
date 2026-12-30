@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
+import { problem } from "../../mocks/documents";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { keyMock } from "../../mocks/keys";
 import { samples } from "../../mocks/needSamples";
@@ -411,7 +412,7 @@ test("a second press cannot post the refused revision while the next read is pen
   server.use(
     http.post("*/api/v1/needs/:key", ({ params }) => {
       sent.push(String(params.key));
-      return HttpResponse.json({ code: "changed" }, { status: 409 });
+      return problem(409, "changed");
     }),
     http.get("*/api/v1/needs", async () => {
       if (!sent.length) return;
@@ -452,7 +453,7 @@ for (const entry of ["list", "comparison"]) {
       http.post("*/api/v1/needs/:key", ({ params }) => {
         sent.push(String(params.key));
         needsMock.rows = [next];
-        return HttpResponse.json({ code: "changed" }, { status: 409 });
+        return problem(409, "changed");
       }),
     );
     const user = userEvent.setup();
