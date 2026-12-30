@@ -318,7 +318,10 @@ test("after a 409 the same preview can be submitted with a corrected name", asyn
   await user.click(start);
   expect(await screen.findByText("Переносим в кристалл «Сад 2»")).toBeVisible();
   const source = { source: "obsidian", path: "/home/sample/Vault" };
-  expect(sent).toEqual([{ ...source, name: "Сад" }, { ...source, name: "Сад 2" }]);
+  expect(sent).toEqual([
+    { ...source, name: "Сад" },
+    { ...source, name: "Сад 2" },
+  ]);
 });
 
 test("only a fresh list showing the refused name free allows another submission", async () => {

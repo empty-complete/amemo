@@ -369,43 +369,46 @@ test.each(["list", "comparison"])("an answer elsewhere leaves the inactive %s al
   }
 });
 
-test.each(["list", "comparison"])("the changed value moves focus off the %s answer on return", async (entry) => {
-  needsMock.show("two_values");
-  const row = needsMock.rows[0] as Need;
-  const next = structuredClone(row);
-  next.key += ".22222222";
-  const side = values(next, "two_values").sides[0];
-  if (!side) throw new Error("Missing first side");
-  side.value.amount = 18;
-  const phone = phoneWindow();
-  try {
-    const user = userEvent.setup();
-    const list = entry === "list";
-    const { client } = await renderWithApp(list ? <NewsPage /> : <Values item={row.key} />, "/news");
-    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
-    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
-    const answer = within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
-    expect(await within(panel).findByRole("button", { name: "Следующая страница" })).toBeEnabled();
-    await user.tab();
-    await user.tab();
-    await user.tab();
-    expect(answer).toHaveFocus();
-    phone.active.mockReturnValue(false);
-    needsMock.rows = [next];
-    await act(() => client.refetchQueries({ queryKey: ["needs"] }));
-    const notice = await within(panel).findByRole("alert");
-    expect(document.activeElement).toBe(answer);
-    window.dispatchEvent(new Event("focus"));
-    expect(document.activeElement).toBe(answer);
-    phone.active.mockReturnValue(true);
-    window.dispatchEvent(new Event("focus"));
-    expect(notice).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(needsMock.gone.size).toBe(0);
-  } finally {
-    phone.restore();
-  }
-});
+test.each(["list", "comparison"])(
+  "the changed value moves focus off the %s answer on return",
+  async (entry) => {
+    needsMock.show("two_values");
+    const row = needsMock.rows[0] as Need;
+    const next = structuredClone(row);
+    next.key += ".22222222";
+    const side = values(next, "two_values").sides[0];
+    if (!side) throw new Error("Missing first side");
+    side.value.amount = 18;
+    const phone = phoneWindow();
+    try {
+      const user = userEvent.setup();
+      const list = entry === "list";
+      const { client } = await renderWithApp(list ? <NewsPage /> : <Values item={row.key} />, "/news");
+      await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+      const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+      const answer = within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
+      expect(await within(panel).findByRole("button", { name: "Следующая страница" })).toBeEnabled();
+      await user.tab();
+      await user.tab();
+      await user.tab();
+      expect(answer).toHaveFocus();
+      phone.active.mockReturnValue(false);
+      needsMock.rows = [next];
+      await act(() => client.refetchQueries({ queryKey: ["needs"] }));
+      const notice = await within(panel).findByRole("alert");
+      expect(document.activeElement).toBe(answer);
+      window.dispatchEvent(new Event("focus"));
+      expect(document.activeElement).toBe(answer);
+      phone.active.mockReturnValue(true);
+      window.dispatchEvent(new Event("focus"));
+      expect(notice).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(needsMock.gone.size).toBe(0);
+    } finally {
+      phone.restore();
+    }
+  },
+);
 
 test.each(["profile", "answer"])("settings return to the %s after a revision", async (opener) => {
   needsMock.show("two_values");

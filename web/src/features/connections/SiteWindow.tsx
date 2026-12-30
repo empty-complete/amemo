@@ -169,7 +169,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const at = done || alone ? steps.length : code ? steps.length - 1 : way ? opening.step : steps.length - 2;
   const wrong: Trouble | null = copyFailed
     ? { bad: t("apps.site.copy_failed") }
-    : trouble ?? (late ? { bad: t("apps.state.late", { name }) } : null);
+    : (trouble ?? (late ? { bad: t("apps.state.late", { name }) } : null));
   const state: Partial<Trouble> & { waits: boolean } =
     done || code ? { waits: !done } : way ? opening : { waits, ...wrong };
 

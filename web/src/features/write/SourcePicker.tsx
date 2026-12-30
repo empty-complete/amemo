@@ -121,15 +121,15 @@ function PdfTitle({
     const modal = title.current?.closest(".modal");
     if (!expanded || !modal) return;
     modal.scrollTop = 0;
-    const escape = (e: KeyboardEvent) => {
+    const onEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || modal.querySelector(".pdf[data-full]")) return;
       e.preventDefault();
       e.stopPropagation();
       onExpand(false);
       title.current?.querySelector("button")?.focus();
     };
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
   }, [expanded, onExpand]);
   const text = <span data-tip="">{name}</span>;
   return (
@@ -364,11 +364,7 @@ export function SourcePicker({
   const dialog = (
     <Window
       title={
-        pdf ? (
-          <PdfTitle name={title} panel={fullName} expanded={showName} onExpand={setShowName} />
-        ) : (
-          title
-        )
+        pdf ? <PdfTitle name={title} panel={fullName} expanded={showName} onExpand={setShowName} /> : title
       }
       label={t("pick.title")}
       isOpen={open}

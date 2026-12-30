@@ -231,7 +231,10 @@ test.each(["list", "card"])("the %s stops when the displayed plan changes", asyn
   expect(await screen.findByRole("alert")).toHaveTextContent("Откройте окно заполнения заново");
   expect(button).toBeDisabled();
   expect(close).not.toHaveBeenCalled();
-  expect(requests).toEqual([{ cards, preview: true }, { cards, ask: true, plan: "first" }]);
+  expect(requests).toEqual([
+    { cards, preview: true },
+    { cards, ask: true, plan: "first" },
+  ]);
 });
 
 test("the fill window cannot fall back to an unmarked ask", async () => {
@@ -253,17 +256,22 @@ test.each([
   [3, "3 карточки"],
   [11, "11 карточек"],
   [21, "21 карточка"],
-] as const)("the fill plan counts %i cards with a file, even in a larger selection", async (files, phrase) => {
-  const cards = Array.from({ length: files + 1 }, (_, i) => row(i).id);
-  server.use(
-    http.post("*/api/v1/documents/lookup", () => HttpResponse.json({ cards: cards.length, recipients: [] })),
-    http.post("*/api/v1/documents/fill", () => HttpResponse.json({ files, plan: "first" })),
-  );
-  await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={() => {}} />);
-  expect(await screen.findByText(`${phrase}. Из каждой возьмём первый файл.`)).toBeVisible();
-  expect(screen.getByText(/Если номер последней неизвестен, ограничимся первыми двумя/)).toBeVisible();
-  expect(screen.getByText(/Файлы без текста на этих страницах пропустим/)).toBeVisible();
-});
+] as const)(
+  "the fill plan counts %i cards with a file, even in a larger selection",
+  async (files, phrase) => {
+    const cards = Array.from({ length: files + 1 }, (_, i) => row(i).id);
+    server.use(
+      http.post("*/api/v1/documents/lookup", () =>
+        HttpResponse.json({ cards: cards.length, recipients: [] }),
+      ),
+      http.post("*/api/v1/documents/fill", () => HttpResponse.json({ files, plan: "first" })),
+    );
+    await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={() => {}} />);
+    expect(await screen.findByText(`${phrase}. Из каждой возьмём первый файл.`)).toBeVisible();
+    expect(screen.getByText(/Если номер последней неизвестен, ограничимся первыми двумя/)).toBeVisible();
+    expect(screen.getByText(/Файлы без текста на этих страницах пропустим/)).toBeVisible();
+  },
+);
 
 test("the English plan explains missing text and the last page of each file", async () => {
   const cards = [row(1).id, row(2).id, row(3).id];

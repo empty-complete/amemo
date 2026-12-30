@@ -932,8 +932,7 @@ for (const width of [360, 390]) {
     const cite = row.locator(".news-cite");
     const first = row.locator(".need-fact > [data-name]").first();
     const panel = page.locator(".news-document");
-    const press = (x: number, y: number) =>
-      isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    const press = (x: number, y: number) => (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
     for (const refused of [false, true]) {
       if (refused) {
         await expectRefusal(page, key, row.locator(":scope > .need-actions button").last(), "right");

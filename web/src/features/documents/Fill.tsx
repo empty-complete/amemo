@@ -31,8 +31,8 @@ export function FillNotice({ count }: { count: number }) {
   if (!count) return <>{t("docs.fill.none")}</>;
   return (
     <>
-      <span>{count === 1 ? t("docs.fill.one") : t("docs.fill.many", { count })}</span>{" "}
-      {t("docs.fill.pages")} {t("docs.fill.partial")} {t("docs.fill.empty")}
+      <span>{count === 1 ? t("docs.fill.one") : t("docs.fill.many", { count })}</span> {t("docs.fill.pages")}{" "}
+      {t("docs.fill.partial")} {t("docs.fill.empty")}
     </>
   );
 }

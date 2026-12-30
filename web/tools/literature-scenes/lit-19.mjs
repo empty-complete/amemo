@@ -82,7 +82,10 @@ async function scanShots(page, dialog, shot, other, language = "") {
   );
   for (const file of items) {
     const path = `/api/v1/objects/${file.id}`;
-    await page.route((url) => url.pathname === path, (route) => route.fulfill({ json: file }));
+    await page.route(
+      (url) => url.pathname === path,
+      (route) => route.fulfill({ json: file }),
+    );
     await page.route(
       (url) => url.pathname === `${path}/versions/1/content`,
       (route) => route.fulfill({ contentType: "application/pdf", body: bytes }),

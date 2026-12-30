@@ -53,7 +53,11 @@ test.each([
   const spent = catalystUsage();
   for (const partial of [true, false]) {
     const amount = partial ? `≥ ${low}` : full;
-    expect(plain(passLine(en, "en", { ...pass, tokens, partial }))?.split(" · ").at(-1)).toBe(amount);
+    expect(
+      plain(passLine(en, "en", { ...pass, tokens, partial }))
+        ?.split(" · ")
+        .at(-1),
+    ).toBe(amount);
     expect(plain(weekText(en, "en", { ...spent, tokens, partial }))).toBe(`${amount} this week`);
   }
 });

@@ -10,7 +10,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Fault } from "../settings/Row";
 import { remark } from "../write/submitQueue";
-import { fillChanged, FillNotice, fillPlan, useFillCards } from "./Fill";
+import { FillNotice, fillChanged, fillPlan, useFillCards } from "./Fill";
 import { Lookup, recipientLine } from "./Lookup";
 import { CHOICE } from "./useDocuments";
 
@@ -115,9 +115,7 @@ export function CardAction({ cards: selection, action, close, done }: Props) {
       ))}
       {empty && <p>{t(cataloguesOnly ? "docs.lookup.nothing" : "docs.fill.none")}</p>}
       {(changed || error) && (
-        <Fault role="alert">
-          {changed ? t("docs.fill.changed") : errorText(error, t("region.offline"))}
-        </Fault>
+        <Fault role="alert">{changed ? t("docs.fill.changed") : errorText(error, t("region.offline"))}</Fault>
       )}
       <WindowFoot>
         <Button size="sm" variant="outline" isDisabled={submit.isPending} onPress={close}>

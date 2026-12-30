@@ -132,8 +132,7 @@ export function SendVersion({
           <p id={`${ids}-text`} className="modal__lead">
             <Sign tone="warning" />
             <span className="vsend__warning">
-              {t("versions.send.seen_by", { crystal: p.crystal.name })}{" "}
-              <br />
+              {t("versions.send.seen_by", { crystal: p.crystal.name })} <br />
               {t("versions.send.withdraw")}
             </span>
           </p>

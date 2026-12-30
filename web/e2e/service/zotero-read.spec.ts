@@ -45,7 +45,10 @@ for (const lang of ["ru", "en"]) {
       job: null,
       zotero: { state: "ready", version: "10.0.11" },
     };
-    await page.route((url) => url.pathname === "/api/v1/zotero", (route) => route.fulfill({ json: view }));
+    await page.route(
+      (url) => url.pathname === "/api/v1/zotero",
+      (route) => route.fulfill({ json: view }),
+    );
     await page.route("**/api/v1/zotero/collections", (route) =>
       route.fulfill({ json: { collections: [collection], groups: [group] } }),
     );
