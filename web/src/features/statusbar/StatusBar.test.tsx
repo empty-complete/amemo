@@ -832,17 +832,20 @@ test("the reason for a stopped exchange does not repeat its heading", () => {
   }
 });
 
-test("the bar and each warning heading share one round sign", async () => {
+test.each([
+  ["history_changed", "Meteo: exchange stopped", "Update failed"],
+  ["partial", "Update failed", "Meteo: not all received"],
+] as const)("the bar and each warning heading share one round sign for %s", async (state, head, other) => {
   const user = userEvent.setup();
   resetUpdates({ state: "failed" });
-  server.use(crystals({ state: "history_changed" }));
+  server.use(crystals({ state }));
   const { bar: footer } = await bar();
-  const first = await within(footer).findByRole("button", { name: "Meteo: exchange stopped · 1 more" });
+  const first = await within(footer).findByRole("button", { name: `${head} · 1 more` });
   const sign = '.roundsign[data-tone="warning"][aria-hidden="true"]';
   expect(first.querySelectorAll(sign)).toHaveLength(1);
   await user.click(first);
-  const win = within(await screen.findByRole("dialog", { name: "Meteo: exchange stopped" }));
-  for (const name of ["Meteo: exchange stopped", "Update failed"]) {
+  const win = within(await screen.findByRole("dialog", { name: head }));
+  for (const name of [head, other]) {
     const heading = win.getByRole("heading", { name });
     expect(heading.querySelectorAll(sign)).toHaveLength(1);
     expect(heading.querySelector("svg")).toBeNull();
@@ -855,6 +858,8 @@ test("one trouble per crystal, heaviest first, one More and no automatic navigat
   server.use(crystals({ state: "revoked", unsent: 12, lost: 1 }));
   const { bar: footer } = await bar();
   const first = await within(footer).findByRole("button", { name: "Meteo: read only · 1 more" });
+  expect(first.querySelector(".roundsign")).toBeNull();
+  expect(first.querySelector("svg")).toBeInTheDocument();
   await user.click(first);
   const win = within(await screen.findByRole("dialog", { name: "Meteo: read only" }));
   expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
