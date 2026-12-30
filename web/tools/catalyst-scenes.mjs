@@ -222,7 +222,28 @@ const failure = (status, code, more) => ({
 const BROKEN = failure(500, "internal");
 const STOPPED = failure(503, "agent_failed", { client_output: "Error: model is overloaded", exit_code: 1 });
 
-export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRights, phone }) => {
+// Inspect the saved frame, including on a phone where one CSS pixel covers four pixels of the PNG.
+async function offlinePixels({ png, areas }) {
+  const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(png)], { type: "image/png" }));
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0);
+  const scale = image.width / innerWidth;
+  for (const { part, x, y, width, height, line } of areas) {
+    const w = Math.round(width * scale);
+    const h = Math.round(height * scale);
+    const { data } = ctx.getImageData(Math.round(x * scale), Math.round(y * scale), w, h);
+    // Sample the background at the bottom right. A separator runs across most of the row.
+    const ground = data[data.length - 3];
+    let ink = 0;
+    for (let i = 1; i < data.length; i += 4) {
+      if (Math.abs(data[i] - ground) >= (line ? 3 : 32)) ink++;
+    }
+    if (ink < (line ? w * 0.8 : w * h * 0.03)) throw new Error(`Нет на снимке: ${part} (${ink} px)`);
+  }
+}
+
+export default ({ base, t, open, openPlace, openMenu, shot, png, box, json, fakeRights, phone }) => {
   /** The service of Catalyst; `more` — what is not as on an ordinary day. */
   const service = async (page, more) => {
     const now = {
@@ -1105,8 +1126,21 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       const checkRow = (el, expected) => {
         const group = el.closest(".setgroup__rows");
         if (!group?.closest(".setview__rows[inert]")) return "нет inert у группы";
-        const opacity = Number(getComputedStyle(group).opacity) * Number(getComputedStyle(el).opacity);
-        if (opacity !== 0.5) return "неверная прозрачность";
+        const shade = getComputedStyle(group, "::after");
+        if (getComputedStyle(group).opacity !== "1" || shade.opacity !== "0.5" || shade.content === "none")
+          return "неверное приглушение";
+        const areas = [];
+        const row = el.getBoundingClientRect();
+        if (el.previousElementSibling) {
+          areas.push({
+            part: `линия над «${expected.label}»`,
+            x: row.x,
+            y: row.y,
+            width: row.width,
+            height: 4,
+            line: true,
+          });
+        }
         // The account also has a hidden sign-in note inside the select value.
         for (const [selector, part, text] of [
           [".settings__label", "название строки", expected.label],
@@ -1118,10 +1152,16 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
           const box = node.getBoundingClientRect();
           if (box.top < 0 || box.bottom > innerHeight) return `${part} за границей экрана`;
           if (text !== null && node.textContent.trim() !== text) return `не совпадает ${part}`;
+          if (text !== null) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            areas.push({ part: text, ...range.getBoundingClientRect().toJSON() });
+          }
         }
-        return null;
+        return areas;
       };
       await atWidths(page, phone, async (width) => {
+        const areas = [];
         // Inert controls have no accessible role. Read the label and the face of each list on the page.
         for (const [key, value] of [
           ["who", CLAUDE.name],
@@ -1129,10 +1169,13 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
           ["account", CLAUDE.account.label],
         ]) {
           const label = t(`keeper.${key}`);
-          const failure = await row(page, label).evaluate(checkRow, { label, value });
-          if (failure) throw new Error(`Строка «${label}» без связи: ${failure}`);
+          const result = await row(page, label).evaluate(checkRow, { label, value });
+          if (typeof result === "string") throw new Error(`Строка «${label}» без связи: ${result}`);
+          areas.push(...result);
         }
-        await shot(page, "catalyst-main-offline" + width);
+        const scene = "catalyst-main-offline" + width;
+        await shot(page, scene);
+        await page.evaluate(offlinePixels, { png: png(scene), areas });
       });
       await walk((id) => shot(page, `catalyst-${id}-offline`));
     },

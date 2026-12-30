@@ -565,9 +565,11 @@ const drawn = (page) =>
     .waitForFunction(() => !document.querySelector('[style*="mask-image"]'), null, { timeout: 1500 })
     .catch(() => {});
 
+const shotFile = (scene) => `${scene}-${theme}-${viewportName}.png`;
+
 async function shot(page, scene, extra = {}) {
   counter++;
-  const file = `${scene}-${theme}-${viewportName}.png`;
+  const file = shotFile(scene);
   await page.waitForTimeout(250);
   await drawn(page);
   await page.screenshot({ path: join(out, file) });
@@ -7646,7 +7648,19 @@ ONLY["settings-menu"] = "phone";
 // Catalyst in the settings and what he says beside the talk (catalyst-scenes.mjs)
 Object.assign(
   scenes,
-  catalystScenes({ base, t, open, openPlace, openMenu, shot, box, json, fakeRights, phone }),
+  catalystScenes({
+    base,
+    t,
+    open,
+    openPlace,
+    openMenu,
+    shot,
+    png: (scene) => readFileSync(join(out, shotFile(scene))).toString("base64"),
+    box,
+    json,
+    fakeRights,
+    phone,
+  }),
 );
 // the page of a record in all it may hold, read and written (record-scenes.mjs)
 Object.assign(

@@ -12,13 +12,19 @@
 .catalyst__me + .setgroup {
   margin-top: var(--s-2xs);
 }
-/* On a phone the three stacked selects can disappear when faded as a single layer. */
-@container settings (max-width: 29.99rem) {
-  .setview__page[data-lost] .setgroup__rows:has(.catalyst__who) {
-    opacity: 1;
-    > .settings__row {
-      opacity: 0.5;
-    }
+/* Paint the inert selects and their dividers normally in the scrolling pane. Only the
+   wash over them is translucent, so the controls need no offscreen opacity layer. */
+.setview__page[data-lost] .setgroup__rows:has(.catalyst__who) {
+  position: relative;
+  opacity: 1;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: var(--overlay);
+    opacity: 0.5;
   }
 }
 
