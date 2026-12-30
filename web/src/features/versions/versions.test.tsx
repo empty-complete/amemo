@@ -485,6 +485,72 @@ const summaryOf = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const noRecords = { same: 0, newer: 0, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 0 };
+
+test("a crystal with only cards keeps the result after the last changed card is sent", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  let changed = 2;
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({ total: 2, shared: 0, counts: noRecords, documents: { changed, newer: 0, look: 0 } }),
+      ),
+    ),
+    http.post("/api/v1/crystals/:id/versions", async ({ request }) => {
+      sent.push(await request.json());
+      changed = 0;
+      return HttpResponse.json({
+        action: "send_cards",
+        state: "done",
+        done: 2,
+        total: 2,
+        skipped: 0,
+        changeset_id: null,
+        pairing: null,
+      });
+    }),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  const line = await screen.findByText("Документы изменены у вас: 2");
+  expect(screen.queryByText(V.title)).toBeNull();
+  expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Отправить" }));
+  await waitFor(() => expect(line).not.toBeInTheDocument());
+  expect(sent).toEqual([{ action: "send_cards" }]);
+  expect(screen.getByText("Отправлено: 2.")).toBeVisible();
+  expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
+});
+
+test("a mixed summary keeps the card actions separate from the record counts", async () => {
+  const summary = summaryOf({ total: 34, documents: { changed: 0, newer: 3, look: 1 } });
+  server.use(http.get("/api/v1/crystals/:id/versions", () => HttpResponse.json(summary)));
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  expect(await screen.findByText("Документы новее в кристалле: 3")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Обновить" })).toBeVisible();
+  expect(screen.getByText("Отличаются: 20")).toBeVisible();
+  await openRows();
+  expect(screen.getByText("Общих записей: 30")).toBeVisible();
+  const same = screen.getByText(V.summary.same).closest(".settings__row");
+  expect(same?.querySelector(".setvalue")).toHaveTextContent("10");
+  expect(screen.getByText("Документы, нужно посмотреть: 1")).toBeVisible();
+});
+
+test("the quiet line is for equal records and disappears when the summary is empty", async () => {
+  let shared = 1;
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(summaryOf({ shared, counts: { ...noRecords, same: shared } })),
+    ),
+  );
+  const { client } = await renderWithApp(<CrystalSummary crystal={LAB} />);
+  expect(await screen.findByText(V.summary.line_quiet)).toBeVisible();
+  shared = 0;
+  refreshVersions(client);
+  await waitFor(() => expect(screen.queryByText(V.title)).toBeNull());
+  expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
+});
+
 test.each([
   { newer: 0, line: "Записаны отдельно: 3" },
   { newer: 2, line: "Отличаются: 2" },

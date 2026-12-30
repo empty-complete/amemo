@@ -177,9 +177,10 @@ function Summary({ crystal, onLeave }: Place) {
   const c = d.counts;
   const differ = c.newer + c.mine_newer + c.sets_only + c.look + c.kept;
   const canOpen = differ > 0 || c.equal > 0;
-  // the lines «Документы» (lit-32): cards are counted apart from records and never asked about one by one
+  // Keep DocumentLines mounted even after the last card was sent: it shows the result of the action.
+  const documents = <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />;
+  if (!d.shared && !c.equal) return documents;
   const docs = d.documents ? d.documents.changed + d.documents.newer + d.documents.look : 0;
-  if (!d.shared && !c.equal) return null;
 
   // the run to show: the one the summary reports (running or last), else the pairing just made; an undone one goes
   const server = d.last && d.last.action !== "later" && d.last.action !== "stop" ? d.last : null;
@@ -281,7 +282,7 @@ function Summary({ crystal, onLeave }: Place) {
           </Button>
         )}
       </Row>
-      <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />
+      {documents}
       {open &&
         ROWS.filter((r) => c[r.key] > 0).map(({ key, action, show }) => (
           <Row key={key} label={t(`versions.summary.${key}`)} value={c[key].toLocaleString(i18n.language)}>
