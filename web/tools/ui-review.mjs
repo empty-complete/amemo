@@ -1188,7 +1188,7 @@ const teamPageRead = (request) => request.method() === "GET" && !("x-amemo-agent
 
 async function fakeTeam(
   page,
-  { states, records = [], teamRefs = [], publish = false, passOn = false, chain = false },
+  { states, records = [], teamRefs = [], publish = false, passOn = false, chain = false, personal = [] },
 ) {
   const teams = states.map((s, i) => ({
     id: teamId(i),
@@ -1208,7 +1208,7 @@ async function fakeTeam(
       const response = await asPage(route);
       if (!response.ok()) return route.fulfill({ response });
       const real = await response.json();
-      const extra = [...teams];
+      const extra = [...personal, ...teams];
       if (connected) {
         polls++;
         extra.push({
@@ -1644,6 +1644,14 @@ async function openTeamStorage(page) {
   return crystals;
 }
 
+async function checkLibraryCount(page, crystal) {
+  const mark = crystal.remote ? "cloud" : "crystal";
+  const branch = page.locator(`.crystal-branch a[data-mark="${mark}"]`, {
+    has: page.getByText(crystal.name, { exact: true }),
+  });
+  await expect(branch.locator(".n")).toHaveText(crystal.atoms.toLocaleString("ru"));
+}
+
 async function addCrystal(page, key) {
   await page
     .locator(".setpage__acts")
@@ -1698,12 +1706,50 @@ const cloudRecords = () => [
 ];
 const cloudCards = () => [...copies(300, "changed"), ...copies(12, "newer"), ...copies(3, "look")];
 
+// Behind Settings the library reads /folders separately. Both sides are unfiled. Across all crystals
+// a paired cloud record steps back for its personal copy, while an independent equal record still counts.
+async function summaryFolders(page, own, cloud, records) {
+  const added = records.length + records.filter((row) => row === "equal").length;
+  const crystals = [own.id, cloud.id];
+  await page.route(
+    (u) =>
+      u.pathname === "/api/v1/folders" &&
+      [null, "library"].includes(u.searchParams.get("author")) &&
+      (crystals.includes(u.searchParams.get("crystal")) || (added > 0 && !u.searchParams.has("crystal"))),
+    async (route) => {
+      if (!teamPageRead(route.request())) return route.fallback();
+      const url = new URL(route.request().url());
+      if (url.searchParams.has("crystal")) {
+        notTimed.add(url.pathname + url.search);
+        return json(route, { folders: [], unfiled: records.length, total: records.length, keeper: 0 });
+      }
+      const response = await asPage(route);
+      if (!response.ok()) return route.fulfill({ response });
+      const tree = await response.json();
+      return route.fulfill({
+        response,
+        json: { ...tree, unfiled: tree.unfiled + added, total: tree.total + added },
+      });
+    },
+  );
+}
+
 async function summaryRoutes(page, records, cards) {
-  const atoms = records.length;
+  const sizes = { atoms: records.length, atoms_all: records.length + cards.length };
+  const own = {
+    id: teamId(31),
+    name: "Дневник наблюдений",
+    main: false,
+    created_at: "2026-12-10T09:00:00Z",
+    remote: null,
+    ...sizes,
+  };
   const [cloud] = await fakeTeam(page, {
-    states: [{ state: "in_sync", role: "member", atoms, atoms_all: atoms + cards.length }],
+    states: [{ state: "in_sync", role: "member", ...sizes }],
+    personal: [own],
   });
-  const kinds = { ...(atoms ? { note: atoms } : {}), document: cards.length };
+  await summaryFolders(page, own, cloud, records);
+  const kinds = { ...(sizes.atoms ? { note: sizes.atoms } : {}), document: cards.length };
   await kindsMock(page, cloud.id, ["decision", "deviation", "question", "note"], kinds);
   let last = null;
   let revision = 1;
@@ -1808,7 +1854,7 @@ async function summaryRoutes(page, records, cards) {
       return json(route, started, 202);
     },
   );
-  return { path, initial: summary(), kinds, latest: () => latest };
+  return { path, initial: summary(), kinds, own, latest: () => latest };
 }
 
 // Only this invented crystal needs kinds here. Wait for both reads and the member's read-only list.
@@ -1819,13 +1865,19 @@ async function openTeamSummary(page, { cardsOnly = false } = {}) {
   const read = (matches) =>
     page.waitForResponse((r) => teamPageRead(r.request()) && matches(new URL(r.url())));
   const show = async () => {
-    const listed = (await openTeamStorage(page)).find((c) => c.id === V_LAB.id);
+    const crystals = await openTeamStorage(page);
+    const listed = crystals.find((c) => c.id === V_LAB.id);
     expect(listed).toMatchObject({
       name: V_LAB.name,
       atoms: sample.initial.total,
       atoms_all: sample.initial.total + sample.kinds.document,
       remote: { synced_at: sample.initial.synced_at },
     });
+    expect(crystals.find((c) => c.id === sample.own.id)).toEqual(sample.own);
+    if (!phone && listed.atoms) {
+      await checkLibraryCount(page, sample.own);
+      await checkLibraryCount(page, listed);
+    }
     const button = page.locator(`[data-to="storage/c-${V_LAB.id}"]`);
     await expect(button).toHaveAccessibleName(V_LAB.name);
     await expect(button).toHaveAccessibleDescription(new RegExp(`\\b${listed.atoms}\\b`));
@@ -3381,12 +3433,7 @@ const scenes = {
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
     const main = (await openTeamStorage(page)).find((c) => c.main);
-    if (!phone) {
-      const link = page.locator(".crystal-branch a[data-mark=crystal]", {
-        has: page.getByText(main.name, { exact: true }),
-      });
-      await expect(link.locator(".n")).toHaveText(main.atoms.toLocaleString("ru"));
-    }
+    if (!phone) await checkLibraryCount(page, main);
     await shot(page, "41-team-list");
     await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
     await page.locator("[data-team-crystal]").waitFor();
@@ -3955,7 +4002,7 @@ const scenes = {
   },
   // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
   async "65-versions-summary"(page) {
-    const { lines, line, expand, top, initial } = await openTeamSummary(page);
+    const { lines, line, expand, top, initial, latest } = await openTeamSummary(page);
     await top();
     await expect(lines.locator(".vsum__count")).toBeInViewport({ ratio: 1 });
     await shot(page, "65-versions-summary-line");
@@ -3974,6 +4021,13 @@ const scenes = {
     await expect(progress).toHaveText(t("versions.summary.running_update", { done: 6, total: 20 }));
     await expect(newer.locator(".setvalue")).toHaveText("14");
     await expect(line(t("versions.summary.same")).locator(".setvalue")).toHaveText("381");
+    expect(latest()).toMatchObject({
+      total: initial.total,
+      shared: initial.shared,
+      documents: initial.documents,
+      counts: { ...initial.counts, newer: 14, same: 381 },
+      last: { action: "update", state: "running", done: 6, total: 20 },
+    });
     await progress.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expect(progress).toBeInViewport({ ratio: 1 });
     await expect(lines.getByRole("button", { name: t("versions.summary.stop") })).toBeEnabled();
