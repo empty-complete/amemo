@@ -30,11 +30,14 @@ export function barsOf(spent: Spent | undefined, live: ProviderUsage | undefined
 }
 
 /** What is said of his part: «Каталист ≈ 6 % лимита»; the tokens only while the part is not known. */
-export function partText(t: TFunction, lang: string, { share, tokens, partial }: Bar): string {
+export function partText(t: TFunction, lang: string, bar: Bar, spoken = false): string {
+  const { share, tokens, partial } = bar;
   if (share && share.level !== "tokens" && share.points !== null)
     return t(share.level === "bound" ? "keeper.usage.bound" : "keeper.usage.share", { n: share.points });
   if (!tokens) return "";
-  return t(partial ? "keeper.usage.partial" : "keeper.usage.tokens", { tokens: tokensText(t, lang, tokens) });
+  const amount = tokensText(t, lang, tokens);
+  if (!partial) return t("keeper.usage.tokens", { tokens: amount });
+  return t(spoken ? "keeper.usage.partial_aria" : "keeper.usage.partial", { tokens: amount });
 }
 
 /** How sure the numbers of these bars are, for the mark at their title. */

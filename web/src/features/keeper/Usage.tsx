@@ -107,6 +107,7 @@ function LimitBar({ bar }: { bar: Bar }) {
   // the name of a model alone is enough: its window is a week too
   const name = (bar.kind === "model" && bar.scope) || windowName(t, bar);
   const his = partText(t, i18n.language, bar);
+  const spoken = bar.partial ? partText(t, i18n.language, bar, true) : his;
   const reset = resetText(t, i18n.language, bar.resets_at);
   const used = Math.min(100, bar.percent);
   const part = Math.min(used, bar.share?.points ?? 0);
@@ -119,7 +120,7 @@ function LimitBar({ bar }: { bar: Bar }) {
       <meter
         className="sr-only"
         aria-label={name}
-        aria-valuetext={[percent(bar.percent), his, reset].filter(Boolean).join(", ")}
+        aria-valuetext={[percent(bar.percent), spoken, reset].filter(Boolean).join(", ")}
         min={0}
         max={100}
         value={used}

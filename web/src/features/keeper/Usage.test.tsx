@@ -36,6 +36,22 @@ test("a bar for each window with his part of it, and what the week went to", asy
   ]);
 });
 
+test("a partial token count uses ≥ and the meter spells out the lower bound", async () => {
+  catalyst();
+  const { limits } = catalystUsage();
+  for (const bar of limits.flatMap((limit) => limit.windows)) {
+    if (bar.kind !== "week") continue;
+    bar.share = { level: "tokens", points: null };
+    bar.tokens = 1_840_000;
+    bar.partial = true;
+  }
+  spent({ limits });
+  await catalystPage("usage");
+  expect(await screen.findByText("Каталист ≥ 1,8 млн токенов")).toBeInTheDocument();
+  const week = screen.getByRole("meter", { name: "Неделя" });
+  expect(week.getAttribute("aria-valuetext")).toMatch(/Каталист: не меньше 1,8\sмлн токенов, сброс /);
+});
+
 test("beside an own model the limit is of the one who works in the background", async () => {
   catalyst({ model: ownModel() });
   await catalystPage("usage");
