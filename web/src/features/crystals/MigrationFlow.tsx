@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -33,6 +33,7 @@ import { PageRow, Row } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "./choice";
 import "./migration.css";
+import "../settings/i18n/load";
 import "./i18n/load";
 import { readRun, type SavedRun, writeRun } from "./savedRun";
 import { serviceText } from "./serviceText";
@@ -256,10 +257,7 @@ export function MigrationFlow({
                   picked={picked}
                   preview={preview}
                   name={name ?? preview.name}
-                  onName={(v) => {
-                    setName(v);
-                    setTaken(undefined);
-                  }}
+                  onName={setName}
                   taken={taken}
                   into={into}
                   setInto={setInto}
@@ -437,7 +435,7 @@ function Preview({
           crystals={crystals}
           name={name}
           onName={onName}
-          taken={taken === name.trim()}
+          taken={taken}
           where={where}
           onStart={(name) => onStart({ name })}
         />
@@ -538,16 +536,21 @@ function NewStep({
   crystals: Crystal[];
   name: string;
   onName: (name: string) => void;
-  /** The service has just refused this name. */
-  taken: boolean;
+  /** The last name refused by the service for this source. */
+  taken?: string;
   where: ReactNode;
   onStart: (name: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [wrong, setWrong] = useState<Wrong | null>(null);
-  useEffect(() => {
-    if (taken) setWrong({ text: t("migrate.name_taken") });
-  }, [taken, t]);
+  const [missing, setMissing] = useState<Wrong | null>(null);
+  const trimmed = name.trim();
+  const same = trimmed.toLocaleLowerCase();
+  // Only a refusal after submitting should move focus back to the field.
+  const conflict = useMemo(() => {
+    const refused = taken?.toLocaleLowerCase() === same;
+    if (!refused && !crystals.some((x) => x.name.toLocaleLowerCase() === same)) return null;
+    return { text: t("storage.taken"), quiet: !refused };
+  }, [crystals, same, t, taken]);
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const atoms = c.atoms ?? 0;
@@ -559,12 +562,10 @@ function NewStep({
   /** Notes whose records were made or edited in amemo: they stay as they are. */
   const stays = preview.edited_list ?? [];
   const rejected = preview.rejected.map((r) => `${r.path} — ${serviceText(t, r.reason)}`);
+  const disabled = !!conflict || (!atoms && !elsewhere);
   const start = () => {
-    const trimmed = name.trim();
-    const same = trimmed.toLocaleLowerCase();
-    if (!trimmed) setWrong({ text: t("migrate.name_none") });
-    else if (crystals.some((x) => x.name.toLocaleLowerCase() === same))
-      setWrong({ text: t("migrate.name_taken") });
+    if (disabled) return;
+    if (!trimmed) setMissing({ text: t("migrate.name_none") });
     else onStart(trimmed);
   };
   return (
@@ -619,7 +620,7 @@ function NewStep({
         }}
       >
         <div className="migr__target">{where}</div>
-        <Field label={t("migrate.name")} wrong={wrong}>
+        <Field label={t("migrate.name")} wrong={conflict ?? missing}>
           {(input) => (
             <input
               {...input}
@@ -627,14 +628,14 @@ function NewStep({
               value={name}
               maxLength={80}
               onChange={(e) => {
-                setWrong(null);
+                setMissing(null);
                 onName(e.target.value);
               }}
             />
           )}
         </Field>
         <WindowFoot>
-          <Button type="submit" size="sm" isDisabled={!atoms && !elsewhere}>
+          <Button type="submit" size="sm" isDisabled={disabled}>
             {atoms || elsewhere ? t("migrate.start") : t("migrate.into_nothing")}
           </Button>
         </WindowFoot>

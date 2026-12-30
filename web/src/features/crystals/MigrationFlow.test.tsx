@@ -146,18 +146,21 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
   // the documents of the vault are not copied, so the vault must stay
   expect(screen.getByText(/Останутся в папке: 31 · Не нужны заметкам: 5/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
-  await user.clear(screen.getByLabelText("Имя нового кристалла"));
-  await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");
-  await user.click(screen.getByRole("button", { name: "Перенести" }));
-  // the reason stands at the field and the cursor is in it
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveAccessibleDescription(
-    "Такой кристалл уже есть",
-  );
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveFocus();
-  await user.clear(screen.getByLabelText("Имя нового кристалла"));
-  await user.type(screen.getByLabelText("Имя нового кристалла"), "Vault");
-  await user.click(screen.getByRole("button", { name: "Перенести" }));
+  const field = screen.getByLabelText("Имя нового кристалла");
+  const start = screen.getByRole("button", { name: "Перенести" });
+  expect(field).toHaveValue("Vault");
+  await user.clear(field);
+  await user.type(field, "  основной  ");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(field).toHaveFocus();
+  expect(start).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(field).toHaveValue("  основной  ");
+  await user.clear(field);
+  await user.type(field, "Vault");
+  expect(field).not.toHaveAttribute("aria-invalid");
+  expect(start).toBeEnabled();
+  await user.click(start);
   expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Остановить" }));
@@ -248,11 +251,24 @@ test("a name that only the service knows is refused at its field, with the previ
   );
   const user = await openFlow();
   await pick(user, "/home/sample/Vault");
-  await user.clear(await screen.findByLabelText("Имя нового кристалла"));
-  await user.type(screen.getByLabelText("Имя нового кристалла"), "Сад");
-  await user.click(screen.getByRole("button", { name: "Перенести" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Такой кристалл уже есть");
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
+  const field = await screen.findByLabelText("Имя нового кристалла");
+  const start = screen.getByRole("button", { name: "Перенести" });
+  await user.clear(field);
+  await user.type(field, "Сад");
+  expect(start).toBeEnabled();
+  expect(field).not.toHaveAttribute("aria-invalid");
+  await user.click(start);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(field).toHaveValue("Сад");
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(start).toBeDisabled();
+  await user.type(field, " ");
+  expect(start).toBeDisabled();
+  await user.type(field, "2");
+  expect(field).toHaveValue("Сад 2");
+  expect(field).not.toHaveAttribute("aria-invalid");
+  expect(start).toBeEnabled();
 });
 
 test("again into an existing crystal: changed and edited notes are listed, own edits stay unless replaced", async () => {
@@ -277,6 +293,10 @@ test("again into an existing crystal: changed and edited notes are listed, own e
     const user = await openFlow();
     await pick(user, "/home/sample/Vault");
     expect(await screen.findByText("Заметок: 208, связей: 640")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();
+    expect(screen.getByLabelText("Имя нового кристалла")).toHaveAccessibleDescription(
+      "Кристалл с таким именем уже есть.",
+    );
     // the crystal that already holds this source is chosen by itself
     await user.click(screen.getByRole("radio", { name: "В существующий" }));
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");

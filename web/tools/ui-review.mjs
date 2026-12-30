@@ -2920,8 +2920,8 @@ const scenes = {
     await shot(page, "36-migration-details", { foot: await box(foot) });
     await details.click();
     await name.fill("obsidian");
-    await foot.locator("button[type=submit]").click();
-    await page.locator(".migr .fielderr").waitFor();
+    await page.locator(".migr .uifield").getByText(t("storage.taken"), { exact: true }).waitFor();
+    await foot.getByRole("button", { name: t("migrate.start"), exact: true, disabled: true }).waitFor();
     await shot(page, "36-migration-name-taken");
     await name.fill("Заметки Obsidian");
     await foot.locator("button[type=submit]").click();

@@ -155,7 +155,6 @@
     "links_n_other": "{{count}} links",
     "new_n": "{{n}} new",
     "changed_n": "{{n}} changed",
-    "name_taken": "This name is taken",
     "name_none": "Enter a name",
     "mine": "My edits in amemo: {{n}}",
     "mine_keep": "Keep",

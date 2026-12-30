@@ -74,6 +74,12 @@ test("an uploaded archive keeps its preview after Escape and Back", async () => 
   await user.click(screen.getByRole("button", { name: "Назад" }));
   expect(screen.getByText("Заметок: 208, связей: 640")).toBeVisible();
   expect(screen.getByText("подборка.zip")).toBeVisible();
+  // The archive can open the same form without loading the settings first.
+  const field = screen.getByLabelText("Имя нового кристалла");
+  await user.clear(field);
+  await user.type(field, "основной");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();
 });
 
 test("a damaged bundle has the circled failure mark and cannot be imported", async () => {
