@@ -44,7 +44,7 @@
     "disconnect_keep_few": "Remove the copy and bring back my {{count}} records",
     "disconnect_keep_many": "Remove the copy and bring back my {{count}} records",
     "disconnect_keep_other": "Remove the copy and bring back my {{count}} records",
-    "disconnect_rest": "Other records may be removed from this computer.",
+    "disconnect_rest": "The others leave this computer, except those linked to yours or with edits only here.",
     "disconnect_do": "Disconnect",
     "disconnected": "The crystal “{{name}}” is disconnected.",
     "sync_off_done": "“{{name}}” is kept in brief.",
