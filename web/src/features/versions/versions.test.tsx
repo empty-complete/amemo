@@ -7,6 +7,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
+import { i18n } from "../../app/i18n";
 import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
 import {
@@ -454,6 +455,17 @@ test("in the crystal row the summary is one line with «Открыть»", async
   await user.click(open);
   expect(await screen.findByText(V.summary.newer)).toBeInTheDocument();
   expect(screen.queryByText("Отличаются: 32")).toBeNull();
+  expect(screen.getByText("Общих записей: 412")).toBeVisible();
+  try {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("Records in both: 412")).toBeVisible();
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("ru");
+    });
+  }
 });
 
 // --- the summary against the real answers of the service ---

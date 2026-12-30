@@ -148,10 +148,7 @@
     },
     "summary": {
       "title": "Версии в кристалле «{{crystal}}»",
-      "shared_one": "{{count}} уже была у вас.",
-      "shared_few": "{{count}} уже были у вас.",
-      "shared_many": "{{count}} уже были у вас.",
-      "shared_other": "{{count}} уже были у вас.",
+      "shared": "Общих записей: {{count}}",
       "all_same": "Все общие записи одинаковы.",
       "same": "Одинаковые",
       "newer": "В кристалле новее",

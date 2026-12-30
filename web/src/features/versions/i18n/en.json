@@ -148,10 +148,7 @@
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",
-      "shared_one": "{{count}} was already yours.",
-      "shared_few": "You already had {{count}} of them. Yours have not changed.",
-      "shared_many": "You already had {{count}} of them. Yours have not changed.",
-      "shared_other": "{{count}} were already yours.",
+      "shared": "Records in both: {{count}}",
       "all_same": "All shared records are the same.",
       "same": "Same",
       "newer": "Newer in the crystal",
