@@ -999,10 +999,139 @@ body:has(.talk) .undo-stack__talk {
   max-width: none;
   margin-top: var(--s-2xs);
 }
-/* PDF в окне выбора источника листается сам: страницы рисуются только рядом с видимой частью */
-.pick__preview:has(.pdf) {
-  height: 52dvh;
+/* Выбор PDF. Рамка отдаёт листу остаток после заголовка, полей и настоящих рядов действий.
+   Когда высоты совсем нет, лист сжимается до нуля и остаётся обычная прокрутка окна. */
+.modal-overlay:has(> .pick-pdf) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pick-pdf {
+  --pick-height: calc(100dvh - 2 * var(--s-lg));
+}
+.pick-pdf .modal__in {
+  min-height: var(--pick-height);
+  gap: var(--s-xs);
+}
+.pick__title {
+  display: block;
   overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pick-pdf .pick__place,
+.pick-pdf .pick__preview,
+.pick-pdf .pdf:not([data-full]) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+.pick-pdf .pdf__doc {
+  contain: size;
+  flex-basis: 0;
+}
+.pick-pdf .pdf[data-full] {
+  height: min(100dvh, var(--visual-viewport-height, 100dvh));
+}
+/* В полноэкранном просмотре Tab остаётся на странице и её кнопках. */
+.pick-pdf:has(.pdf[data-full]) :is(.modal__bar, .modal__foot, .pick__edit) {
+  display: none;
+}
+.pick-pdf .textLayer mark.q {
+  padding: 0;
+}
+.pick-pdf .pdf[data-selecting] mark.q {
+  background: transparent;
+}
+.pick-pdf .pdf__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.pick-pdf .pdf__leaf,
+.pick-pdf .pdf__tools {
+  gap: 0;
+}
+.pick-pdf .pdf__tools {
+  margin-inline-start: auto;
+}
+.pick-pdf .pdf__pages {
+  gap: var(--s-2xs);
+}
+.pick-pdf .pdf__goto {
+  padding-inline: var(--s-2xs);
+}
+.pick-pdf .pdf__darkbtn {
+  display: none;
+}
+:root[data-theme="dark"] .pick-pdf .pdf__darkbtn {
+  display: inline-grid;
+}
+.pick-pdf .pdf__tools [aria-pressed="true"] {
+  background: var(--select);
+}
+
+/* «Контекст» занимает правую часть строки подписи. При выделении ни поле, ни лист не прыгают. */
+.pick__edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--field-height, 32px), auto) auto auto;
+  align-items: center;
+  font-size: var(--t-label);
+  color: var(--muted);
+}
+.pick__edit .pick__quote,
+.pick__edit .uifold {
+  display: contents;
+}
+.pick__edit .pick__quote > span {
+  grid-area: 1 / 1;
+}
+.pick__edit .uifold__head {
+  grid-area: 1 / 2;
+}
+.pick__edit .uifold__trigger {
+  min-height: var(--field-height, 32px);
+}
+.pick__edit textarea.fld {
+  grid-area: 2 / 1 / 3 / -1;
+  min-height: 0;
+  height: clamp(2.75rem, var(--pick-height) - 20rem, 2lh + 18px);
+}
+.pick__edit .uifold__panel {
+  grid-area: 3 / 1 / 4 / -1;
+}
+.pick__edit .uifold__in {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-xs);
+}
+.pick__edit .uifold__in label {
+  display: grid;
+  gap: var(--s-2xs);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .pick-pdf {
+    --pick-height: calc(min(100dvh, var(--visual-viewport-height, 100dvh)) - var(--s-xl));
+  }
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .pick-pdf .modal__bar > .iconbtn,
+  .pick-pdf .pdf__bar .iconbtn {
+    width: 44px;
+    height: 44px;
+  }
+  .pick-pdf .modal__bar {
+    align-items: center;
+  }
+  .pick-pdf .fld {
+    font-size: var(--t-body);
+  }
 }
 
 /* правка — та же поверхность, что чтение: текст без рамки и подложки, как заметка в Obsidian */

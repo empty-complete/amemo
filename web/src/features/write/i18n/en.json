@@ -1,6 +1,11 @@
 {
   "sourcePicker": {
-    "find": "Find a file"
+    "find": "Find a file",
+    "select": "Select text on the page",
+    "context": "Context",
+    "before": "Before quote",
+    "after": "After quote",
+    "zoomOut": "Zoom out"
   },
   "session": {
     "not_saved": "Not saved",

@@ -112,6 +112,37 @@ test("введённая вручную цитата следует за счё�
   );
 });
 
+test("PDF: контекст открывается после поля и остаётся у цитаты при переходе на другой лист", async () => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  const select = await screen.findByRole("button", { name: "выделить на странице 1" });
+  const quote = screen.getByRole("textbox", { name: "Цитата" });
+  expect(quote).not.toHaveAttribute("placeholder");
+  expect(screen.queryByRole("button", { name: "Контекст" })).toBeNull();
+  await user.click(select);
+  expect(quote).toHaveValue("Первая цитата");
+  await user.click(quote);
+  await user.tab();
+  const context = screen.getByRole("button", { name: "Контекст" });
+  expect(context).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await user.type(screen.getByRole("textbox", { name: "До цитаты" }), "Начало");
+  await user.type(screen.getByRole("textbox", { name: "После цитаты" }), "Конец");
+  await user.click(context);
+  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({
+      selectors: [{ type: "page", value: "1" }],
+      quote: "Первая цитата",
+      prefix: "Начало",
+      suffix: "Конец",
+    }),
+  );
+});
+
 test("ссылка или DOI сохраняется без изменения", async () => {
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);

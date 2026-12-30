@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { contentUrl, type ObjectType, q } from "../../api/queries";
@@ -89,6 +89,37 @@ function BoxPick({ src, alt, onPick }: { src: string; alt: string; onPick: (b: s
   );
 }
 
+/** В очень низком окне после сжатия листа прокручивается сама рамка. Учитываем её закреплённые края
+ * и при смене фокуса, и когда клавиатура или вторая строка действий меняет доступную высоту. */
+function usePdfWindow(pdf: boolean) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = place.current;
+    if (!pdf || !body) return;
+    const modal = body.closest<HTMLElement>(".modal");
+    const bar = modal?.querySelector(".modal__bar");
+    const foot = modal?.querySelector(".modal__foot");
+    if (!modal || !bar || !foot) return;
+    const reveal = () => {
+      const field = document.activeElement;
+      if (!field || !body.contains(field) || field.closest("[data-full]")) return;
+      const box = field.getBoundingClientRect();
+      const top = bar.getBoundingClientRect().bottom + 2;
+      const bottom = foot.getBoundingClientRect().top - 2;
+      if (box.bottom > bottom) modal.scrollTop += box.bottom - bottom;
+      else if (box.top < top) modal.scrollTop += box.top - top;
+    };
+    const resize = new ResizeObserver(reveal);
+    for (const el of [modal, bar, body, foot]) resize.observe(el);
+    body.addEventListener("focusin", reveal);
+    return () => {
+      resize.disconnect();
+      body.removeEventListener("focusin", reveal);
+    };
+  }, [pdf]);
+  return place;
+}
+
 /** «+ Источник» (разд. 5.4): файл (найти или загрузить), затем место по виду файла. */
 export function SourcePicker({
   open,
@@ -109,6 +140,7 @@ export function SourcePicker({
   const [prefix, setPrefix] = useState("");
   const [suffix, setSuffix] = useState("");
   const [quote, setQuote] = useState("");
+  const [canSelect, setCanSelect] = useState(false);
   const selection = useRef<{ text: string; spans: string[] } | null>(null);
   const [place, setPlace] = useState<{ type: string; value: string }[]>([]);
   const [type, setType] = useState<ObjectType | undefined>(undefined);
@@ -138,6 +170,7 @@ export function SourcePicker({
     setPrefix("");
     setSuffix("");
     setQuote("");
+    setCanSelect(false);
     selection.current = null;
     setPlace([]);
     setPage(1);
@@ -149,6 +182,8 @@ export function SourcePicker({
     onClose();
   };
   const kind = obj ? fileKind(obj) : null;
+  const pdf = kind === "pdf";
+  const placeRef = usePdfWindow(pdf);
   const sheets = useSheetNames(
     obj?.id ?? "",
     kind === "sheet" ? version?.n : undefined,
@@ -191,13 +226,46 @@ export function SourcePicker({
     close();
   };
 
+  const context = quote && (
+    <Fold summary={t(pdf ? "sourcePicker.context" : "documents.context")}>
+      <label>
+        {t(pdf ? "sourcePicker.before" : "documents.prefix")}
+        <input className="fld" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+      </label>
+      <label>
+        {t(pdf ? "sourcePicker.after" : "documents.suffix")}
+        <input className="fld" value={suffix} onChange={(e) => setSuffix(e.target.value)} />
+      </label>
+    </Fold>
+  );
+  const field = (
+    <label className="pick__quote">
+      <span>{t(pdf ? "captureFiles.quote" : "pick.quote")}</span>
+      <textarea
+        className="fld"
+        rows={2}
+        placeholder={pdf && canSelect ? t("sourcePicker.select") : undefined}
+        value={quote}
+        onChange={(e) => changeQuote(e.target.value)}
+      />
+    </label>
+  );
+  const title = obj?.original_name ?? t("pick.title");
   return (
     <Window
-      title={obj?.original_name ?? t("pick.title")}
+      title={
+        pdf ? (
+          <span className="pick__title" data-tip="">
+            {title}
+          </span>
+        ) : (
+          title
+        )
+      }
       label={t("pick.title")}
       isOpen={open}
       onOpenChange={(o) => !o && close()}
-      className="modal modal--page"
+      className={pdf ? "modal modal--page pick-pdf" : "modal modal--page"}
     >
       {err && (
         <p className="fielderr" role="alert">
@@ -320,13 +388,13 @@ export function SourcePicker({
           )}
         </>
       ) : (
-        <div className="pick__place">
+        <div ref={placeRef} className="pick__place">
           {looking && <RegionState state="loading" />}
-          {kind === "pdf" && version && (
+          {pdf && version && (
             <Suspense fallback={<RegionState state="loading" />}>
               <div className="pick__preview">
                 <PdfPage
-                  hint={hint}
+                  onSelectable={setCanSelect}
                   url={contentUrl(obj.id, version.n)}
                   page={1}
                   quotePage={quotePage}
@@ -437,28 +505,16 @@ export function SourcePicker({
               />
             </div>
           )}
-          {quote && (
-            <Fold summary={t("documents.context")}>
-              <label>
-                {t("documents.prefix")}
-                <input className="fld" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
-              </label>
-              <label>
-                {t("documents.suffix")}
-                <input className="fld" value={suffix} onChange={(e) => setSuffix(e.target.value)} />
-              </label>
-            </Fold>
-          )}
-          {kind !== "sheet" && kind !== "image" && (
-            <label className="pick__quote">
-              {t(kind === "pdf" ? "captureFiles.quote" : "pick.quote")}
-              <textarea
-                className="fld"
-                rows={2}
-                value={quote}
-                onChange={(e) => changeQuote(e.target.value)}
-              />
-            </label>
+          {pdf ? (
+            <div className="pick__edit">
+              {field}
+              {context}
+            </div>
+          ) : (
+            <>
+              {context}
+              {kind !== "sheet" && kind !== "image" && field}
+            </>
           )}
         </div>
       )}

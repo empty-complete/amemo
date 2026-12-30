@@ -209,6 +209,7 @@ export default function PdfPage({
   quotes,
   quotePage,
   onSelectText,
+  onSelectable,
   onPage,
   hint,
   onQuote,
@@ -224,6 +225,8 @@ export default function PdfPage({
   quotePage?: number;
   /** Выделение в слое текста — цитата для «+ Источник». */
   onSelectText?: (text: string, page: number, spans: string[]) => void;
+  /** Подсказка у поля цитаты нужна только на странице с текстом. */
+  onSelectable?: (available: boolean) => void;
   onPage?: (page: number) => void;
   hint?: ReactNode;
   /** «В запись» у выделения (lit-19): цитата и страница файла. */
@@ -251,6 +254,8 @@ export default function PdfPage({
   const [full, setFull] = useState(false);
   const [current, setCurrent] = useState(page);
   const [goto, setGoto] = useState<string>();
+  const canSelect = selectable.has(current);
+  useEffect(() => onSelectable?.(canSelect), [canSelect, onSelectable]);
   // «Как в файле» — выбор человека, запоминается: по умолчанию в тёмной теме страница перекрашена под палитру
   // (как в читалках); кнопка видна только в тёмной теме (source.css)
   const [original, setOriginal] = useState(() => {
@@ -444,6 +449,41 @@ export default function PdfPage({
     onOpen?.(e.ctrlKey || e.metaKey);
   };
 
+  const navigation = pages > 0 && (
+    <div className="pdf__leaf">
+      <IconButton
+        icon="back"
+        label={t("source.page_prev")}
+        isDisabled={current <= 1}
+        onPress={() => leaf(current - 1)}
+      />
+      <span className="pdf__pages" aria-live="polite">
+        {before}
+        <input
+          className="fld pdf__goto"
+          inputMode="numeric"
+          aria-label={t("source.goto_page")}
+          style={picker ? { width: `max(44px, calc(${String(pages).length}ch + 12px))` } : undefined}
+          value={goto ?? current}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setGoto(e.target.value.replace(/\D/g, ""))}
+          onBlur={go}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            go();
+          }}
+        />
+        {after}
+      </span>
+      <IconButton
+        icon="chev"
+        label={t("source.page_next")}
+        isDisabled={current >= pages}
+        onPress={() => leaf(current + 1)}
+      />
+    </div>
+  );
   return (
     <div
       className="pdf"
@@ -460,43 +500,39 @@ export default function PdfPage({
           {t("page.failed")}
         </p>
       )}
-      {pages > 0 && (
-        <div className="pdf__leaf">
-          <IconButton
-            icon="back"
-            label={t("source.page_prev")}
-            isDisabled={current <= 1}
-            onPress={() => leaf(current - 1)}
-          />
-          <span className="pdf__pages" aria-live="polite">
-            {before}
-            <input
-              className="fld pdf__goto"
-              inputMode="numeric"
-              aria-label={t("source.goto_page")}
-              value={goto ?? current}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => setGoto(e.target.value.replace(/\D/g, ""))}
-              onBlur={go}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                go();
-              }}
-            />
-            {after}
-          </span>
-          <IconButton
-            icon="chev"
-            label={t("source.page_next")}
-            isDisabled={current >= pages}
-            onPress={() => leaf(current + 1)}
-          />
+      {picker ? (
+        <div className="pdf__bar">
+          {navigation}
+          {pages > 0 && (
+            <div className="pdf__tools">
+              <IconButton
+                icon="theme"
+                label={t("source.original_colors")}
+                className="pdf__darkbtn"
+                aria-pressed={original}
+                onPress={toggleOriginal}
+              />
+              <IconButton
+                icon={zoom ? "minus" : "plus"}
+                label={t(zoom ? "sourcePicker.zoomOut" : "source.zoom_in")}
+                aria-pressed={zoom}
+                onPress={() => setZoom((z) => !z)}
+              />
+              <IconButton
+                icon={full ? "fit" : "expand"}
+                label={t(full ? "source.full_exit" : "source.full")}
+                aria-pressed={full}
+                onPress={() => setFull((f) => !f)}
+              />
+            </div>
+          )}
         </div>
+      ) : (
+        navigation
       )}
-      {!onOpen && (
+      {!onOpen && !picker && (
         <div className="pdf__tools">
-          {selectable.has(current) && hint}
+          {canSelect && hint}
           <span className="spacer" />
           {tools}
           {/* nothing to enlarge without a preview */}
