@@ -1811,6 +1811,13 @@ async function openTeamSummary(page) {
   await expect(records.locator(".setvalue")).toHaveText(String(initial.total));
   const more = lines.getByRole("button", { name: t("versions.summary.open"), exact: true });
   await more.waitFor();
+  await expect(lines.locator(".vsum__count")).toHaveText(t("versions.summary.different", { count: 37 }));
+  const top = async () => {
+    await page.locator(".setwin .setview__body").evaluate((el) => el.scrollTo(0, 0));
+    await expect(line(t("storage.exchange"))).toBeInViewport({ ratio: 1 });
+    await expect(records).toBeInViewport({ ratio: 1 });
+    await expect(row.locator(".setfault")).toHaveCount(0);
+  };
   const expand = async () => {
     await more.click();
     await expect(lines.getByText(t("versions.summary.shared", { count: initial.shared }))).toBeVisible();
@@ -1818,7 +1825,7 @@ async function openTeamSummary(page) {
       await expect(line(t(`versions.summary.${part}`)).locator(".setvalue")).toHaveText(String(count));
     }
   };
-  return { row, lines, line, expand };
+  return { row, lines, line, expand, top, initial };
 }
 
 const ANNA_V = { name: "Анна", others: false };
@@ -3889,17 +3896,25 @@ const scenes = {
   },
   // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
   async "65-versions-summary"(page) {
-    const { lines, line, expand } = await openTeamSummary(page);
+    const { lines, line, expand, top } = await openTeamSummary(page);
+    await top();
     await shot(page, "65-versions-summary-line");
     await expand();
+    await top();
     await shot(page, "65-versions-summary");
+    await line(t("versions.summary.sets_only")).evaluate((el) => el.scrollIntoView({ block: "center" }));
     const newer = line(t("versions.summary.newer"));
+    await expect(newer).toBeInViewport({ ratio: 1 });
+    await expect(line(t("versions.summary.equal"))).toBeInViewport({ ratio: 1 });
+    await shot(page, "65-versions-summary-records");
     await newer.getByRole("button", { name: t("versions.summary.update"), exact: true }).click();
     const progress = lines.getByRole("status");
     await expect(progress).toHaveText(t("versions.summary.running_update", { done: 6, total: 20 }));
     await expect(newer.locator(".setvalue")).toHaveText("14");
     await expect(line(t("versions.summary.same")).locator(".setvalue")).toHaveText("381");
-    await progress.scrollIntoViewIfNeeded();
+    await progress.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(progress).toBeInViewport({ ratio: 1 });
+    await expect(lines.getByRole("button", { name: t("versions.summary.stop") })).toBeEnabled();
     await shot(page, "65-versions-summary-running");
   },
   // 66. one way to show an author: a person, her agent (the «агент» bubble), a model alone and the Catalyst side by side
