@@ -5,6 +5,8 @@ import { useState } from "react";
 import objects from "../../mocks/fixtures/objects-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import type { Pos } from "../source/quote";
+import type { PickText } from "../source/Selection";
 import { SourcePicker } from "./SourcePicker";
 import { uploadObject } from "./uploadObject";
 
@@ -14,14 +16,18 @@ vi.mock("../source/PdfPage", () => ({
   default: ({
     page,
     quotePage,
+    quoteAnchor,
     url,
     onSelectText,
+    onSelectable,
     onPage,
   }: {
     page: number;
     quotePage: number;
+    quoteAnchor?: Pos;
     url: string;
-    onSelectText?: (s: string, n: number, spans: string[]) => void;
+    onSelectText?: PickText;
+    onSelectable?: (available: boolean) => void;
     onPage?: (n: number) => void;
   }) => (
     <>
@@ -29,11 +35,22 @@ vi.mock("../source/PdfPage", () => ({
         type="button"
         data-url={url}
         data-quote-page={quotePage}
-        onClick={() => onSelectText?.("Первая цитата", page, ["Первая цитата.", "Другие слова"])}
+        data-anchor={quoteAnchor?.span}
+        onClick={() => {
+          onSelectable?.(true);
+          const words = ["Первая цитата.", "Первая цитата.", "Другие слова"];
+          onSelectText?.("Первая цитата", page, words, { span: 1, offset: 0 });
+        }}
       >
         выделить на странице {page}
       </button>
-      <button type="button" onClick={() => onPage?.(2)}>
+      <button
+        type="button"
+        onClick={() => {
+          onSelectable?.(false);
+          onPage?.(2);
+        }}
+      >
         Следующая страница
       </button>
       <button
@@ -92,6 +109,8 @@ test.each([
   const field = screen.getByRole("textbox", { name: "Цитата" });
   if (quote !== "Первая цитата") fireEvent.change(field, { target: { value: quote } });
   expect(select).toHaveAttribute("data-quote-page", page);
+  if (page === "1") expect(select).toHaveAttribute("data-anchor", "1");
+  else expect(select).not.toHaveAttribute("data-anchor");
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({ selectors: [{ type: "page", value: page }], quote }),
@@ -124,6 +143,7 @@ test("PDF: контекст открывается после поля и ост
   expect(screen.queryByRole("button", { name: "Контекст" })).toBeNull();
   await user.click(select);
   expect(quote).toHaveValue("Первая цитата");
+  expect(quote).toHaveAttribute("placeholder", "Выделите текст на странице");
   await user.click(quote);
   await user.tab();
   const context = screen.getByRole("button", { name: "Контекст" });
@@ -133,6 +153,7 @@ test("PDF: контекст открывается после поля и ост
   await user.type(screen.getByRole("textbox", { name: "После цитаты" }), "Конец");
   await user.click(context);
   await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  expect(quote).not.toHaveAttribute("placeholder");
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({

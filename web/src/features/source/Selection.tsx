@@ -46,11 +46,7 @@ function startOf(layer: HTMLElement, spans: string[], range: Range): Pos | undef
 
 /** В выборе источника текст попадает в поле сразу. Пока за ручку тянут, оставляем прежние узлы
  * слоя текста на месте: оборачивание слова в mark оборвало бы выделение браузера. */
-export function usePickerSelection(
-  root: HTMLElement | null,
-  onSelect: PickText | undefined,
-  marks: Marks,
-) {
+export function usePickerSelection(root: HTMLElement | null, onSelect: PickText | undefined, marks: Marks) {
   const [held, setHeld] = useState<Marks>();
   const latest = useRef({ onSelect, marks });
   latest.current = { onSelect, marks };

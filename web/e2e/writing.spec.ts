@@ -813,6 +813,11 @@ for (const lang of ["ru", "en"]) {
       await lineOnPaper(sheet(1).getByText("Observation sheet 1", { exact: true }));
     };
     await upload(2025, 1000);
+    if (isMobile) {
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "125%";
+      });
+    }
     await expect(sheet(120).locator("canvas")).toHaveCount(0);
     await jump(120);
     await pickerReady(page, 120);
@@ -852,6 +857,9 @@ for (const lang of ["ru", "en"]) {
     });
     await expect(go).toHaveValue("1000");
     await expect(doc).toHaveAttribute("aria-busy", "false");
+    expect(await go.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await uncovered(go)).toBe(true);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await lineOnPaper(sheet(1000).getByText("Observation sheet 1000", { exact: true }));
     await expect(sheet(120).locator("canvas, .textLayer")).toHaveCount(0);
     expect(await doc.locator("canvas").count()).toBeLessThan(40);

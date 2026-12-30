@@ -304,6 +304,7 @@ export function SourcePicker({
   const quotePage = Number(place[0]?.value) || page;
   const done = () => {
     if (!obj || !version) return;
+    const editor = owner.current?.closest(".editor__fields");
     const selectors =
       kind === "pdf"
         ? [{ type: "page", value: String(quotePage) }]
@@ -321,12 +322,12 @@ export function SourcePicker({
       ...(quote ? { prefix, suffix } : {}),
     });
     close();
-    if (pdf) {
+    if (editor) {
       // При первом добавлении прежняя кнопка исчезает, её место занимает кнопка у списка источников.
-      const editor = owner.current?.closest(".editor__fields");
       requestAnimationFrame(() => {
-        if (document.activeElement !== document.body) return;
-        editor?.querySelector<HTMLElement>(".srcs + .addprop, .srcfld__go")?.focus();
+        const active = document.activeElement;
+        if (active && active !== document.body && !active.closest(".modal-overlay[inert]")) return;
+        editor.querySelector<HTMLElement>(".srcs + .addprop, .srcfld__go")?.focus();
       });
     }
   };
@@ -658,7 +659,7 @@ export function SourcePicker({
   );
   return (
     <>
-      <span ref={owner} hidden />
+      {pdf && <span ref={owner} hidden />}
       {dialog}
     </>
   );

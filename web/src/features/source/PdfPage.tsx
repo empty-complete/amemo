@@ -105,7 +105,7 @@ function Sheet({
   useEffect(() => {
     // У неизмеренного листа центр может быть далеко за правым краем широкого PDF.
     // В выборе смотрим на всю строку сетки, не меняя вертикальный запас.
-    const el = row.current ?? sheet.current;
+    const el = picker ? row.current : sheet.current;
     if (!el || !root) return;
     const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), {
       root,
