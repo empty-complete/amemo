@@ -168,6 +168,25 @@ test("People caps long Pass Card descriptions at one line or two on a phone", as
   if (!isMobile) await expect(note).toHaveCSS("text-overflow", "ellipsis");
 });
 
+test("the weekly limit without a value keeps its list beside the label on a phone", async ({ page }) => {
+  await seed(page);
+  const sheet = await openPlace(page, "keeper/usage");
+  const row = sheet.locator(".settings__row").filter({ hasText: "Каталисту в неделю" });
+  await expect(row.locator(".uisel")).toBeVisible();
+  await expect(row.locator(".setvalue")).toHaveCount(0);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await still(page);
+    const beside = await row.evaluate((el) => {
+      const label = el.querySelector(".settings__label")?.getBoundingClientRect();
+      const list = el.querySelector(".uisel")?.getBoundingClientRect();
+      if (!label || !list) return false;
+      return label.right <= list.left && Math.abs(label.top + label.bottom - list.top - list.bottom) < 2;
+    });
+    expect(beside).toBe(true);
+  }
+});
+
 test("the weekly limit on a phone puts the name above the value and the list", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);

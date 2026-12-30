@@ -109,18 +109,14 @@ export function Row({
   long?: boolean;
   children?: ReactNode;
 }) {
+  const hasValue = value != null && typeof value !== "boolean" && value !== "";
   return (
-    <div
-      ref={ref}
-      className="settings__row"
-      data-long={long || undefined}
-      data-value={value != null || undefined}
-    >
+    <div ref={ref} className="settings__row" data-long={long || undefined} data-value={hasValue || undefined}>
       <span className="settings__label" data-lines={long ? 2 : undefined}>
         {label}
         {info && <InfoTip tone={tone}>{info}</InfoTip>}
       </span>
-      {value != null && (
+      {hasValue && (
         <span className="setvalue" data-tip="">
           {value}
         </span>
