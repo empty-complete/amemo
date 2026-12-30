@@ -259,6 +259,21 @@ for (const lang of ["ru", "en"] as const) {
   });
 }
 
+test("a refusal on a wide sheet leaves room for both values when the sheet narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./news?needs=two_values&refuse=yes");
+  const row = page.locator('[data-question^="two_values:"]');
+  await row.locator(".need-actions button").first().click();
+  await expect(row.getByRole("alert")).toHaveText("Не получилось");
+  await page.setViewportSize({ width: 360, height: 844 });
+  await expectReadable(row.getByRole("alert"));
+  await expect(row.locator(".news-cite")).toBeInViewport({ ratio: 0.99 });
+  const facts = row.locator(".need-fact > [data-name]");
+  await expect(facts).toHaveCount(2);
+  await expectReadable(facts.first());
+  await expectReadable(facts.last());
+});
+
 test("the remaining file count follows the visible names on resize", async ({ page }) => {
   await page.goto("./news?needs=crowded");
   const group = page.locator('[data-question^="file:g:"]');

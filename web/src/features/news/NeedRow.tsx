@@ -259,12 +259,15 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
     (el.querySelector<HTMLElement>(`:scope > .need-actions ${last}`) ?? el).focus({ preventScroll: true });
   }, [aim]);
   const done = !!said || (group && !left.length) || expired;
+  // A pair with a citation takes one line on a wide sheet and two on a phone. Keep its error
+  // outside the pair so neither a retry nor a change of width can clip the second choice.
+  const citedValues = !inside && !group && v.facts.some((fact) => fact.as === "value" && fact.place);
   const lock = () => {
     const el = box.current;
     if (!el) return;
     const facts = el.querySelector<HTMLElement>(".need-facts");
     const title = el.querySelector<HTMLElement>(".need-title");
-    if (facts?.offsetHeight) el.style.setProperty("--facts", `${facts.offsetHeight}px`);
+    if (!citedValues && facts?.offsetHeight) el.style.setProperty("--facts", `${facts.offsetHeight}px`);
     if (title?.offsetHeight) el.style.setProperty("--question", `${title.offsetHeight}px`);
     if (!open && el.offsetHeight) el.style.minHeight = `${el.offsetHeight}px`;
   };
@@ -367,12 +370,10 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   if (again) facts = facts.slice(1);
   if (code) facts = [{ text: t("news.expires", { n: minutes(until) }) }];
   if (expired) facts = [{ text: t("news.again", { host: sign?.host }) }];
-  // The two alternatives already fill the height saved by lock(), including on a second attempt.
-  const separateError = !inside && !group && facts.some((fact) => fact.as === "value" && fact.place);
   const info = (
     <Facts
       facts={facts}
-      error={separateError ? "" : error}
+      error={citedValues ? "" : error}
       brief={kind === "refuted" && !values(row, "refuted").says}
       open={(value, by) => {
         visit.reading = key;
@@ -476,7 +477,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
             </span>,
           )}
         </h2>
-        {separateError && error && (
+        {citedValues && error && (
           <div className="need-error" role="alert">
             {error}
           </div>
