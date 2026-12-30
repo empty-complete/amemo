@@ -40,6 +40,9 @@
   align-items: center;
   gap: 12px 10px;
 }
+.first__acts[data-signed] .button {
+  min-width: 10.5rem;
+}
 .first__acts + p {
   margin: var(--s-md) 0 0;
 }

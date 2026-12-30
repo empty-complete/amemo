@@ -149,7 +149,7 @@ export function CardStep({ onDone }: { onDone: () => void }) {
               </p>
             )}
             {!signed && renamed && clouds && !!name.trim() && <p>{t("first.everywhere")}</p>}
-            <div className="first__acts">
+            <div className="first__acts" data-signed={!!signed || undefined}>
               <Button ref={next} type="submit" isPending={busy} isDisabled={!name.trim() || own.isPending}>
                 {t(signed || cannot ? "first.next" : "first.done")}
               </Button>
