@@ -24,6 +24,28 @@ test("a cut name has an in-app hint with the whole title", async ({ page, isMobi
   await expect(page.locator(".needs [title]")).toHaveCount(0);
 });
 
+test("the edit title fits at 1024 and its arrow survives a longer name", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto("./news?needs=edit");
+  const title = page.locator("a.need-title");
+  await expect(title).toHaveAccessibleName("Codex предлагает правку: «Канатная дорога на Чайную гору»");
+  const name = title.locator("[data-name]");
+  expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  for (const width of [1024, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await name.evaluate((el) => {
+      el.textContent = "A long record name ".repeat(20);
+    });
+    expect(await name.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    const box = await title.boundingBox();
+    const sign = await title.locator("svg").boundingBox();
+    if (!box || !sign) throw new Error("Missing title or arrow");
+    expect(sign.x + sign.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    expect(sign.y + sign.height).toBeLessThanOrEqual(box.y + box.height + 1);
+    expect(sign.y).toBeGreaterThanOrEqual(box.y + box.height - 20);
+  }
+});
+
 test("at 1024 a group keeps its heading and answers in place while opening", async ({ page, isMobile }) => {
   test.skip(isMobile, "pointer on the desktop");
   await page.setViewportSize({ width: 1024, height: 900 });

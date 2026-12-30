@@ -450,10 +450,10 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       <div className="need-text">
         <h2>
           {heading(
-            <>
+            <span data-name="">
               {together(question)}
               {code && !expired && <code> {code.text}</code>}
-            </>,
+            </span>,
           )}
         </h2>
         {info}

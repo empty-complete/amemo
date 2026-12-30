@@ -109,14 +109,9 @@ a.need-title {
 .news-cite > svg {
   margin-inline-start: var(--s-2xs);
 }
-/* the sign takes no room in its line, which keeps some free at the end: it never stands on the next one alone */
-.need-title:has(> svg) {
-  --sign: calc(14px + var(--s-2xs));
-  box-sizing: border-box;
-  padding-inline-end: var(--sign);
-}
+/* The sign sits beside the last visible line, outside the clamped text. */
 .need-title > svg {
-  margin-inline-end: calc(-1 * var(--sign));
+  margin-block-end: calc((1.25rem - 14px) / 2);
 }
 :is(.news-line, .need-title)[aria-expanded="true"] > svg {
   rotate: 180deg;
@@ -189,8 +184,14 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   line-height: 1.25rem;
 }
 .need-title {
-  display: -webkit-box;
+  display: flex;
+  align-items: flex-end;
+  width: fit-content;
   max-width: 100%;
+}
+.need-title > [data-name] {
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -224,7 +225,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-why > span[data-tip],
 .news-thing > a,
 .news-document header strong,
-.need-child .need-title {
+.need-child .need-title > [data-name] {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -260,7 +261,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   max-width: 100%;
 }
 /* both names of a repeat are read in a group too */
-.need-child .need-title[data-both] {
+.need-child .need-title[data-both] > [data-name] {
   display: -webkit-box;
   white-space: normal;
 }
@@ -541,6 +542,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
 }
 @container news (width < 60rem) {
+  .need:not(.need-child) a.need-title > [data-name] {
+    -webkit-line-clamp: 3;
+    text-wrap: balance;
+  }
   .need-facts {
     flex-wrap: wrap;
     row-gap: 0;
@@ -592,7 +597,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .news-page .need-items {
     margin-top: 0;
   }
-  .need-title {
+  .need-title > [data-name] {
     -webkit-line-clamp: 3;
   }
   .need:not(.need-child) > .need-text .need-title {
