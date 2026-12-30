@@ -126,7 +126,8 @@
       "files_title": "Goes along",
       "mentions": "Personal records do not leave: {{names}}.",
       "only_text": "Only this text leaves.",
-      "seen_by": "All members of “{{crystal}}” will see it. The text stays visible after withdrawal",
+      "seen_by": "All members of the crystal “{{crystal}}” will see it",
+      "withdraw": "You can take it back, but the text stays with them",
       "do": "Send",
       "merge": "Merge",
       "blocked": {

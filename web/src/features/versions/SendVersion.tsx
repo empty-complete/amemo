@@ -131,7 +131,11 @@ export function SendVersion({
         <div className="vsend">
           <p id={`${ids}-text`} className="modal__lead">
             <Sign tone="warning" />
-            <span>{t("versions.send.seen_by", { crystal: p.crystal.name })}</span>
+            <span className="vsend__warning">
+              {t("versions.send.seen_by", { crystal: p.crystal.name })}{" "}
+              <br />
+              {t("versions.send.withdraw")}
+            </span>
           </p>
           {p.parent_proven === false && (
             <p className="crymerge__warn">

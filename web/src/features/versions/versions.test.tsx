@@ -245,8 +245,10 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   await within(dialog).findByText(V.send.changes);
   expect(dialog.querySelector(".diff__set ins")).toHaveTextContent("закалка");
   // who will see it stands before what changes
-  const seen = within(dialog).getByText(V.send.seen_by.replace("{{crystal}}", LAB.name));
-  expect(seen).toHaveTextContent("После отзыва текст останется");
+  const audience = `Увидят все участники кристалла «${LAB.name}»`;
+  const warning = `${audience} Отозвать можно, но текст у них останется`;
+  const seen = within(dialog).getByText(warning);
+  expect(dialog).toHaveAccessibleDescription(warning);
   expect(seen.previousElementSibling).toHaveAttribute("data-tone", "warning");
   const changes = within(dialog).getByText(V.send.changes);
   expect(seen.compareDocumentPosition(changes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

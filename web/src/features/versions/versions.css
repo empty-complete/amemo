@@ -483,6 +483,10 @@ textarea.join__own {
   display: grid;
   gap: var(--s-xs);
 }
+.vsend__warning {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .vsend__h {
   margin: 0;
   color: var(--muted);
