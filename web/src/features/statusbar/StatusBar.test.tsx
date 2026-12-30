@@ -832,6 +832,23 @@ test("the reason for a stopped exchange does not repeat its heading", () => {
   }
 });
 
+test("the bar and each warning heading share one round sign", async () => {
+  const user = userEvent.setup();
+  resetUpdates({ state: "failed" });
+  server.use(crystals({ state: "history_changed" }));
+  const { bar: footer } = await bar();
+  const first = await within(footer).findByRole("button", { name: "Meteo: exchange stopped · 1 more" });
+  const sign = '.roundsign[data-tone="warning"][aria-hidden="true"]';
+  expect(first.querySelectorAll(sign)).toHaveLength(1);
+  await user.click(first);
+  const win = within(await screen.findByRole("dialog", { name: "Meteo: exchange stopped" }));
+  for (const name of ["Meteo: exchange stopped", "Update failed"]) {
+    const heading = win.getByRole("heading", { name });
+    expect(heading.querySelectorAll(sign)).toHaveLength(1);
+    expect(heading.querySelector("svg")).toBeNull();
+  }
+});
+
 test("one trouble per crystal, heaviest first, one More and no automatic navigation", async () => {
   const user = userEvent.setup();
   resetUpdates({ state: "failed" });

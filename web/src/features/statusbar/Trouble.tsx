@@ -7,8 +7,9 @@ import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { migrationQuery } from "../../api/queries/migrations";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
+import { Sign } from "../../ui/InfoTip";
 import { desktop, updateNow } from "../../ui/desktop";
-import { Icon } from "../../ui/icons";
+import { Icon, type IconName } from "../../ui/icons";
 import { useHeld } from "../../ui/motion/useHeld";
 import { checkCloud, cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
@@ -173,6 +174,10 @@ function useTrouble(local: boolean, open: boolean) {
   return { entries: entries.sort((a, b) => a.order - b.order), replies: kept, act };
 }
 
+function TroubleIcon({ name }: { name: IconName }) {
+  return name === "warn" ? <Sign tone="warning" /> : <Icon name={name} />;
+}
+
 function Line({
   first,
   count,
@@ -216,7 +221,7 @@ function Line({
       name={head}
       item={
         <>
-          {first.moving ? <Meter percent={progress} /> : <Icon name={icon} />}
+          {first.moving ? <Meter percent={progress} /> : <TroubleIcon name={icon} />}
           <span className="sbar__variants" ref={text} aria-hidden="true">
             {[...new Set(variants)].map((s) => (
               <span key={s}>{s}</span>
@@ -262,7 +267,7 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
         return (
           <section className="small-trouble" key={e.id}>
             <h3 data-tone={row.tone}>
-              <Icon name={row.icon} />
+              <TroubleIcon name={row.icon} />
               {row.head}
             </h3>
             {row.sentence && <p>{row.sentence}</p>}
