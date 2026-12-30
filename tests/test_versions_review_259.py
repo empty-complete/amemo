@@ -267,13 +267,13 @@ def test_pair_equal_of_independent_cards_can_be_undone_after_a_summary_with_no_r
     cloud = write(kb, card, crystal=lab, agent="model:server")
     path = f"/crystals/{lab}/versions"
     before = get(app, path)
-    assert before["shared"] == 0 and before["counts"]["equal"] == 1
+    assert before["total"] == before["shared"] == 0 and before["counts"]["equal"] == 1
     assert store.equal_candidates(kb, lab) == [(mine, cloud)]
     assert store.shown(kb, lab, before["stamp"]).heads == {}
     run = post(app, path, {"action": "pair_equal", "stamp": before["stamp"]})
     assert run["pairing"] and run["done"] == run["total"] == before["counts"]["equal"]
     paired = get(app, path)
-    assert paired["shared"] == 0 and not any(paired["counts"].values())
+    assert paired["total"] == paired["shared"] == 0 and not any(paired["counts"].values())
     assert paired["documents"] == {"changed": 0, "newer": 0, "look": 0} and paired["last"] is None
     assert store.pairs_of(kb, mine)[0].cloud == cloud
     assert post(app, "/versions/undo", {"pairing": run["pairing"]}) == {"undone": 1, "skipped": 0}

@@ -164,7 +164,7 @@ def test_summary_counts_shared_records_separately_from_equal_and_changed_cards(k
     waiting = write(kb, card({**BIB, "title": "Ice", "DOI": "10.1234/ice"}))
     store.make_pair(kb, waiting, lab, waiting, None, "publish")  # no cloud row to count or subtract
     cards = store.summary(kb, lab)
-    assert cards["shared"] == 0 and not any(cards["counts"].values())
+    assert cards["total"] == cards["shared"] == 0 and not any(cards["counts"].values())
     assert cards["documents"] == {"changed": 1, "newer": 0, "look": 0}
     plain, rest = store.crystal_pairs_split(kb, lab)
     assert plain == 0 and {p.mine for p in rest} == {changed, waiting}
@@ -174,13 +174,15 @@ def test_summary_counts_shared_records_separately_from_equal_and_changed_cards(k
     note = write(kb, {"kind": "note", "label": {"ru": "Ветер"}, "summary_plain": {"ru": "Штиль"}, "basis": "author"})
     cloud_edit(kb, twin(kb, note, lab), {"summary_plain": {"ru": "Сильный ветер"}})
     mixed = store.summary(kb, lab)
-    assert mixed["shared"] == 2
+    assert mixed["total"] == mixed["shared"] == 2
     assert {row: n for row, n in mixed["counts"].items() if n} == {"same": 1, "newer": 1}
     assert mixed["documents"] == cards["documents"]
     assert set(store.shown(kb, lab, mixed["stamp"]).heads) == {str(store.pairs_of(kb, note)[0].id)}
 
     actions.different(kb, f"atm:{note}", {"crystal": str(lab)}, agent="person:ann")
-    assert store.summary(kb, lab)["shared"] == 1
+    apart = store.summary(kb, lab)
+    assert (apart["total"], apart["shared"]) == (2, 1)
+    assert store.shown(kb, lab, apart["stamp"]).heads == {}
 
 
 def test_the_preview_of_sending_a_version_takes_no_home_field_of_the_cloud_card_for_a_removal(kb):

@@ -1554,8 +1554,8 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
             counts[row] += 1
     documents = card_sync.summary(conn, cid)
     counts["equal"] = len(equal_candidates(conn, cid))
-    total = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status = ANY(%s)",
-                         (cid, list(LIVE))).fetchone()[0]
+    total = conn.execute(f"SELECT count(*) FROM atom a WHERE a.crystal = %s AND {records.in_use_sql('a')} "
+                         f"AND {records.library_row_sql('a')}", (cid,)).fetchone()[0]
     synced = conn.execute("SELECT synced_at FROM remote WHERE crystal = %s", (cid,)).fetchone()
     run = actions.RUNS.get(cid)
     # who would read the cloud text the bulk actions write: over the personal crystals of the records of their rows
