@@ -1023,6 +1023,10 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   font-size: var(--t-text);
   line-height: var(--t-text-line);
 }
+/* The card's 4 px row gap plus 4 px before the buttons, even after an open fold. */
+.tdeed .cat-card > * + :is(.cat-acts, .modal__foot) {
+  margin-top: var(--s-2xs);
+}
 .tdeed .tnote__foot > .tnote__ok {
   flex: 1 1 0;
 }
