@@ -124,6 +124,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.about__host::before {
+  content: "·\a0";
+}
 .about__neighbours .about__actions,
 .about__ask {
   display: flex;
@@ -147,6 +150,12 @@
   background: none;
 }
 @container settings (max-width: 29.99rem) {
+  .about__host {
+    display: block;
+  }
+  .about__host::before {
+    content: none;
+  }
   .about__neighbours .about__actions > .button {
     flex-grow: 1;
     flex-basis: 0;

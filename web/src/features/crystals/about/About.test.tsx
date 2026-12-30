@@ -268,7 +268,9 @@ test("a neighbour shows the server before asking and lets existing members open 
   connectTeam({ state: "in_sync" });
   await renderWithApp(<About crystal={ID} />);
   expect(await screen.findByRole("link", { name: A.open })).toBeInTheDocument();
-  expect(screen.getByText("Дача").closest(".setitem")).toHaveTextContent("ножи · около 40 записей");
+  const details = screen.getByText("Дача").closest(".setitem")?.querySelector(".setitem__sub");
+  expect(details).toHaveTextContent("ножи · около 40 записей dacha.example");
+  expect(screen.getByText("dacha.example").parentElement).toBe(details);
   expect(screen.getByRole("button", { name: A.look })).toHaveClass("button--outline");
   const ask = await screen.findByRole("button", { name: T.do });
   expect(ask).toHaveClass("button--outline");
