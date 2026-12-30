@@ -481,8 +481,13 @@ async function openRemoved(page: Page, items: Record<string, unknown>[]) {
     return url.pathname === "/api/v1/documents" && url.searchParams.get("filter") === "removed";
   });
   await page.getByRole("listbox").getByRole("option", { name: removed, exact: true }).click();
-  expect((await loaded).ok()).toBe(true);
+  const response = await loaded;
+  expect(new URL(response.url()).search).toBe("?filter=removed&limit=40");
+  expect(response.status()).toBe(200);
   const rows = page.locator(".docs-row[data-removed]");
+  const broken = page.getByRole("alert").filter({ hasText: "Страница не открылась" });
+  await expect(rows.first().or(broken)).toBeVisible();
+  expect(await broken.isVisible(), "Страница не открылась после загрузки убранных документов").toBe(false);
   await expect(rows).toHaveCount(items.length);
   await expect(filter).toHaveAccessibleName(`${removed} Фильтры`);
   await expect(filter).toHaveText(removed);
@@ -531,11 +536,18 @@ test("removed rows keep the byline between the title and file state on a phone",
     expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await expect(by.locator(".docs-row__year")).toBeVisible();
     expect(await by.evaluate((el) => el.scrollWidth === el.clientWidth)).toBe(true);
-    const title = rows.last().getByRole("button", { name: label });
+    await expect(rows.first().getByRole("button", { name: "Прочность стекла при изгибе" })).toHaveCount(0);
+    const title = rows.last().getByRole("button", { name: label, exact: true });
+    const words = rows.last().locator(".docs-row__label");
+    const clipped = (el: Element) => el.scrollHeight > el.clientHeight + 1;
+    await expect(title).toHaveAttribute("aria-expanded", "false");
+    expect(await words.evaluate(clipped)).toBe(true);
     await title.press("Enter");
     await expect(title).toHaveAttribute("aria-expanded", "true");
+    expect(await words.evaluate(clipped)).toBe(false);
     await title.press("Space");
     await expect(title).toHaveAttribute("aria-expanded", "false");
+    expect(await words.evaluate(clipped)).toBe(true);
   }
 });
 

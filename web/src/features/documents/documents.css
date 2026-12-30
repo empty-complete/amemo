@@ -350,8 +350,12 @@
   text-align: start;
   cursor: pointer;
 }
-.docs-row__expand > span {
+/* Keep the same clamp before and after the overflow measurement adds a button. */
+.docs-row__label,
+.docs-row__state {
   display: block;
+}
+.docs-row__expand > span {
   text-decoration: underline dotted;
   text-decoration-color: var(--muted);
   text-underline-offset: 0.2em;
