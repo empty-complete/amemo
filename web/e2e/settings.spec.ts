@@ -191,6 +191,7 @@ test("the weekly limit without a value keeps its list beside the label on a phon
   await expect(row.locator(".uisel")).toBeVisible();
   await expect(row.locator(".setvalue")).toHaveCount(0);
   await expectBesideOnPhone(page, row);
+  await expect(row.locator(".uisel")).toHaveCSS("width", "168px");
 });
 
 test("a short status fits beside its button in a row that allows long messages", async ({ page }) => {

@@ -695,12 +695,9 @@
     width: var(--set-btn);
   }
   /* With only a name and a short list, let the name wrap beside the list, including its hint mark. */
-  .settings__row:not([data-long]):has(
-    > .settings__label + .settings__ctl:last-child > .uisel:not(.uisel--line):only-child
-  ) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--s-xs);
+  .settings__row:not([data-long], [data-value]):has(> .settings__ctl > .uisel:not(.uisel--line):only-child)
+    > .settings__label {
+    flex-basis: 0;
   }
   .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .uisel),
   .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .button:not(.button--icon-only)) {
