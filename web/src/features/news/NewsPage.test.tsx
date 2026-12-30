@@ -72,6 +72,11 @@ test("measurements in questions stay together, including signs and thousands", (
   expect(together("При 5 °C: 1 860 мм ±2 %")).toBe("При 5\u00a0°C: 1\u00a0860\u00a0мм ±2\u00a0%");
 });
 
+test("the number at the end of a record name stays with its word", () => {
+  expect(together("«Опора 4» и «Опора № 4»")).toBe("«Опора\u00a04» и «Опора\u00a0№\u00a04»");
+  expect(together("“Tower 14”")).toBe("“Tower\u00a014”");
+});
+
 test("the two short groups match the id in settings", () => {
   expect(shortId("A".repeat(43))).toBe("2222 2222");
 });
