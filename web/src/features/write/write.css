@@ -1013,9 +1013,35 @@ body:has(.talk) .undo-stack__talk {
 }
 .pick__title {
   display: block;
+}
+.pick__title span {
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.pick__title button {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--s-2xs);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pick__title svg {
+  flex: none;
+  transform: rotate(90deg);
+}
+.pick__title [aria-expanded="true"] svg {
+  transform: rotate(-90deg);
+}
+.pick__name {
+  overflow-wrap: anywhere;
 }
 .pick-pdf .pick__place,
 .pick-pdf .pick__preview,
@@ -1042,7 +1068,7 @@ body:has(.talk) .undo-stack__talk {
   height: min(100dvh, var(--visual-viewport-height, 100dvh));
 }
 /* В полноэкранном просмотре Tab остаётся на странице и её кнопках. */
-.pick-pdf:has(.pdf[data-full]) :is(.modal__bar, .modal__foot, .pick__edit) {
+.pick-pdf:has(.pdf[data-full]) :is(.modal__bar, .modal__foot, .pick__edit, .pick__name) {
   display: none;
 }
 .pick-pdf .textLayer mark.q {

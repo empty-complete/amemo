@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { contentUrl, type ObjectType, q } from "../../api/queries";
@@ -90,6 +90,67 @@ function BoxPick({ src, alt, onPick }: { src: string; alt: string; onPick: (b: s
   );
 }
 
+/** Длинное имя раскрывается в прокручиваемой части окна, крестик остаётся на месте. */
+function PdfTitle({
+  name,
+  panel,
+  expanded,
+  onExpand,
+}: {
+  name: string;
+  panel: string;
+  expanded: boolean;
+  onExpand: (show: boolean) => void;
+}) {
+  const title = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = title.current;
+    if (!el) return;
+    const measure = () => {
+      const text = el.querySelector("span");
+      // Если уже раскрывали, при повороте не убираем кнопку из-под фокуса.
+      if (text && text.scrollWidth > el.clientWidth) setClipped(true);
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    measure();
+    return () => resize.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const modal = title.current?.closest(".modal");
+    if (!expanded || !modal) return;
+    modal.scrollTop = 0;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || modal.querySelector(".pdf[data-full]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onExpand(false);
+      title.current?.querySelector("button")?.focus();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [expanded, onExpand]);
+  const text = <span data-tip="">{name}</span>;
+  return (
+    <span ref={title} className="pick__title">
+      {clipped || expanded ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={expanded ? panel : undefined}
+          onClick={() => onExpand(!expanded)}
+        >
+          {text}
+          <Icon name="chev" size={16} />
+        </button>
+      ) : (
+        text
+      )}
+    </span>
+  );
+}
+
 /** В очень низком окне после сжатия листа прокручивается сама рамка. Учитываем её закреплённые края
  * и при смене фокуса, и когда клавиатура или вторая строка действий меняет доступную высоту. */
 function usePdfWindow(pdf: boolean) {
@@ -135,6 +196,10 @@ export function SourcePicker({
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<Obj | null>(null);
+  const [showName, setShowName] = useState(false);
+  const fullName = useId();
+  const owner = useRef<HTMLSpanElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [identifier, setIdentifier] = useState("");
@@ -178,6 +243,7 @@ export function SourcePicker({
   const reset = () => {
     upload.current++;
     setChosen(null);
+    setShowName(false);
     setIdentifier("");
     setPrefix("");
     setSuffix("");
@@ -238,6 +304,14 @@ export function SourcePicker({
       ...(quote ? { prefix, suffix } : {}),
     });
     close();
+    if (pdf) {
+      // При первом добавлении прежняя кнопка исчезает, её место занимает кнопка у списка источников.
+      const editor = owner.current?.closest(".editor__fields");
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        editor?.querySelector<HTMLElement>(".srcs + .addprop, .srcfld__go")?.focus();
+      });
+    }
   };
 
   const context = quote && (
@@ -265,13 +339,11 @@ export function SourcePicker({
     </label>
   );
   const title = obj?.original_name ?? t("pick.title");
-  return (
+  const dialog = (
     <Window
       title={
         pdf ? (
-          <span className="pick__title" data-tip="">
-            {title}
-          </span>
+          <PdfTitle name={title} panel={fullName} expanded={showName} onExpand={setShowName} />
         ) : (
           title
         )
@@ -321,6 +393,7 @@ export function SourcePicker({
           </Fold>
           <div className="pick__find">
             <input
+              ref={search}
               className="fld"
               type="search"
               aria-label={t("pick.search")}
@@ -407,6 +480,11 @@ export function SourcePicker({
         </>
       ) : (
         <div ref={placeRef} className="pick__place">
+          {pdf && showName && (
+            <p className="pick__name" id={fullName}>
+              {title}
+            </p>
+          )}
           {looking && <RegionState state="loading" />}
           {pdf && version && (
             <Suspense fallback={<RegionState state="loading" />}>
@@ -542,7 +620,14 @@ export function SourcePicker({
           {t("edit.cancel")}
         </Button>
         {obj && (
-          <Button size="sm" variant="outline" onPress={reset}>
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => {
+              reset();
+              if (pdf) requestAnimationFrame(() => search.current?.focus());
+            }}
+          >
             {t("pick.other")}
           </Button>
         )}
@@ -553,5 +638,11 @@ export function SourcePicker({
         )}
       </WindowFoot>
     </Window>
+  );
+  return (
+    <>
+      <span ref={owner} hidden />
+      {dialog}
+    </>
   );
 }
