@@ -589,7 +589,10 @@ def test_broken_pdf_is_skipped_twice_but_a_later_change_still_invalidates_the_pl
     for _ in range(2):
         body = {"cards": [card], "ask": True, "plan": _preview(client, [card], 1)}
         response = client.post(URL, json=body)
-        assert response.status_code == 200 and response.json() == {"written": [], "proposal": None}
+        assert response.status_code == 422 and response.json()["code"] == "not_readable"
+    ids = [card, str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON))]
+    job = client.post(URL, json={"cards": ids, "ask": True, "plan": _preview(client, ids, 1)}).json()["job"]
+    assert _wait(client, job["id"])["failed"] == 1
     if change == "missing":
         path.unlink()
     else:

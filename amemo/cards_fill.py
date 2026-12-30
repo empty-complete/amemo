@@ -540,7 +540,7 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
     with visibility.using(effective(modes, modes, None)) as visible:
         rows = conn.execute(
             "SELECT a.id, a.crystal, s.object_id, v.n, v.digest, g.allowed_at, facts.pages, "
-            "facts.read_pages IS NOT NULL, (SELECT max(page) FROM object_text WHERE digest = v.digest), "
+            "facts.read_pages IS NOT NULL, top.page, top.text_source, "
             # Pin the actual saved text, not just its page numbers. last is only for rechecking one older PDF.
             "ARRAY(SELECT page::text || ':' || encode(sha256(convert_to(text, 'UTF8')), 'hex') "
             "FROM object_text WHERE digest = v.digest AND page > 0 AND page IN (1, 2, bounds.n) "
@@ -552,6 +552,8 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
             + cards.present_sql("s.object_id", "s.object_version") +
             " LEFT JOIN object_agents g ON g.object_id = s.object_id "
             "LEFT JOIN object_facts facts ON facts.digest = v.digest "
+            "LEFT JOIN LATERAL (SELECT page, text_source FROM object_text WHERE digest = v.digest "
+            "ORDER BY page DESC LIMIT 1) top ON true "
             "CROSS JOIN LATERAL (SELECT coalesce(nullif(facts.pages, 0), %(last)s::integer) AS n) bounds "
             "WHERE a.id = ANY(%(ids)s::uuid[]) AND a.kind = 'document' AND r.payload ? 'bib' "
             "AND a.status <> ALL(%(retired)s) AND v.digest IS NOT NULL AND a.crystal = ANY(%(write)s::uuid[]) "
@@ -575,8 +577,9 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
     return [{"card": str(card), "crystal": str(crystal), "object": str(oid), "version": n, "digest": digest,
              "epoch": epoch, "grant": grant.isoformat() if grant else None, "connection": _binding(connection),
              "reading": {"saved": top is not None or read, "cached": top is not None, "total": total,
-                         "later": bool(not total and top and top > 2), "covers": covers}}
-            for card, crystal, oid, n, digest, grant, total, read, top, covers, connection in rows]
+                         "unreadable": top == 0 and kind == "none", "later": bool(not total and top and top > 2),
+                         "covers": covers}}
+            for card, crystal, oid, n, digest, grant, total, read, top, kind, covers, connection in rows]
 
 
 def _local_pdf(conn, store, source: dict) -> Path | None:
@@ -704,6 +707,8 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
             or _first_files(conn, ids, agent, last=source["last"], job=job) != [expected]:
         raise Refused("fill_changed", 409)
     if not pages:
+        if source["reading"]["unreadable"] or job is not None:
+            raise Refused("not_readable", 422)  # visible refusal or one skipped card in a batch
         return {"written": [], "proposal": None}
     # The statement above is the final authorization snapshot. A later revocation cannot recall a dispatched prompt.
     try:
