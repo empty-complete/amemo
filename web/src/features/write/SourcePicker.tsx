@@ -220,6 +220,7 @@ export function SourcePicker({
   const [err, setErr] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [identifier, setIdentifier] = useState("");
+  const [linkQuote, setLinkQuote] = useState("");
   const [prefix, setPrefix] = useState("");
   const [suffix, setSuffix] = useState("");
   const [quote, setQuote] = useState("");
@@ -231,14 +232,17 @@ export function SourcePicker({
   const found = list.data?.pages.flatMap((p) => p.items) ?? [];
   const [slide, setSlide] = useState(1);
   const fileInput = useRef<HTMLInputElement>(null);
-  // Пока читается файл, можно выбрать другой, закрыть окно или начать новую загрузку.
+  // Пока читается файл, можно выбрать другой источник, в том числе вернуться к уже открытой ссылке.
   const upload = useRef(0);
   useLayoutEffect(() => {
     if (!open) upload.current++;
   }, [open]);
-  const choose = (file: Obj) => {
+  const leaveUpload = () => {
     upload.current++;
     setErr(null);
+  };
+  const choose = (file: Obj) => {
+    leaveUpload();
     setChosen(file);
   };
   const session = useQuery(q.session());
@@ -257,11 +261,10 @@ export function SourcePicker({
   const looking = asked && (view.isLoading || look.isLoading);
   // until then there is no version: nothing is drawn or quoted from bytes that may be gone
   const version = looking ? undefined : present;
-  const reset = () => {
-    upload.current++;
+  const resetFile = () => {
+    leaveUpload();
     setChosen(null);
     setShowName(false);
-    setIdentifier("");
     setPrefix("");
     setSuffix("");
     setQuote("");
@@ -270,10 +273,11 @@ export function SourcePicker({
     setPlace([]);
     setPage(1);
     setSlide(1);
-    setErr(null);
   };
   const close = () => {
-    reset();
+    resetFile();
+    setIdentifier("");
+    setLinkQuote("");
     onClose();
   };
   const kind = obj ? fileKind(obj) : null;
@@ -378,18 +382,30 @@ export function SourcePicker({
       )}
       {!obj ? (
         <>
-          <Fold summary={t("docs.source_link")}>
+          <Fold summary={t("docs.source_link")} onOpenChange={(expanded) => expanded && leaveUpload()}>
             <label>
               <input
                 className="fld"
                 aria-label={t("docs.source_link")}
                 value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
+                onFocus={leaveUpload}
+                onChange={(e) => {
+                  leaveUpload();
+                  setIdentifier(e.target.value);
+                }}
               />
             </label>
             <label>
               {t("pick.quote")}
-              <textarea className="fld" value={quote} onChange={(e) => setQuote(e.target.value)} />
+              <textarea
+                className="fld"
+                value={linkQuote}
+                onFocus={leaveUpload}
+                onChange={(e) => {
+                  leaveUpload();
+                  setLinkQuote(e.target.value);
+                }}
+              />
             </label>
             <button
               type="button"
@@ -400,7 +416,7 @@ export function SourcePicker({
                   object_name: identifier,
                   object_version: 1,
                   identifier: identifier.trim(),
-                  quote: quote || null,
+                  quote: linkQuote || null,
                   selectors: [],
                 });
                 close();
@@ -642,7 +658,7 @@ export function SourcePicker({
             size="sm"
             variant="outline"
             onPress={() => {
-              reset();
+              resetFile();
               if (pdf) requestAnimationFrame(() => search.current?.focus());
             }}
           >
