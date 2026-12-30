@@ -876,7 +876,7 @@ test("publish: a matching card without a paired version only offers Close", asyn
   expect(screen.getByText(ru.window.close, { selector: ".modal__foot button" })).toBeVisible();
 });
 
-test("publish: a failed preview has a fault and a retry in its row", async () => {
+test("publish: a failed preview puts Cancel and Retry together below the fault", async () => {
   const user = userEvent.setup();
   connectTeam();
   let down = true;
@@ -889,13 +889,17 @@ test("publish: a failed preview has a fault and a retry in its row", async () =>
   const dialog = await screen.findByRole("dialog");
   const refusal = await within(dialog).findByRole("alert");
   expect(refusal).toHaveTextContent("Нет связи с сервером.");
-  expect(refusal).toHaveClass("settings__row");
-  expect(refusal.querySelector(".setfault")).toBeInTheDocument();
+  expect(refusal).toHaveClass("setfault");
+  expect(within(refusal).queryByRole("button")).toBeNull();
+  const retry = within(dialog).getByRole("button", { name: ru.region.retry });
+  expect(retry.parentElement).toHaveClass("modal__foot");
+  expect(retry.previousElementSibling).toBe(within(dialog).getByRole("button", { name: ru.team.cancel }));
   expect(within(dialog).queryByRole("button", { name: "Опубликовать" })).toBeNull();
   down = false;
-  await user.click(within(refusal).getByRole("button", { name: ru.region.retry }));
+  await user.click(retry);
   expect(await within(dialog).findByRole("button", { name: "Опубликовать" })).toBeEnabled();
   expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: ru.region.retry })).toBeNull();
 });
 
 test("publish: a changed text needs a new press with the latest digest, files and mark", async () => {
