@@ -109,8 +109,8 @@ test("в разговоре предупреждение об оплате на�
 test.each([
   ["ru", {}, "Лимит Claude кончился, ответ в 14:45"],
   ["en", {}, "Claude limit used up, answer at 14:45"],
-  ["ru", { retry_estimated: true }, "Лимит Claude кончился, повторит в 14:45"],
-  ["en", { retry_estimated: true }, "Claude limit used up, tries again at 14:45"],
+  ["ru", { retry_estimated: true }, "Лимит Claude кончился. Каталист попробует снова в 14:45"],
+  ["en", { retry_estimated: true }, "Claude limit used up. Catalyst will try again at 14:45"],
 ] as const)("час ответа или новой попытки: %s %j", async (language, marks, words) => {
   await i18n.changeLanguage(language);
   const steps = [{ ...refusedStep("claude-code", "provider_limit"), step: "earlier" }];
@@ -119,6 +119,8 @@ test.each([
     <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
   );
   expect(await screen.findByText(words)).toBeVisible();
+  const stop = language === "ru" ? "Остановить" : "Stop";
+  expect(screen.getByRole("button", { name: stop })).toBeEnabled();
 });
 
 test.each(["dialectician", "reviewer"])("час для двух лимитов не назван часом одного: %s", async (step) => {
