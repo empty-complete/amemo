@@ -23,13 +23,23 @@ async function renameInNeeds(page: Page, before: string, after: string) {
 type WithAnswers = typeof window & {
   sentAnswers: { key: string; answer: string }[];
   refuseAnswer: () => void;
+  revised: boolean;
   reread: boolean;
 };
-type Revision = "replaced" | "late" | "unavailable" | "gone" | "long" | "triple" | "already";
+type Revision =
+  | "replaced"
+  | "late"
+  | "settings"
+  | "background"
+  | "unavailable"
+  | "gone"
+  | "long"
+  | "triple"
+  | "already";
 
-// Only this test's GET changes after the first press, even if its POST is still pending.
+// The GET can change independently of a pending answer.
 async function reviseValues(page: Page, outcome: Revision) {
-  if (outcome === "late") await page.clock.install();
+  if (outcome === "late" || outcome === "settings" || outcome === "background") await page.clock.install();
   await page.addInitScript((outcome) => {
     const fetch = window.fetch;
     const posts: WithAnswers["sentAnswers"] = [];
@@ -50,7 +60,7 @@ async function reviseValues(page: Page, outcome: Revision) {
           const who = { name: "Ирина Волкова", uid: null, agent: null, client: null };
           return Response.json({ code: "already", answer: "right", who }, { status: 409 });
         }
-        if (outcome === "late")
+        if (outcome === "late" || outcome === "settings")
           await new Promise<void>((resolve) => {
             state.refuseAnswer = resolve;
           });
@@ -67,10 +77,12 @@ async function reviseValues(page: Page, outcome: Revision) {
         failed = true;
         return Response.json({ code: "db_unavailable" }, { status: 503 });
       }
-      if (posts.length > 1 || (posts.length && (outcome === "gone" || outcome === "already")))
+      const answered = posts.at(-1)?.key.endsWith(".22222222");
+      if (answered || (posts.length && (outcome === "gone" || outcome === "already")))
         return Response.json({ ...data, items: [], count: 0 });
-      row.key += posts.length ? ".22222222" : ".11111111";
-      if (posts.length) {
+      const revised = posts.length > 0 || state.revised;
+      row.key += revised ? ".22222222" : ".11111111";
+      if (revised) {
         const { sides } = row.values as NonNullable<S["NeedValues"]["two_values"]>;
         const [left, right] = sides;
         if (!left?.place || !right) throw new Error("Missing sides");
@@ -378,7 +390,7 @@ test("a failed answer keeps the facts and height of a row and its open group", a
 });
 
 for (const comparison of [false, true]) {
-  for (const outcome of ["replaced", "late", "unavailable", "gone"] as const) {
+  for (const outcome of ["replaced", "late", "settings", "background", "unavailable", "gone"] as const) {
     test(`changed question in the ${comparison ? "comparison" : "list"} is ${outcome}`, async ({ page }) => {
       const posts = await reviseValues(page, outcome);
       await page.setViewportSize({ width: comparison ? 390 : 360, height: 844 });
@@ -404,9 +416,10 @@ for (const comparison of [false, true]) {
       await expect(pager).toHaveText("Стр. 13 из 36");
       await press("Tab");
       await expect(buttons.first()).toBeFocused();
-      await press("Enter");
+      if (outcome !== "background") await press("Enter");
       const ref = "atm:0194a3c0-0000-7000-8000-000000000202";
       const first = { key, answer: comparison ? ref : "left" };
+      const sent = outcome === "background" ? [] : [first];
       if (outcome === "gone") {
         const message = page.getByText("Ответ не сохранён. Вопроса больше нет.");
         await expect(message).toBeFocused();
@@ -417,21 +430,37 @@ for (const comparison of [false, true]) {
         expect(await posts()).toEqual([first]);
         return;
       }
-      const alert = footer.getByRole("alert");
+      const alert = footer.getByRole("alert", { includeHidden: true });
       const warning = "Вопрос изменился. Сверьте значения заново.";
       const question = "Скорость ветра: 19 м/с или 18 м/с?";
       const choices = comparison ? ["18 м/с"] : ["19 м/с", "18 м/с"];
-      if (outcome === "late") {
-        await expect.poll(posts).toEqual([first]);
+      const settings = outcome === "settings" || outcome === "background";
+      if (outcome === "late" || settings) {
+        await expect.poll(posts).toEqual(sent);
+        const win = page.locator(".setwin");
+        if (settings) {
+          await press("Control+Comma");
+          await expect(win.locator(":focus")).toBeVisible();
+        }
         // Returning to a stale tab triggers an independent GET before the 15 s answer timeout.
         await page.clock.fastForward(5_100);
-        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await page.evaluate(() => {
+          (window as WithAnswers).revised = true;
+          window.dispatchEvent(new Event("visibilitychange"));
+        });
         await expect(alert).toHaveText(warning);
-        await expect(alert).toBeFocused();
+        if (settings) await expect(win.locator(":focus")).toBeVisible();
+        else await expect(alert).toBeFocused();
         await expect(footer.locator("strong")).toHaveText(question);
         await expect(buttons).toHaveText(choices);
-        await page.evaluate(() => (window as WithAnswers).refuseAnswer());
-        await expect.poll(() => page.evaluate(() => (window as WithAnswers).reread)).toBe(true);
+        if (outcome !== "background") {
+          await page.evaluate(() => (window as WithAnswers).refuseAnswer());
+          await expect.poll(() => page.evaluate(() => (window as WithAnswers).reread)).toBe(true);
+        }
+        if (settings) {
+          await expect(win.locator(":focus")).toBeVisible();
+          await win.locator(".setview__close").click();
+        }
       }
       if (outcome === "unavailable") {
         await expect(alert).toHaveText("Не удалось обновить вопрос");
@@ -454,7 +483,7 @@ for (const comparison of [false, true]) {
         await expect(row.locator(".need-fact > [data-name]")).toHaveText([/^19\s/, /^18\s/]);
       }
       await press("Enter");
-      expect(await posts()).toEqual([first]);
+      expect(await posts()).toEqual(sent);
       await press("Tab");
       if (!comparison) await press("Tab");
       await expect(buttons.last()).toBeFocused();
@@ -462,7 +491,7 @@ for (const comparison of [false, true]) {
       await expect(panel).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Отменить" })).toBeFocused();
       await expect(page.locator(".news-page .need-error")).toHaveCount(0);
-      expect(await posts()).toEqual([first, { key: next, answer: comparison ? ref : "right" }]);
+      expect(await posts()).toEqual([...sent, { key: next, answer: comparison ? ref : "right" }]);
     });
   }
 }

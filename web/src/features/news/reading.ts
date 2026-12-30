@@ -84,6 +84,11 @@ export function useReading(
       focus.current = null;
       if (activeSheet(sheet)) notice.focus();
     };
+    // Settings can restore the same button after its answer has changed underneath them.
+    if (covered()) {
+      sheet.addEventListener("focusin", review, { once: true });
+      return () => sheet.removeEventListener("focusin", review);
+    }
     if (document.hasFocus() || !sheet.contains(document.activeElement)) return review();
     window.addEventListener("focus", review, { once: true });
     return () => window.removeEventListener("focus", review);
