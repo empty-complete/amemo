@@ -1033,6 +1033,11 @@ body:has(.talk) .undo-stack__talk {
   contain: size;
   flex-basis: 0;
 }
+.pick-pdf .pdf__row {
+  justify-self: stretch;
+  display: grid;
+  justify-items: center;
+}
 .pick-pdf .pdf[data-full] {
   height: min(100dvh, var(--visual-viewport-height, 100dvh));
 }

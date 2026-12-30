@@ -77,6 +77,8 @@ function Sheet({
   quotes,
   onMarked,
   onText,
+  picker,
+  onReady,
 }: {
   doc: PDFDocumentProxy;
   n: number;
@@ -89,14 +91,19 @@ function Sheet({
   quotes: string[];
   onMarked?: Mark;
   onText: (n: number, hasText: boolean) => void;
+  picker: boolean;
+  onReady?: (n: number) => void;
 }) {
+  const row = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [spans, setSpans] = useState<HTMLElement[]>();
 
   useEffect(() => {
-    const el = sheet.current;
+    // У неизмеренного листа центр может быть далеко за правым краем широкого PDF.
+    // В выборе смотрим на всю строку сетки, не меняя вертикальный запас.
+    const el = row.current ?? sheet.current;
     if (!el || !root) return;
     const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), {
       root,
@@ -104,7 +111,11 @@ function Sheet({
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [root]);
+  }, [root, picker]);
+
+  useLayoutEffect(() => {
+    onReady?.(near && spans ? n : 0);
+  }, [onReady, n, near, spans]);
 
   useEffect(() => {
     const el = host.current;
@@ -183,11 +194,12 @@ function Sheet({
     };
   }, [spans, key, onMarked]);
 
-  return (
+  const page = (
     <div
       ref={sheet}
       className="pdf__sheet"
       data-page={n}
+      aria-busy={picker ? !spans : undefined}
       style={{ width: size.w * scale, height: size.h * scale }}
     >
       <div
@@ -200,6 +212,13 @@ function Sheet({
         }}
       />
     </div>
+  );
+  return picker ? (
+    <div ref={row} className="pdf__row">
+      {page}
+    </div>
+  ) : (
+    page
   );
 }
 
@@ -253,6 +272,7 @@ export default function PdfPage({
   const [zoom, setZoom] = useState(false);
   const [full, setFull] = useState(false);
   const [current, setCurrent] = useState(page);
+  const [ready, setReady] = useState(0);
   const [goto, setGoto] = useState<string>();
   const canSelect = selectable.has(current);
   useEffect(() => onSelectable?.(canSelect), [canSelect, onSelectable]);
@@ -276,6 +296,7 @@ export default function PdfPage({
   useEffect(() => {
     let alive = true;
     setState("loading");
+    setReady(0);
     setSelectable(new Set());
     opened.current = false;
     position.current = null;
@@ -564,7 +585,11 @@ export default function PdfPage({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: документ прокручивается — нужен фокус с клавиатуры
         tabIndex={0}
         aria-label={t("source.preview")}
-        aria-busy={state === "loading" && (!doc || current === target)}
+        aria-busy={
+          picker
+            ? state !== "error" && ready !== current
+            : state === "loading" && (!doc || current === target)
+        }
         onScroll={onScroll}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью в слое текста; с клавиатуры цитата вводится полем рядом */}
@@ -583,6 +608,8 @@ export default function PdfPage({
                 size={layout.sizes.get(n) ?? base}
                 onSize={onSize}
                 root={root}
+                picker={picker}
+                onReady={picker && n === current ? setReady : undefined}
                 quotes={n === target ? marked : []}
                 onText={onText}
                 onMarked={n === target ? onMarked : undefined}

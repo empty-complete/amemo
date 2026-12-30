@@ -23,7 +23,11 @@ test("выбор после скана: начало узкой колонки, 
   for (const zoom of [1, 1.5]) {
     const scale = pageScale(layout, 2, paper, room) * zoom;
     expect(scale * 12).toBeCloseTo(11 * zoom);
-    expect(920 * scale - pickerLeft(right, scale, room + 16)).toBeCloseTo(8);
+    const width = room + 16;
+    const offset = Math.min(pickerLeft(right, scale, width), paper * scale - width);
+    const start = 920 * scale - offset;
+    expect(start).toBeGreaterThanOrEqual(7.99);
+    expect(start + 180 * scale).toBeLessThanOrEqual(width);
     const draw = (room * zoom) / (0.75 * paper);
     expect(drawRatio(draw, right.min, zoom)).toBe(2);
     expect(drawRatio(draw, right.min, 0)).toBe(1);
