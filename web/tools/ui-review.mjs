@@ -1688,6 +1688,7 @@ async function openCrystalMenu(page) {
 // --- versions of one record (part 5): the service of the sample does not serve them yet (501), so every route of
 // the contract is answered here for one record; the graph, the strip state and failures are chosen per scene ---
 const VREV = (n) => `0193b7c2-0000-7000-8000-0000000f${n.toString(16).padStart(4, "0")}`;
+const SUMMARY_STAMP = /^s:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const V_LAB = { id: teamId(0), name: NAMES[0] };
 const V_FIELD = { id: teamId(1), name: NAMES[1] };
 const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOString();
@@ -1750,7 +1751,10 @@ async function summaryRoutes(page, records, cards) {
   });
   await summaryFolders(page, own, cloud, records);
   const kinds = { ...(sizes.atoms ? { note: sizes.atoms } : {}), document: cards.length };
-  await kindsMock(page, cloud.id, ["decision", "deviation", "question", "note"], kinds);
+  await kindsMock(page, cloud.id, ["decision", "deviation", "question", "note"], {
+    counts: kinds,
+    stored: true,
+  });
   let last = null;
   let revision = 1;
   let latest;
@@ -1778,7 +1782,7 @@ async function summaryRoutes(page, records, cards) {
       shared,
       counts,
       documents,
-      stamp: `stamp-${revision}`,
+      stamp: `s:${VREV(650 + revision)}`,
       synced_at: cloud.remote.synced_at,
       later: false,
       last,
@@ -1837,7 +1841,8 @@ async function summaryRoutes(page, records, cards) {
       if (last || action !== "update" || stamp !== before.stamp) {
         return route.fulfill(problemJson(409, "stamp_stale"));
       }
-      // The size of the run stays fixed at the click. By the next read six copies are up to date.
+      // The run reports progress in memory. All 20 writes share one transaction, so another
+      // connection still sees the initial counts and the run has no published changeset yet.
       const total = before.counts.newer;
       const started = {
         action,
@@ -1848,8 +1853,7 @@ async function summaryRoutes(page, records, cards) {
         changeset_id: null,
         pairing: null,
       };
-      for (let i = 0; i < 6; i++) records[records.indexOf("newer")] = "same";
-      last = { ...started, done: 6, changeset_id: VREV(650) };
+      last = { ...started, done: 6 };
       revision++;
       return json(route, started, 202);
     },
@@ -1893,16 +1897,24 @@ async function openTeamSummary(page, { cardsOnly = false } = {}) {
   ]);
   expect(kinds.status()).toBe(200);
   expect(vocab.status()).toBe(200);
-  expect(await kinds.json()).toMatchObject({ crystal: V_LAB.id, counts: sample.kinds });
+  expect(await kinds.json()).toMatchObject({
+    crystal: V_LAB.id,
+    team: true,
+    restricted: true,
+    stored: true,
+    allowed: ["decision", "deviation", "question", "note"],
+    counts: sample.kinds,
+  });
   expect(await vocab.json()).toContainEqual(expect.objectContaining({ code: "note" }));
   expect(versions.status()).toBe(200);
   const initial = await versions.json();
   expect(initial).toEqual(sample.initial);
+  expect(initial.stamp).toMatch(SUMMARY_STAMP);
   if (cardsOnly) {
     expect(initial).toMatchObject({ total: 0, shared: 0, counts: { equal: 1 } });
     expect(initial.documents).toEqual({ changed: 1, newer: 0, look: 0 });
   } else {
-    expect(initial).toMatchObject({ total: 413, shared: 412, counts: { equal: 1, newer: 20 } });
+    expect(initial).toMatchObject({ total: 413, shared: 412, counts: { equal: 1, newer: 20, same: 375 } });
     expect(initial.documents).toMatchObject({ changed: 300, newer: 12, look: 3 });
     expect(initial.documents.look_cards).toHaveLength(initial.documents.look);
   }
@@ -4002,7 +4014,7 @@ const scenes = {
   },
   // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
   async "65-versions-summary"(page) {
-    const { lines, line, expand, top, initial, latest } = await openTeamSummary(page);
+    const { lines, line, expand, top, initial, latest, path } = await openTeamSummary(page);
     await top();
     await expect(lines.locator(".vsum__count")).toBeInViewport({ ratio: 1 });
     await shot(page, "65-versions-summary-line");
@@ -4016,17 +4028,26 @@ const scenes = {
     await expect(newer).toBeInViewport({ ratio: 1 });
     await expect(line(t("versions.summary.equal"))).toBeInViewport({ ratio: 1 });
     await shot(page, "65-versions-summary-records");
-    await newer.getByRole("button", { name: t("versions.summary.update"), exact: true }).click();
+    const [started] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === path),
+      newer.getByRole("button", { name: t("versions.summary.update"), exact: true }).click(),
+    ]);
+    expect(started.status()).toBe(202);
+    expect(started.request().postDataJSON()).toEqual({ action: "update", stamp: initial.stamp });
+    expect(await started.json()).toMatchObject({ state: "running", done: 0, total: 20, changeset_id: null });
     const progress = lines.getByRole("status");
     await expect(progress).toHaveText(t("versions.summary.running_update", { done: 6, total: 20 }));
-    await expect(newer.locator(".setvalue")).toHaveText("14");
-    await expect(line(t("versions.summary.same")).locator(".setvalue")).toHaveText("381");
+    await expect(newer.locator(".setvalue")).toHaveText("20");
+    await expect(line(t("versions.summary.same")).locator(".setvalue")).toHaveText("375");
     expect(latest()).toMatchObject({
       total: initial.total,
       shared: initial.shared,
       documents: initial.documents,
-      counts: { ...initial.counts, newer: 14, same: 381 },
-      last: { action: "update", state: "running", done: 6, total: 20 },
+      counts: initial.counts,
+      stamp: expect.stringMatching(SUMMARY_STAMP),
+      running: "update",
+      done: 6,
+      last: { action: "update", state: "running", done: 6, skipped: 0, total: 20, changeset_id: null },
     });
     await progress.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expect(progress).toBeInViewport({ ratio: 1 });
@@ -6884,7 +6905,7 @@ async function teamWorkRecords(page) {
   return teamWorkMade;
 }
 
-async function kindsMock(page, crystal, allowed, counts) {
+async function kindsMock(page, crystal, allowed, { counts, stored = false } = {}) {
   // the made-up cloud crystal has no ontology on this service: its kinds are those of the main crystal
   await page.route(
     (u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === crystal,
@@ -6905,7 +6926,7 @@ async function kindsMock(page, crystal, allowed, counts) {
       return json(route, {
         crystal,
         restricted: true,
-        stored: false,
+        stored,
         allowed,
         personal: ["person"],
         team: true,
