@@ -173,13 +173,12 @@ function Summary({ crystal, onLeave }: Place) {
 
   // no comparison yet, an old service, none here, or it failed: the records are received all the same, so the row puts
   // no failure under that good news
-  if (s.isError || !d) return null;
+  if (!d) return null;
   const c = d.counts;
   const differ = c.newer + c.mine_newer + c.sets_only + c.look + c.kept;
   const canOpen = differ > 0 || c.equal > 0;
-  // Keep DocumentLines mounted even after the last card was sent: it shows the result of the action.
-  const documents = <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />;
-  if (!d.shared && !c.equal) return documents;
+  // A retired cloud copy can still need a look. A completed action can leave no rows at all.
+  const showRecords = !s.isError && (d.shared > 0 || canOpen);
   const docs = d.documents ? d.documents.changed + d.documents.newer + d.documents.look : 0;
 
   // the run to show: the one the summary reports (running or last), else the pairing just made; an undone one goes
@@ -275,15 +274,19 @@ function Summary({ crystal, onLeave }: Place) {
 
   return (
     <>
-      <Row label={t("versions.title")} value={value} hint={hint}>
-        {!open && canOpen && (
-          <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
-            {t("versions.summary.open")}
-          </Button>
-        )}
-      </Row>
-      {documents}
-      {open &&
+      {showRecords && (
+        <Row label={t("versions.title")} value={value} hint={hint}>
+          {!open && canOpen && (
+            <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+              {t("versions.summary.open")}
+            </Button>
+          )}
+        </Row>
+      )}
+      {/* Keep the last document result mounted as the record rows appear and disappear. */}
+      <DocumentLines crystal={crystal.id} documents={s.isError ? undefined : d.documents} onLeave={onLeave} />
+      {showRecords &&
+        open &&
         ROWS.filter((r) => c[r.key] > 0).map(({ key, action, show }) => (
           <Row key={key} label={t(`versions.summary.${key}`)} value={c[key].toLocaleString(i18n.language)}>
             {action && (
@@ -308,7 +311,7 @@ function Summary({ crystal, onLeave }: Place) {
             )}
           </Row>
         ))}
-      {asking && (
+      {showRecords && asking && (
         <div className="setblock">
           <Exposure
             exposes={d.exposes}

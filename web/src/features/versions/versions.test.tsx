@@ -491,10 +491,16 @@ test("a crystal with only cards keeps the result after the last changed card is 
   const user = userEvent.setup();
   const sent: unknown[] = [];
   let changed = 2;
+  let shared = 0;
   server.use(
     http.get("/api/v1/crystals/:id/versions", () =>
       HttpResponse.json(
-        summaryOf({ total: 2, shared: 0, counts: noRecords, documents: { changed, newer: 0, look: 0 } }),
+        summaryOf({
+          total: shared,
+          shared,
+          counts: { ...noRecords, same: shared },
+          documents: { changed, newer: 0, look: 0 },
+        }),
       ),
     ),
     http.post("/api/v1/crystals/:id/versions", async ({ request }) => {
@@ -511,19 +517,28 @@ test("a crystal with only cards keeps the result after the last changed card is 
       });
     }),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  const { client } = await renderWithApp(<CrystalSummary crystal={LAB} />);
   const line = await screen.findByText("Документы изменены у вас: 2");
   expect(screen.queryByText(V.title)).toBeNull();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Отправить" }));
   await waitFor(() => expect(line).not.toBeInTheDocument());
   expect(sent).toEqual([{ action: "send_cards" }]);
-  expect(screen.getByText("Отправлено: 2.")).toBeVisible();
+  const result = screen.getByText("Отправлено: 2.");
+  expect(result).toBeVisible();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
+  shared = 1;
+  refreshVersions(client);
+  expect(await screen.findByText(V.summary.line_quiet)).toBeVisible();
+  expect(result).toBeVisible();
+  shared = 0;
+  refreshVersions(client);
+  await waitFor(() => expect(screen.queryByText(V.title)).toBeNull());
+  expect(result).toBeVisible();
 });
 
 test("a mixed summary keeps the card actions separate from the record counts", async () => {
-  const summary = summaryOf({ total: 34, documents: { changed: 0, newer: 3, look: 1 } });
+  const summary = summaryOf({ documents: { changed: 0, newer: 3, look: 1 } });
   server.use(http.get("/api/v1/crystals/:id/versions", () => HttpResponse.json(summary)));
   await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText("Документы новее в кристалле: 3")).toBeVisible();
@@ -563,6 +578,84 @@ test.each([
   await openRows();
   expect(screen.getByText(V.summary.equal)).toBeVisible();
   expect(screen.getByRole("button", { name: V.summary.pair })).toBeVisible();
+});
+
+test("pairing two independent cards keeps undo after all counts reach zero and can be repeated", async () => {
+  const user = userEvent.setup();
+  const pairing = "0193b7c2-0000-7000-8000-0000000c5011";
+  const applied: unknown[] = [];
+  const undone: unknown[] = [];
+  let equal = 1;
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({
+          total: 0,
+          shared: 0,
+          counts: { ...noRecords, equal },
+          documents: { changed: 0, newer: 0, look: 0 },
+          stamp: undone.length ? "stamp-2" : "stamp-1",
+        }),
+      ),
+    ),
+    http.post("/api/v1/crystals/:id/versions", async ({ request }) => {
+      applied.push(await request.json());
+      equal = 0;
+      return HttpResponse.json({
+        action: "pair_equal",
+        state: "done",
+        done: 1,
+        total: 1,
+        skipped: 0,
+        changeset_id: null,
+        pairing: applied.length === 1 ? pairing : "0193b7c2-0000-7000-8000-0000000c5012",
+      });
+    }),
+    http.post("/api/v1/versions/undo", async ({ request }) => {
+      undone.push(await request.json());
+      equal = 1;
+      return HttpResponse.json({ undone: 1, skipped: 0 });
+    }),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
+  await user.click(screen.getByRole("button", { name: V.summary.pair }));
+  await waitFor(() => expect(screen.queryByText(V.title)).toBeNull());
+  expect(screen.getByText("Одна запись: 1.")).toBeVisible();
+  expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
+  await user.click(screen.getByRole("button", { name: V.act.undo }));
+  const again = await screen.findByRole("button", { name: V.summary.pair });
+  expect(undone).toEqual([{ pairing }]);
+  expect(screen.getByText(V.done.undone)).toBeVisible();
+  expect(screen.queryByRole("button", { name: V.act.undo })).toBeNull();
+  await user.click(again);
+  await waitFor(() => expect(screen.queryByText(V.title)).toBeNull());
+  expect(applied).toEqual([
+    { action: "pair_equal", stamp: "stamp-1" },
+    { action: "pair_equal", stamp: "stamp-2" },
+  ]);
+  expect(screen.getByRole("button", { name: V.act.undo })).toBeVisible();
+  expect(screen.queryByText(V.done.undone)).toBeNull();
+});
+
+test("a failed action stays visible when the refreshed summary has no rows", async () => {
+  const user = userEvent.setup();
+  let equal = 1;
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(summaryOf({ total: 0, shared: 0, counts: { ...noRecords, equal } })),
+    ),
+    http.post("/api/v1/crystals/:id/versions", () => {
+      equal = 0;
+      return HttpResponse.json({ code: "version_moved" }, { status: 409 });
+    }),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
+  await user.click(screen.getByRole("button", { name: V.summary.pair }));
+  await waitFor(() => expect(screen.queryByText(V.title)).toBeNull());
+  expect(screen.getByRole("alert")).toHaveTextContent(V.error.version_moved);
+  expect(screen.queryByRole("button", { name: V.act.undo })).toBeNull();
 });
 
 test("a finished bulk run is read from the summary: its state, the skipped and one «Отменить»", async () => {
@@ -655,19 +748,43 @@ test("a run that ended on an error is not shown as done", async () => {
 });
 
 test("the progress counts against the total fixed at the click", async () => {
+  let shared = 15;
   server.use(
     http.get("/api/v1/crystals/:id/versions", () =>
       HttpResponse.json(
         summaryOf({
           running: "update",
-          counts: { same: 10, newer: 5, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 0 },
+          total: shared,
+          shared,
+          counts: shared ? { ...noRecords, same: 10, newer: 5 } : noRecords,
           last: { action: "update", state: "running", done: 15, skipped: 0, total: 20, changeset_id: null },
         }),
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  const { client } = await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/15 из 20/)).toBeInTheDocument();
+  expect(screen.getByText(V.title)).toBeVisible();
+  shared = 0;
+  refreshVersions(client);
+  await waitFor(() => expect(screen.queryByText(V.title)).toBeNull());
+  expect(screen.getByText(/15 из 20/)).toBeVisible();
+  expect(screen.getByRole("button", { name: V.summary.stop })).toBeVisible();
+});
+
+test("a changed retired copy still opens the look list with no live records", async () => {
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(summaryOf({ total: 0, shared: 0, counts: { ...noRecords, look: 1 } })),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  expect(await screen.findByText("Отличаются: 1")).toBeVisible();
+  await openRows();
+  expect(screen.getByText(V.summary.look)).toBeVisible();
+  const link = screen.getByRole("link", { name: V.summary.show });
+  expect(link.getAttribute("href")).toContain("versions=look");
+  expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
 });
 
 test("«Показать» opens the records of this crystal", async () => {
