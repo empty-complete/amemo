@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, check, crystals, document_list, objects, records, rights, visibility
+from . import cards, check, crystals, document_list, objects, private, records, rights, visibility
 from .catalyst.dispatch import Refused
 from .check import Proposal
 from .ids import uuid7
@@ -502,7 +502,7 @@ def _asked(reply: str) -> dict:
     return fields
 
 
-def _first_files(conn, ids: list[str], agent: str) -> list[dict]:
+def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None) -> list[dict]:
     """First own file in source order, before checking availability. Never fall through to a second file.
 
     The person's press is separate from ongoing access for programs. A change to that grant still invalidates
@@ -513,24 +513,33 @@ def _first_files(conn, ids: list[str], agent: str) -> list[dict]:
     modes, epoch = policy_for(conn, agent)
     with visibility.using(effective(modes, modes, None)):
         rows = conn.execute(
-            "SELECT a.id, a.crystal, s.object_id, v.n, v.digest, g.allowed_at "
+            "SELECT a.id, a.crystal, s.object_id, v.n, v.digest, g.allowed_at, facts.pages, "
+            "facts.read_pages IS NOT NULL, (SELECT max(page) FROM object_text WHERE digest = v.digest), "
+            # Pin the actual saved text, not just its page numbers. last is only for rechecking one older PDF.
+            "ARRAY(SELECT page::text || ':' || encode(sha256(convert_to(text, 'UTF8')), 'hex') "
+            "FROM object_text WHERE digest = v.digest AND page > 0 AND page IN (1, 2, bounds.n) "
+            "AND (bounds.n IS NULL OR page <= bounds.n) ORDER BY page) "
             "FROM atom a JOIN atom_current r ON r.atom_id = a.id "
             "JOIN LATERAL (SELECT f.object_id, f.object_version FROM source f JOIN object o ON o.id = f.object_id "
             "WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND o.kind = 'file' ORDER BY f.position LIMIT 1) s "
             "ON true JOIN object_version v ON v.object_id = s.object_id AND v.n = "
             + cards.present_sql("s.object_id", "s.object_version") +
             " LEFT JOIN object_agents g ON g.object_id = s.object_id "
+            "LEFT JOIN object_facts facts ON facts.digest = v.digest "
+            "CROSS JOIN LATERAL (SELECT coalesce(nullif(facts.pages, 0), %(last)s::integer) AS n) bounds "
             "WHERE a.id = ANY(%(ids)s::uuid[]) AND a.kind = 'document' AND r.payload ? 'bib' "
             "AND a.status <> ALL(%(retired)s) AND v.digest IS NOT NULL AND a.crystal = ANY(%(write)s::uuid[]) "
             "AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'team') "
             "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
             "AND " + visibility.sql("a") + " AND " + rights.writable_sql("a") +
             " ORDER BY array_position(%(ids)s::uuid[], a.id)",
-            {"ids": ids, "retired": list(cards.RETIRED),
+            {"ids": ids, "retired": list(cards.RETIRED), "last": last,
              "write": list(effective(modes, modes, None, service=True))}).fetchall()
     return [{"card": str(card), "crystal": str(crystal), "object": str(oid), "version": n, "digest": digest,
-             "epoch": epoch, "grant": grant.isoformat() if grant else None}
-            for card, crystal, oid, n, digest, grant in rows]
+             "epoch": epoch, "grant": grant.isoformat() if grant else None,
+             "reading": {"saved": top is not None or read, "cached": top is not None, "total": total,
+                         "later": bool(not total and top and top > 2), "covers": covers}}
+            for card, crystal, oid, n, digest, grant, total, read, top, covers in rows]
 
 
 def _local_pdf(conn, store, source: dict) -> Path | None:
@@ -545,27 +554,38 @@ def _local_pdf(conn, store, source: dict) -> Path | None:
     return None
 
 
-def _reading(conn, store, source: dict) -> dict | None:
-    """Local availability, including which of the agreed pages have already been read by OCR."""
-    digest = source["digest"]
-    total, read = objects._facts_pages(conn, digest)
-    cached, later, covers = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM object_text WHERE digest = %s), "
-        "EXISTS (SELECT 1 FROM object_text WHERE digest = %s AND page > 2), "
-        "ARRAY(SELECT page FROM object_text WHERE digest = %s AND page IN (1, 2, %s) ORDER BY page)",
-        (digest, digest, digest, total if total and total > 2 else None)).fetchone()
-    # Even page 0 alone means there is a reading. Never complete it, run OCR or substitute a different page here.
-    saved = cached or read is not None
-    pdf = (not saved or (cached and not total)) and _local_pdf(conn, store, source) is not None
-    if saved or pdf:
-        return {"saved": saved, "total": total, "pdf": pdf, "later": later, "covers": covers}
-    return None
+def _uses_pdf(conn, store, source: dict) -> bool:
+    reading = source["reading"]
+    needed = not reading["saved"] or (reading["cached"] and not reading["total"])
+    return needed and _local_pdf(conn, store, source) is not None
+
+
+def _saved_pages(conn, digest: str, total: int | None) -> list[tuple[int, str]]:
+    numbers = sorted(n for n in {1, 2, total} if n and (not total or n <= total))
+    return conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page = ANY(%s) ORDER BY page",
+                        (digest, numbers)).fetchall()
+
+
+def _covers(rows: list[tuple[int, str]]) -> list[str]:
+    return [f"{n}:{hashlib.sha256(text.encode()).hexdigest()}" for n, text in rows]
 
 
 def fill_inputs(conn, store, ids: list[str], *, agent: str) -> list[dict]:
     """The same local selection for the preview, the press and each resumed step. No text or path in the job."""
-    return [{**source, "reading": reading} for source in _first_files(conn, ids, agent)
-            if (reading := _reading(conn, store, source)) is not None]
+    inputs = []
+    for source in _first_files(conn, ids, agent):
+        reading = source["reading"]
+        pdf = _uses_pdf(conn, store, source)
+        if not reading["saved"] and not pdf:
+            continue
+        last = None
+        if pdf and reading["later"]:
+            # Old readings without a page count: only the matching bytes can prove which saved page is last.
+            last, _ = _model_pdf(conn, store, source)
+            if last:
+                reading["covers"] = _covers(_saved_pages(conn, source["digest"], last))
+        inputs.append({**source, "pdf": pdf, "last": last})
+    return inputs
 
 
 def _model_pdf(conn, store, source: dict) -> tuple[int | None, list[str]]:
@@ -603,13 +623,16 @@ def _model_pages(conn, store, source: dict) -> list[str]:
     """Only the agreed pages of the first own file. A partial scan can end on any page, including a private one."""
     reading = source["reading"]
     total = reading["total"]
-    if reading["pdf"]:
+    if source["pdf"]:
         total, pages = _model_pdf(conn, store, source)
         if not reading["saved"]:
             return pages
-    return [text for (text,) in conn.execute(
-        "SELECT text FROM object_text WHERE digest = %s AND page IN (1, 2, %s) ORDER BY page",
-        (source["digest"], total if total and total > 2 else None))]
+        if total != source["last"]:
+            raise Refused("fill_changed", 409)
+    rows = _saved_pages(conn, source["digest"], total)
+    if _covers(rows) != reading["covers"]:
+        raise Refused("fill_changed", 409)
+    return [text for _, text in rows]
 
 
 def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | None = None) -> dict:
@@ -624,24 +647,31 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
         return {"written": [], "proposal": None}
     source = inputs[0]
     pages = [p for p in _model_pages(conn, store, source) if p.strip()]
+    # Refuse the whole step, including an unmatched opening or closing tag. A PDF page break can split a tag.
+    if any(private.marked(p) for p in pages) or private.marked("".join(p.strip() for p in pages)):
+        raise Refused("private_mark", 409)
     prompt = ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)
     if pages and generate is None:
         generate = model(conn)
     # Finish any slow local reads and model setup before the last check of the card and the owner's rights.
-    expected = {k: v for k, v in source.items() if k != "reading"}
-    if _reading(conn, store, source) != source["reading"] or _first_files(conn, ids, agent) != [expected]:
+    expected = {k: v for k, v in source.items() if k not in ("pdf", "last")}
+    if _uses_pdf(conn, store, source) != source["pdf"] \
+            or _first_files(conn, ids, agent, last=source["last"]) != [expected]:
         raise Refused("fill_changed", 409)
     if not pages:
         return {"written": [], "proposal": None}
-    fields = _asked(generate(prompt))
-    if _reading(conn, store, source) != source["reading"]:
+    try:
+        fields = _asked(generate(prompt))
+    except Exception:                                   # noqa: BLE001 — a client diagnostic can echo the prompt
+        raise Refused("agent_failed", 503) from None
+    if _uses_pdf(conn, store, source) != source["pdf"]:
         raise Refused("fill_changed", 409)
     # The model runs outside the transaction. Recheck under the locks used for a version and a card write.
     with rights.using(conn, rights.of(conn, agent)), rights.held(conn, agent):
         conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
         key = uuid.UUID(ids[0])
         records._lock(conn, "atom", key)
-        if _first_files(conn, ids, agent) != [expected]:
+        if _first_files(conn, ids, agent, last=source["last"]) != [expected]:
             raise Refused("fill_changed", 409)
         return _apply_answer(conn, store, key, fields, agent=agent)
 

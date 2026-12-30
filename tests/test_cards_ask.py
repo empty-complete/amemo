@@ -191,6 +191,91 @@ def _document(kb, store, version):
     return str(cards_fill.from_file(kb, store, version.object_id, version.n, agent=PERSON))
 
 
+def _reread(kb, digest, text, page=1):
+    with kb.transaction():
+        kb.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+        assert kb.execute("UPDATE object_text SET text = %s WHERE digest = %s AND page = %s",
+                          (text, digest, page)).rowcount == 1
+
+
+@pytest.mark.parametrize("kind", ["text", "ocr", "pdf", "split", "closing"])
+def test_private_pages_refuse_the_whole_step_without_exposing_the_text(
+        start, kb, store, tmp_path, monkeypatch, caplog, kind):
+    hidden = "fixture-hidden"
+    if kind == "text":
+        v = _text(kb, store, tmp_path / "note.txt", f"Plain < PriVaTe\n>{hidden}</private>")
+    else:
+        pages = ["First", f"<private>{hidden}", "Other", "Last"]
+        if kind == "split":
+            pages[1], pages[3] = "<pri", f"vate>{hidden}"
+        if kind == "closing":
+            pages[1], pages[3] = "Second", f"{hidden}</ private >"
+        path = tmp_path / "layer.pdf"
+        _pdf(path, pages)
+        v = objects.add_file(kb, store, path, agent=PERSON, text=False).version
+        if kind == "ocr":
+            monkeypatch.setattr(sources, "read_page", lambda file, n: (pages[n - 1], "ocr", len(pages)))
+            for n in range(1, 4):
+                assert scans.read_page(kb, store, v.object_id, v.n) == (n, 4)
+    card = _document(kb, store, v)
+    other = _text(kb, store, tmp_path / "other.txt", "No fallback")
+    assert cards_fill.second_file(kb, store, card, str(other.object_id), agent=PERSON)
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    plan = _preview(client, [card], 1)
+    for fields in ({"plan": plan}, {}):
+        response = client.post(URL, json={"cards": [card], "ask": True, **fields})
+        assert response.status_code == 409 and response.json()["code"] == "private_mark"
+        assert hidden not in response.text
+    assert asked == [] and hidden not in caplog.text
+
+
+@pytest.mark.parametrize("when", ["preview", "read", "answer"])
+def test_a_new_reading_of_the_same_page_is_not_the_confirmed_text(
+        start, kb, store, tmp_path, monkeypatch, when):
+    v = _text(kb, store, tmp_path / "paper.txt", "Agreed")
+    card = _document(kb, store, v)
+    asked = []
+    read = cards_fill._model_pages
+
+    def pages(*args):
+        result = read(*args)
+        if when == "read":
+            _reread(kb, v.digest, "<private>new reading")
+        return result
+
+    def generate(prompt):
+        asked.append(prompt)
+        if when == "answer":
+            _reread(kb, v.digest, "Corrected")
+        return '{"publisher":"Unrelated","title":"Do not propose"}'
+
+    monkeypatch.setattr(cards_fill, "_model_pages", pages)
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    client = start(person=True)
+    marker = _preview(client, [card], 1)
+    if when == "preview":
+        _reread(kb, v.digest, "More text, same page")
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": marker})
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == ([_prompt("Agreed")] if when == "answer" else [])
+    assert "publisher" not in cards_fill._card(kb, card)[2]["bib"]
+    assert not kb.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'agent'", (card,)).fetchone()
+
+
+def test_client_errors_do_not_echo_the_prompt(start, kb, store, tmp_path, monkeypatch, caplog):
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Fixture excerpt"))
+
+    def fail(prompt):
+        raise RuntimeError(prompt)
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: fail)
+    response = start(person=True).post(URL, json={"cards": [card], "ask": True})
+    assert response.status_code == 503 and response.json()["code"] == "agent_failed"
+    assert "Fixture excerpt" not in response.text + caplog.text
+
+
 def _swap(kb, store, card):
     atom, n, payload = cards_fill._card(kb, card)
     body = {k: v for k, v in payload.items() if k != "bib_by"}
@@ -235,13 +320,15 @@ def test_preview_rejects_a_different_file_or_permission_even_with_the_same_count
     assert asked == [_prompt(expected[change])]
 
 
-@pytest.mark.parametrize("change", ["add", "legacy_add", "version", "order", "deny", "revoke_restore", "same"])
+@pytest.mark.parametrize("change", [
+    "add", "legacy_add", "version", "order", "deny", "revoke_restore", "marked", "reread", "same",
+])
 def test_fill_resumes_only_confirmed_inputs_after_the_first_card(start, kb, store, tmp_path, monkeypatch, change):
     # Drive real job steps here, stopping during the first call, before the runner records its cursor.
     monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
     a = _document(kb, store, _text(kb, store, tmp_path / "a.txt", "Visible A"))
     path = tmp_path / "b.txt"
-    v = _text(kb, store, path, "Visible B")
+    v = _text(kb, store, path, "<private>Hidden B" if change == "marked" else "Visible B")
     added_later = change in ("add", "legacy_add")
     b = str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON)) if added_later \
         else _document(kb, store, v)
@@ -267,7 +354,7 @@ def test_fill_resumes_only_confirmed_inputs_after_the_first_card(start, kb, stor
     assert job["total"] == count
     params, = kb.execute("SELECT params FROM doc_job WHERE id = %s", (job["id"],)).fetchone()
     assert [i["card"] for i in params["inputs"]] == ([a] if added_later else [a, b])
-    assert "Visible" not in json.dumps(params) and ".txt" not in json.dumps(params)
+    assert all(word not in json.dumps(params) for word in ("Visible", "Hidden", ".txt"))
     ctx = SimpleNamespace(store=store)
     assert doc_jobs.tick(kb, ctx, budget=5)
     stopped = doc_jobs.view(kb)[0]
@@ -278,6 +365,8 @@ def test_fill_resumes_only_confirmed_inputs_after_the_first_card(start, kb, stor
         assert _text(kb, store, path, "Revised B").n == 2
     elif change == "order":
         _swap(kb, store, b)
+    elif change == "reread":
+        _reread(kb, v.digest, "<private>New reading")
     elif change in ("deny", "revoke_restore"):
         for mode in (["deny", "service"] if change == "revoke_restore" else ["deny"]):
             rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON),
