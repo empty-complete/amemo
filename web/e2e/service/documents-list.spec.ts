@@ -83,3 +83,37 @@ test("care buttons share a column until a phone needs the empty menu space", asy
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await see.evaluate(right)).toBe(await care.evaluate(right));
 });
+
+test("the question about a possible file follows the last word of the title on a phone", async ({ page }) => {
+  const label = "Прочность стекла при поперечном изгибе";
+  const offers = [{ id: "match", label, name: "Прочность.pdf · Книги" }];
+  await page.route("**/api/v1/documents/care", (route) =>
+    route.fulfill({
+      json: {
+        lines: [{ code: "not_found", count: 1 }],
+        filters: { drafts: 0, proposals: 0, copy: 0, removed: 0 },
+        checked_at: null,
+        partial: false,
+        due: false,
+        jobs: [{ id: "find", kind: "care_find", state: "done", result: { offers, left: 1 } }],
+      },
+    }),
+  );
+  await page.goto("./documents");
+  const offer = page.locator(".docs-offer");
+  await expect(offer).toContainText(`${label} – это он?`);
+  await page.evaluate(async () => void (await document.fonts.ready));
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const gap = await offer.locator("b").evaluate((title) => {
+      const lines = [...title.getClientRects()];
+      const last = lines.at(-1);
+      const question = title.nextElementSibling?.getClientRects()[0];
+      if (lines.length < 2 || !last || !question) throw new Error("Missing wrapped title or question");
+      return { x: question.left - last.right, y: Math.abs(question.top - last.top) };
+    });
+    expect(gap.y).toBeLessThan(3);
+    expect(gap.x).toBeGreaterThan(0);
+    expect(gap.x).toBeLessThan(8);
+  }
+});

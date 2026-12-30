@@ -389,6 +389,10 @@
   }
 }
 @container (max-width: 41.99rem) {
+  .docs-offer {
+    display: block;
+    text-wrap: balance;
+  }
   .docs-offer b {
     white-space: normal;
     overflow-wrap: anywhere;

@@ -220,7 +220,7 @@ export function Care({
             <div className="docs-task" key={offer.id}>
               <span>
                 <span className="docs-offer">
-                  <b data-tip="">{offer.label}</b>
+                  <b data-tip="">{offer.label}</b>{" "}
                   <span>
                     {t("docs.care.same")}
                     <InfoTip>{t("docs.care.info.same")}</InfoTip>
