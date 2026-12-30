@@ -175,3 +175,12 @@
   min-width: 0;
   flex: 1 1 14rem;
 }
+.moved__signed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.moved__signed > svg {
+  color: var(--success);
+}

@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { aboutApi, refreshTeam } from "../../../api/queries/team";
+import { Icon } from "../../../ui/icons";
 import { useCopy } from "../../../ui/useCopy";
 import { IDENTITY, keyError, withWindow } from "../../settings/identity/api";
 import { Group, PageRow, Row } from "../../settings/Row";
@@ -94,6 +95,7 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
   const [failure, setFailure] = useState("");
   const [made, setMade] = useState<{ statement: string; put: boolean } | null>(null);
   if (!owner || !me.data?.id || me.data.id !== owner) return null;
+  const address = url.trim();
   const locked = me.data.key?.state === "locked";
   const sign = async () => {
     setBusy(true);
@@ -101,7 +103,7 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
     try {
       setMade(
         await withWindow("moved", (win) =>
-          aboutApi.signMoved(crystal, url.trim(), win, locked ? password : undefined),
+          aboutApi.signMoved(crystal, address, win, locked ? password : undefined),
         ),
       );
       setPassword("");
@@ -119,7 +121,7 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
           className="setblock"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!busy && !made?.put && url.trim() && (!locked || password)) void sign();
+            if (!busy && !made?.put && address && (!locked || password)) void sign();
           }}
         >
           {!made && (
@@ -151,7 +153,15 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
             </Row>
           )}
           {made?.put ? (
-            <Row label={t("about.done")} />
+            <Row
+              label={
+                <span className="moved__signed" role="status">
+                  <bdi dir="ltr">{address}</bdi>
+                  <Icon name="check" />
+                  <span className="sr-only">{t("about.done")}</span>
+                </span>
+              }
+            />
           ) : made ? (
             <>
               <Row label={t("about.no_link")} fault={failure}>
@@ -176,7 +186,7 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
                 size="sm"
                 type="submit"
                 isPending={busy}
-                isDisabled={!url.trim() || (locked && !password)}
+                isDisabled={!address || (locked && !password)}
               >
                 {t("about.sign")}
               </Button>
