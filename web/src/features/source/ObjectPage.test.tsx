@@ -143,6 +143,21 @@ test("«Скопировать путь» пишет в буфер и говор
   await waitFor(() => expect(screen.getByText("Путь скопирован")).toBeInTheDocument());
 });
 
+test("the attached file shows its own name and Copy path keeps the original location", async () => {
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const name = "Копия руководства.pdf";
+  const copy = { ...objects[MANUAL], original_name: name };
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(copy)));
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  const file = await screen.findByRole("button", { name });
+  expect(within(file).getByText(name)).toBeVisible();
+  expect(file).not.toHaveAttribute("data-tip", copy.logical_paths[0]);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Скопировать путь" }));
+  expect(write).toHaveBeenCalledWith(copy.logical_paths[0]);
+});
+
 test("agent access is a menu tick and sends only the permission", async () => {
   const sent: unknown[] = [];
   const versions = objects[MANUAL].versions.map((v) => ({ ...v, digest: null }));
@@ -154,8 +169,7 @@ test("agent access is a menu tick and sends only the permission", async () => {
     }),
   );
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
-  const file = await screen.findByRole("button", { name: objects[MANUAL].original_name });
-  expect(file).toHaveAttribute("data-tip", objects[MANUAL].logical_paths[0]);
+  expect(await screen.findByRole("button", { name: objects[MANUAL].original_name })).toBeVisible();
   expect(screen.queryByText("Для агентов")).toBeNull();
   await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
   const agents = await screen.findByRole("menuitem", { name: "Для агентов" });
