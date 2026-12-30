@@ -107,7 +107,7 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
   return (
     <MenuTrigger>
-      <Button size="sm" variant="outline">
+      <Button className="people__merge" size="sm" variant="outline">
         {t("people.one")}
       </Button>
       <Popover className="palette ctxmenu" placement="bottom start">
