@@ -445,6 +445,22 @@ def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
     assert sync.within(bare, 1.0) is bare
 
 
+@pytest.mark.parametrize("body", [{}, {"tokens": None}, {"tokens": {}}, {"tokens": ""}, {"tokens": []}])
+def test_only_an_actual_empty_list_confirms_that_no_token_is_left(body):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def request(method, path, **kwargs):
+        calls.append((method, path))
+        return SimpleNamespace(status=200, json=lambda: body)
+
+    result = person_keys._close_there(_Conn(), SimpleNamespace(id=uuid.uuid4()), "K" * 43,
+                                      SimpleNamespace(request=request))
+    assert result is (body == {"tokens": []})
+    assert calls == [("GET", "/api/v1/team/tokens")]
+
+
 def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
     """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
     «Отозвать» отвечает «закройте на его сервере», а не «закрыто»; свой токен (current) не закрывается."""

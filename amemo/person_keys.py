@@ -1284,9 +1284,9 @@ def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     «закройте там». Нет связи — TransportError. transport не дан — нажатие человека (_way)."""
     transport = transport or _way(conn, remote)
     got = _call(transport, "GET", "/api/v1/team/tokens", silent=False)
-    if got is None:
+    if not isinstance(got, dict) or not isinstance(got.get("tokens"), list):
         return False
-    tokens = [t for t in got.get("tokens") or [] if not t.get("revoked_at") and not t.get("current")]
+    tokens = [t for t in got["tokens"] if not t.get("revoked_at") and not t.get("current")]
     picked = {t["id"] for t in tokens if t.get("key") == key}
     grew = True
     while grew:
