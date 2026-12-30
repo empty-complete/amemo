@@ -191,10 +191,25 @@ test("planning a fill names both destinations and cancellation sends nothing", a
   const user = userEvent.setup();
   await renderWithApp(<CardAction cards={cards} action="fill" close={close} done={() => {}} />);
   expect(await screen.findByText(/doi\.org/)).toBeInTheDocument();
-  expect(screen.getByText("Первые две страницы и последняя из 1 файла уйдут модели.")).toBeInTheDocument();
+  expect(screen.getByText("Модели уйдут первые две страницы файла и последняя.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Отмена" }));
   expect(close).toHaveBeenCalledOnce();
   expect(requests).toEqual([{ cards }, { cards }]);
+});
+
+test.each([
+  [3, "3 файлов"],
+  [11, "11 файлов"],
+  [21, "21 файла"],
+] as const)("the fill plan names the pages of each of %i files", async (files, phrase) => {
+  const cards = Array.from({ length: files + 1 }, (_, i) => row(i).id);
+  server.use(
+    http.post("*/api/v1/documents/lookup", () => HttpResponse.json({ cards: cards.length, recipients: [] })),
+    http.post("*/api/v1/documents/fill", () => HttpResponse.json({ files })),
+  );
+  await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={() => {}} />);
+  const text = `Из каждого из ${phrase} модели уйдут первые две страницы и последняя.`;
+  expect(await screen.findByText(text)).toBeVisible();
 });
 
 test.each([41, 500])("catalogue lookup still takes %i cards without sending pages", async (count) => {

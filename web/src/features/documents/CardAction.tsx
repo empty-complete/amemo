@@ -100,7 +100,9 @@ export function CardAction({ cards, action, close, done }: Props) {
       {cataloguesOnly && !tooMany && <p>{t("docs.page.fill_limit")}</p>}
       {!send && !tooMany && plan.isPending && <RegionState state="loading" />}
       {accepted && <p role="status">{t("docs.page.filling", { count })}</p>}
-      {!accepted && files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}
+      {!accepted && files > 0 && (
+        <p>{files === 1 ? t("docs.page.single_file") : t("docs.page.pages", { count: files })}</p>
+      )}
       {recipients.map((r) => (
         <p key={r.to}>{recipientLine(t, r, false)}</p>
       ))}
