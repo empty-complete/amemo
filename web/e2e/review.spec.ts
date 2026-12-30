@@ -354,6 +354,55 @@ for (const lang of ["ru", "en"] as const) {
       });
     }
 
+    test("a refused question reflows in both directions after a retry", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("./news?needs=two_values&refuse=yes");
+      const row = page.locator('[data-question^="two_values:"]');
+      const key = await row.getAttribute("data-question");
+      const choices = row.locator(":scope > .need-actions button");
+      const alert = row.getByRole("alert");
+      const facts = row.locator(".need-fact > [data-name]");
+      const cite = row.locator(".news-cite");
+      const short = cite.locator(".news-fit:not([data-cut]) > :first-child");
+      const pageNumber = cite.locator(".news-page-number");
+      await expectRefusal(page, key, choices.first(), "left");
+      await expect(alert).toHaveText(failed);
+      await page.evaluate(async () => void (await document.fonts.ready));
+      const height = () => row.evaluate((el) => el.getBoundingClientRect().height);
+      const wide = await height();
+      for (const width of [1024, 360, 390, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        if (width === 360) {
+          await expectValueSpacing(row);
+          await expectReadable(short);
+          await page.waitForTimeout(450); // guard.ts holds a press for 400 ms
+          await expectRefusal(page, key, choices.last(), "right");
+        }
+        await expect(alert).toHaveText(failed);
+        await expectReadable(alert);
+        await expect(row).not.toHaveAttribute("data-done", "true");
+        await expect(choices).toHaveText([`12 ${unit}`, `15 ${unit}`]);
+        await expect(facts).toHaveCount(2);
+        await expectReadable(facts.first());
+        await expectReadable(facts.last());
+        await expect(cite).toBeInViewport({ ratio: 0.99 });
+        await expect(cite).toHaveAccessibleName(`Паспорт канатной дороги ${number}`);
+        await expect(pageNumber).toHaveText(number);
+        await expectReadable(pageNumber);
+        if (width < 1440) {
+          await expect(short).toHaveText("Паспорт…,");
+          await expectReadable(short);
+        } else {
+          await expect(cite.locator(".news-short")).toBeHidden();
+          await expect.poll(height).toBeCloseTo(wide, 0);
+        }
+        if (width <= 390) {
+          await expectValueSpacing(row);
+          await citationTarget(cite, 44);
+        }
+      }
+    });
+
     for (const compare of [false, true]) {
       test(`retry in the open document from ${compare ? "the comparison" : "the list"}`, async ({ page }) => {
         await page.setViewportSize({ width: 360, height: 844 });
@@ -414,21 +463,6 @@ for (const lang of ["ru", "en"] as const) {
     }
   });
 }
-
-test("a refusal on a wide sheet leaves room for both values when the sheet narrows", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("./news?needs=two_values&refuse=yes");
-  const row = page.locator('[data-question^="two_values:"]');
-  await row.locator(".need-actions button").first().click();
-  await expect(row.getByRole("alert")).toHaveText("Не получилось");
-  await page.setViewportSize({ width: 360, height: 844 });
-  await expectReadable(row.getByRole("alert"));
-  await expect(row.locator(".news-cite")).toBeInViewport({ ratio: 0.99 });
-  const facts = row.locator(".need-fact > [data-name]");
-  await expect(facts).toHaveCount(2);
-  await expectReadable(facts.first());
-  await expectReadable(facts.last());
-});
 
 test("the remaining file count follows the visible names on resize", async ({ page }) => {
   await page.goto("./news?needs=crowded");

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
@@ -264,6 +264,12 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   // A pair with a citation takes one line on a wide sheet and two on a phone. Keep its error
   // outside the pair so neither a retry nor a change of width can clip the second choice.
   const citedValues = !inside && !group && v.facts.some((fact) => fact.as === "value" && fact.place);
+  useLayoutEffect(() => {
+    // Keep the row still during the press, but a failed retry must not pin the phone layout on a wide sheet.
+    if (!citedValues || !guard.error) return;
+    box.current?.style.removeProperty("--question");
+    box.current?.style.removeProperty("min-height");
+  }, [citedValues, guard.error]);
   const lock = () => {
     const el = box.current;
     if (!el) return;
