@@ -180,17 +180,17 @@ test("a busy catalogue can be retried without an offline warning", async () => {
   await renderWithApp(<DocumentsPage />);
   await screen.findByText("Файлы останутся на своём месте");
   await user.click(screen.getByRole("button", { name: "Добавить" }));
-  await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
-  await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
+  await user.click(await screen.findByRole("menuitem", { name: "По ссылке, DOI или ISBN…" }));
+  await user.type(await screen.findByLabelText("Ссылка, DOI или ISBN"), "10.1234/abc");
   await user.click(screen.getByRole("button", { name: "Найти" }));
   expect(await screen.findByText("Сервис занят")).toBeVisible();
-  expect(screen.getByLabelText("Ссылка или DOI")).toHaveAccessibleDescription("Сервис занят");
+  expect(screen.getByLabelText("Ссылка, DOI или ISBN")).toHaveAccessibleDescription("Сервис занят");
   expect(screen.queryByText("Найти работу можно только через сеть.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Повторить" }));
   expect(await screen.findByRole("link", { name: "Открыть" })).toBeVisible();
 });
 
-test("the DOI window finds before adding and never adds an existing card", async () => {
+test.each(["10.1234/abc", "978-0-00-000000-2"])("preview %s only on Find and never add twice", async (id) => {
   mock([]);
   const asked: unknown[] = [];
   server.use(
@@ -203,13 +203,13 @@ test("the DOI window finds before adding and never adds an existing card", async
   await renderWithApp(<DocumentsPage />);
   await screen.findByText("Файлы останутся на своём месте");
   await user.click(screen.getByRole("button", { name: "Добавить" }));
-  await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
-  await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
+  await user.click(await screen.findByRole("menuitem", { name: "По ссылке, DOI или ISBN…" }));
+  await user.type(await screen.findByLabelText("Ссылка, DOI или ISBN"), id);
   expect(asked).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Найти" }));
   expect(await screen.findByRole("link", { name: "Открыть" })).toBeInTheDocument();
   expect(screen.getByRole("dialog", { name: "Уже есть" })).toHaveTextContent(ROW.label);
-  expect(asked).toEqual([{ identifier: "10.1234/abc", preview: true }]);
+  expect(asked).toEqual([{ identifier: id, preview: true }]);
 });
 
 test("the lookup wheel stays in Find and a reference becomes a title with publication details", async () => {
@@ -234,8 +234,8 @@ test("the lookup wheel stays in Find and a reference becomes a title with public
   await renderWithApp(<DocumentsPage />);
   await screen.findByText("Файлы останутся на своём месте");
   await user.click(screen.getByRole("button", { name: "Добавить" }));
-  await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
-  await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
+  await user.click(await screen.findByRole("menuitem", { name: "По ссылке, DOI или ISBN…" }));
+  await user.type(await screen.findByLabelText("Ссылка, DOI или ISBN"), "10.1234/abc");
   const find = screen.getByRole("button", { name: "Найти" });
   await user.click(find);
   await waitFor(() => expect(find.querySelector(".setwheel")).toBeInTheDocument());

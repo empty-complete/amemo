@@ -127,7 +127,7 @@ export function AddDocument({ onImport, onFolder }: Props) {
         deeds={[
           { id: "files", label: t("docs.page.files"), run: () => void pick("files") },
           { id: "folder", label: t("docs.page.folder"), run: () => void pick("folder") },
-          { id: "link", label: t("docs.page.link"), run: () => open("link") },
+          { id: "docs-add-link", label: t("docs.page.link"), run: () => open("link") },
           { id: "import", label: t("docs.page.import"), run: () => list.current?.click() },
         ]}
       />

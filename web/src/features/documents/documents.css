@@ -68,6 +68,16 @@
 .docs-add__plus {
   display: none;
 }
+/* StepMenu renders in a portal. Scope the sizing to the key of the Add document item. */
+.palette.stepmenu:has(.stepmenu__row[data-key="docs-add-link"]) {
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--s-md));
+}
+.stepmenu__row[data-key="docs-add-link"] .palette__label {
+  flex-basis: auto;
+  display: block;
+  white-space: normal;
+}
 @container (width > 26rem) {
   .docs-page__head > .pillbtn,
   .docs-task > .button {
@@ -87,6 +97,19 @@
     min-height: 2.75rem;
     padding-inline: 0;
     justify-content: center;
+  }
+}
+@container (max-width: 17.5rem) {
+  .docs-page__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: end;
+  }
+  .docs-page__head h1 {
+    grid-column: 1 / -1;
+    justify-self: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 .docs-empty,

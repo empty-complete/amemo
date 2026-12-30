@@ -27,9 +27,9 @@ test("documents of any kind in one list: search, a link without a file, «Соз
   await page.goto("./documents");
   for (const file of [letter, catalogue]) await addByPath(page, file);
   await page.getByRole("button", { name: "Добавить" }).click();
-  await page.getByRole("menuitem", { name: "По ссылке или DOI…" }).click();
+  await page.getByRole("menuitem", { name: "По ссылке, DOI или ISBN…" }).click();
   const dialog = page.getByRole("dialog", { name: "Добавить документ" });
-  await dialog.getByLabel("Ссылка или DOI").fill("https://example.org/wind");
+  await dialog.getByLabel("Ссылка, DOI или ISBN").fill("https://example.org/wind");
   await dialog.getByRole("button", { name: "Найти" }).click();
   await dialog.getByRole("button", { name: "Добавить" }).click();
   await expect(page.locator(".docs-row", { hasText: "example.org/wind" })).toContainText("Без файла");
