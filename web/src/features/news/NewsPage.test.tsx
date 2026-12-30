@@ -6,7 +6,7 @@ import { autobackupMock } from "../../mocks/autobackup";
 import { problem } from "../../mocks/documents";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { keyMock } from "../../mocks/keys";
-import { samples } from "../../mocks/needSamples";
+import { id, samples } from "../../mocks/needSamples";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
@@ -403,6 +403,62 @@ test.each(["list", "comparison"])("the changed value moves focus off the %s answ
     await user.keyboard("{Enter}");
     expect(needsMock.gone.size).toBe(0);
   } finally {
+    phone.restore();
+  }
+});
+
+test.each(["profile", "answer"])("settings return to the %s after a revision", async (opener) => {
+  needsMock.show("two_values");
+  const row = needsMock.rows[0] as Need;
+  needsMock.rows = [row, { ...row, key: `two_values:${id(1234)}` }];
+  const phone = phoneWindow();
+  const settings = document.createElement("div");
+  settings.className = "modal-overlay";
+  settings.tabIndex = -1;
+  try {
+    const user = userEvent.setup();
+    const { client } = await renderWithApp(
+      <>
+        <button type="button">Profile</button>
+        <NewsPage />
+      </>,
+      "/news",
+    );
+    const profile = screen.getByRole("button", { name: "Profile" });
+    const sheets = await screen.findAllByRole("listitem");
+    const [first, second] = sheets;
+    if (!first || !second) throw new Error("Missing questions");
+    const title = within(first).getByRole("link");
+    const answer = within(second).getByRole("button", { name: /^12 м\/с,/ });
+    const back = opener === "profile" ? profile : answer;
+    back.focus();
+    document.body.append(settings);
+    settings.focus();
+    for (const sheet of sheets) sheet.setAttribute("inert", "");
+    needsMock.rows = needsMock.rows.map((item) => ({ ...item, key: `${item.key}.22222222` }));
+    await act(() => client.refetchQueries({ queryKey: ["needs"] }));
+    const notices = await screen.findAllByRole("alert", { hidden: true });
+    expect(notices).toHaveLength(2);
+    expect(settings).toHaveFocus();
+    await act(() => settings.remove());
+    await act(() => {
+      for (const sheet of sheets) sheet.removeAttribute("inert");
+    });
+    expect(document.activeElement).toBe(document.body);
+    back.focus();
+    if (opener === "profile") {
+      expect(profile).toHaveFocus();
+      await user.tab();
+      expect(title).toHaveFocus();
+    } else {
+      expect(notices[1]).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(needsMock.gone.size).toBe(0);
+      title.focus();
+      expect(title).toHaveFocus();
+    }
+  } finally {
+    settings.remove();
     phone.restore();
   }
 });

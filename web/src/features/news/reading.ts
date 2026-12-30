@@ -51,7 +51,7 @@ export function useReading(
   const inDocument = useDocumentFooter(!!doc);
   const revised = change && change.key === key ? change.message : "";
   const wasRetry = useRef(false);
-  const focus = useRef<"notice" | HTMLElement | null>(null);
+  const focus = useRef<"notice" | "restore" | HTMLElement | null>(null);
   useLayoutEffect(() => {
     const old = previous.current;
     previous.current = key;
@@ -72,30 +72,38 @@ export function useReading(
     const area = sheet.querySelector(".news-document footer") ?? sheet;
     const notice = area.querySelector<HTMLElement>(retry ? "[data-reload] button" : ".need-error");
     // On dismissal the citation may be gone. The sheet's notice exists only after the panel unmounts.
-    if (pending !== "notice") {
+    if (typeof pending !== "string") {
       focus.current = null;
       const fallback = notice ?? sheet.querySelector<HTMLElement>("h1") ?? sheet;
       if (activeSheet(sheet)) (sheet.contains(pending) ? pending : fallback).focus();
       return;
     }
     if (!notice) return;
-    // Move off the old answer before another Enter can choose a newly displayed value.
+    // Settings can leave focus on the body briefly before restoring the opener. Only the
+    // question that receives that focus should move it off the old answer before Enter.
     const review = () => {
-      if (focus.current !== "notice" || !activeSheet(sheet)) return;
+      const request = focus.current;
+      if (typeof request !== "string") return;
+      if (covered()) {
+        focus.current = "restore";
+        return;
+      }
+      const active = document.activeElement;
+      if (sheet.closest("[inert]") || active?.closest("[inert]")) return;
+      if (active === document.body) {
+        if (request === "restore") return;
+      } else if (!sheet.contains(active)) {
+        focus.current = null;
+        return;
+      }
+      if (!document.hasFocus() || document.hidden) return;
       focus.current = null;
       notice.focus();
-      if (document.activeElement !== notice) focus.current = "notice";
+      if (document.activeElement !== notice) focus.current = request;
     };
-    // Settings may still be leaving when the page redraws. Keep the notice pending until the
-    // window and the question are both active, including restoration of the old answer.
-    const active = document.activeElement;
-    const overlay = covered() || sheet.closest("[inert]");
-    if (!overlay && active !== document.body && !sheet.contains(active)) {
-      focus.current = null;
-      return;
-    }
     review();
     if (!focus.current) return;
+    const overlay = covered() || sheet.closest("[inert]") || document.activeElement?.closest("[inert]");
     const observer = overlay ? new MutationObserver(review) : undefined;
     observer?.observe(document.body, {
       childList: true,
@@ -103,12 +111,12 @@ export function useReading(
       attributes: true,
       attributeFilter: ["inert"],
     });
-    sheet.addEventListener("focusin", review);
+    document.addEventListener("focusin", review);
     window.addEventListener("focus", review);
     document.addEventListener("visibilitychange", review);
     return () => {
       observer?.disconnect();
-      sheet.removeEventListener("focusin", review);
+      document.removeEventListener("focusin", review);
       window.removeEventListener("focus", review);
       document.removeEventListener("visibilitychange", review);
     };
