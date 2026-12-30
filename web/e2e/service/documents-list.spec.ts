@@ -448,11 +448,12 @@ test("the desktop list adapts to the sheet width and keeps both header actions",
 });
 
 async function openRemoved(page: Page, items: Record<string, unknown>[]) {
+  await page.route("**/api/v1/documents/jobs", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/v1/documents/care", (route) =>
     route.fulfill({
       json: {
         lines: [],
-        filters: { drafts: 0, proposals: 0, copy: 0, removed: items.length },
+        filters: { all: 0, drafts: 0, proposals: 0, copy: 0, removed: items.length },
         checked_at: null,
         partial: false,
         due: false,
@@ -461,15 +462,23 @@ async function openRemoved(page: Page, items: Record<string, unknown>[]) {
     }),
   );
   await page.route(
-    (url) => url.pathname === "/api/v1/documents" && url.searchParams.get("filter") === "removed",
-    (route) => route.fulfill({ json: { items, cursor: null, no_card: 0 } }),
+    (url) => url.pathname === "/api/v1/documents",
+    (route) => {
+      const removed = new URL(route.request().url()).searchParams.get("filter") === "removed";
+      return route.fulfill({ json: { items: removed ? items : [], cursor: null, no_card: 0 } });
+    },
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./documents");
-  await page.locator(".docs-filters__small button").first().click();
-  await page.getByRole("option", { name: /Убранные/ }).click();
+  const filter = page.locator(".docs-filters__small");
+  await expect(filter.locator(".uisel__value")).toHaveText("Все 0");
+  await filter.locator(".uisel__field").click();
+  const removed = `Убранные ${items.length}`;
+  await page.getByRole("listbox").getByRole("option", { name: removed, exact: true }).click();
+  await expect(filter.locator(".uisel__value")).toHaveText(removed);
   const rows = page.locator(".docs-row[data-removed]");
   await expect(rows).toHaveCount(items.length);
+  await expect(rows.getByRole("button", { name: "Вернуть", exact: true })).toHaveCount(items.length);
   await page.evaluate(async () => void (await document.fonts.ready));
   return rows;
 }
@@ -498,6 +507,13 @@ test("removed rows keep the byline between the title and file state on a phone",
       els.map((el) => Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight))),
     );
     expect(lines).toEqual([2, 1, 2, 2, 1, 1]);
+    for (const row of await rows.all()) {
+      const positions = await row
+        .locator(".docs-row__label, .docs-row__by, .docs-row__state")
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+      expect(positions).toHaveLength(3);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    }
     await expect(rows.first().locator(".docs-row__state")).toHaveCSS("-webkit-line-clamp", "2");
     await expect(rows.last().locator(".docs-row__label")).toHaveCSS("-webkit-line-clamp", "2");
     const by = rows.last().locator(".docs-row__by");
