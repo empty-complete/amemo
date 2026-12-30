@@ -15,7 +15,8 @@ import { folderOf } from "../documents/folderOf";
 import { useLook } from "../documents/useLook";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
 import { fileKind, useSheetNames } from "../source/kind";
-import { findQuote, normalize } from "../source/quote";
+import { findQuote, normalize, type Pos } from "../source/quote";
+import type { PickText } from "../source/Selection";
 import { SheetPreview } from "../source/SheetPreview";
 import { fileType } from "../source/SourcePanel";
 import { TextFragment } from "../source/TextFragment";
@@ -141,7 +142,7 @@ export function SourcePicker({
   const [suffix, setSuffix] = useState("");
   const [quote, setQuote] = useState("");
   const [canSelect, setCanSelect] = useState(false);
-  const selection = useRef<{ text: string; spans: string[] } | null>(null);
+  const [selection, setSelection] = useState<{ text: string; spans: string[]; anchor?: Pos }>();
   const [place, setPlace] = useState<{ type: string; value: string }[]>([]);
   const [type, setType] = useState<ObjectType | undefined>(undefined);
   const list = useInfiniteQuery({ ...q.objectPages(text, type), enabled: open && !chosen });
@@ -182,7 +183,7 @@ export function SourcePicker({
     setSuffix("");
     setQuote("");
     setCanSelect(false);
-    selection.current = null;
+    setSelection(undefined);
     setPlace([]);
     setPage(1);
     setSlide(1);
@@ -201,17 +202,19 @@ export function SourcePicker({
     version === latest ? obj?.sheets : undefined,
   );
   const hint = <p className="muted pick__hint">{t("pick.select_hint")}</p>;
-  const pdfQuote = (text: string, n: number, spans: string[]) => {
+  const pdfQuote: PickText = (text, n, spans, anchor) => {
     // При прокрутке дальний лист освобождается. Для правки храним только текст листа выделения.
-    selection.current = { text, spans };
+    setSelection({ text, spans, anchor });
     setQuote(text);
     setPlace([{ type: "page", value: String(n) }]);
   };
   const changeQuote = (text: string) => {
     setQuote(text);
-    const picked = selection.current;
-    if (picked && (!smallEdit(picked.text, text) || !findQuote(picked.spans, text))) {
-      selection.current = null;
+    if (
+      selection &&
+      (!smallEdit(selection.text, text) || !findQuote(selection.spans, text, undefined, selection.anchor))
+    ) {
+      setSelection(undefined);
       setPlace([]);
     }
   };
@@ -413,6 +416,7 @@ export function SourcePicker({
                   url={contentUrl(obj.id, version.n)}
                   page={1}
                   quotePage={quotePage}
+                  quoteAnchor={selection?.anchor}
                   onPage={setPage}
                   quotes={quote ? [quote] : []}
                   onSelectText={pdfQuote}

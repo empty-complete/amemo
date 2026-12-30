@@ -31,8 +31,8 @@ import {
   pickerLeft,
   quoteLeft,
 } from "./pdfFit";
-import { findQuote } from "./quote";
-import { type Picked, Selection, usePickerSelection } from "./Selection";
+import { findQuote, type Pos } from "./quote";
+import { type Picked, type PickText, Selection, usePickerSelection } from "./Selection";
 import "../record/i18n/load";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -75,6 +75,7 @@ function Sheet({
   onSize,
   root,
   quotes,
+  anchor,
   onMarked,
   onText,
   picker,
@@ -89,6 +90,7 @@ function Sheet({
   onSize: (n: number, size: PageSize) => void;
   root: HTMLElement | null;
   quotes: string[];
+  anchor?: Pos;
   onMarked?: Mark;
   onText: (n: number, hasText: boolean) => void;
   picker: boolean;
@@ -156,7 +158,9 @@ function Sheet({
       const text = new TextLayer({ textContentSource: content, container: layer, viewport });
       await Promise.all([render.promise, text.render()]);
       if (cancelled) return;
-      const els = text.textDivs as HTMLElement[];
+      const els = picker
+        ? [...layer.querySelectorAll<HTMLElement>("span:not(.markedContent)")]
+        : (text.textDivs as HTMLElement[]);
       const hasText = els.some((el) => !!el.textContent?.trim());
       onText(n, hasText);
       setSpans(els);
@@ -171,7 +175,7 @@ function Sheet({
       // далеко от видимой области холст освобождается, место под страницу остаётся
       el.replaceChildren();
     };
-  }, [near, doc, n, drawWidth, readZoom, onSize, onText]);
+  }, [near, doc, n, drawWidth, readZoom, onSize, onText, picker]);
 
   // Выделение меняет только разметку текста. Прокрутка не трогает ни текст, ни холст.
   const key = quotes.join("\n");
@@ -181,7 +185,7 @@ function Sheet({
     const words = spans.map((el) => el.textContent ?? "");
     let first: HTMLElement | null = null;
     for (const quote of quotes) {
-      const r = findQuote(words, quote);
+      const r = findQuote(words, quote, undefined, anchor);
       if (r) first ??= markRange(spans, r.start, r.end);
     }
     onMarked(first);
@@ -192,7 +196,7 @@ function Sheet({
       });
       onMarked(undefined);
     };
-  }, [spans, key, onMarked]);
+  }, [spans, key, anchor, onMarked]);
 
   const page = (
     <div
@@ -227,6 +231,7 @@ export default function PdfPage({
   page,
   quotes,
   quotePage,
+  quoteAnchor,
   onSelectText,
   onSelectable,
   onPage,
@@ -242,8 +247,10 @@ export default function PdfPage({
   quotes: string[];
   /** В выборе источника цитата остаётся на странице, где её взяли. */
   quotePage?: number;
+  /** Только для текущего выбора. При повторе слов сохраняем выбранную колонку. */
+  quoteAnchor?: Pos;
   /** Выделение в слое текста — цитата для «+ Источник». */
-  onSelectText?: (text: string, page: number, spans: string[]) => void;
+  onSelectText?: PickText;
   /** Подсказка у поля цитаты нужна только на странице с текстом. */
   onSelectable?: (available: boolean) => void;
   onPage?: (page: number) => void;
@@ -265,6 +272,7 @@ export default function PdfPage({
   const [layout, setLayout] = useState<Layout>({ widest: 0, sizes: new Map() });
   const position = useRef<Position | null>(null);
   const quoteX = useRef<number | undefined>(undefined);
+  const previousQuote = useRef("");
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [selectable, setSelectable] = useState<Set<number>>(() => new Set());
@@ -331,9 +339,15 @@ export default function PdfPage({
 
   const pages = doc?.numPages ?? 0;
   const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
-  const held = usePickerSelection(root, onSelectText, { target: quotePage ?? initial, quotes });
+  const held = usePickerSelection(root, onSelectText, {
+    target: quotePage ?? initial,
+    quotes,
+    anchor: quoteAnchor,
+  });
   const target = held?.target ?? quotePage ?? initial;
   const marked = held?.quotes ?? quotes;
+  const anchor = held ? held.anchor : quoteAnchor;
+  const quoteKey = onSelectText ? JSON.stringify([target, anchor, marked]) : "";
   const room = Math.max(1, width - 16);
   const magnify = zoom ? 1.5 : 1;
   const paper = base?.w ?? 1;
@@ -360,6 +374,10 @@ export default function PdfPage({
   }, [doc, initial, toPage]);
 
   useLayoutEffect(() => {
+    if (previousQuote.current !== quoteKey) {
+      previousQuote.current = quoteKey;
+      quoteX.current = undefined;
+    }
     const el = view.current;
     const sheet = el?.querySelector<HTMLElement>(`[data-page="${current}"]`);
     if (!el || !sheet) return;
@@ -399,7 +417,7 @@ export default function PdfPage({
       const gap = Math.max(0, (el.clientWidth - size.read * scale) / 2);
       el.scrollLeft = left + size.left * scale - gap;
     }
-  }, [current, layout, scale, zoom, panel, picker, target]);
+  }, [current, layout, scale, zoom, panel, picker, target, quoteKey]);
 
   const onText = useCallback((n: number, hasText: boolean) => {
     setSelectable((seen) => {
@@ -425,11 +443,17 @@ export default function PdfPage({
       if (sheet && view.current) {
         const rect = sheet.getBoundingClientRect();
         if (!rect.width) return;
-        quoteX.current = (found.getBoundingClientRect().left - rect.left) / rect.width;
-        if (!picker && (zoom || panel)) view.current.scrollLeft = quoteLeft(sheet, quoteX.current);
+        const x = found.getBoundingClientRect().left;
+        quoteX.current = (x - rect.left) / rect.width;
+        const box = view.current.getBoundingClientRect();
+        const outside =
+          picker && anchor && position.current?.n === target && (x < box.left || x >= box.right);
+        if (outside || (!picker && (zoom || panel))) {
+          view.current.scrollLeft = quoteLeft(sheet, quoteX.current);
+        }
       }
     },
-    [marked.length, zoom, picker, panel],
+    [marked.length, zoom, picker, panel, anchor, target],
   );
 
   const onScroll = () => {
@@ -611,6 +635,7 @@ export default function PdfPage({
                 picker={picker}
                 onReady={picker && n === current ? setReady : undefined}
                 quotes={n === target ? marked : []}
+                anchor={n === target ? anchor : undefined}
                 onText={onText}
                 onMarked={n === target ? onMarked : undefined}
               />

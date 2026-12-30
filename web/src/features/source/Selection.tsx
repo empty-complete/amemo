@@ -4,6 +4,7 @@
 import { Button } from "@heroui/react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { Pos } from "./quote";
 import "../documents/i18n/load";
 
 export interface Picked {
@@ -23,13 +24,31 @@ export function picked(root: HTMLElement | null, sel: Selection | null): Picked 
   return Number.isInteger(page) && page > 0 ? { text, page } : null;
 }
 
-type Marks = { target: number; quotes: string[] };
+type Marks = { target: number; quotes: string[]; anchor?: Pos };
+export type PickText = (text: string, page: number, spans: string[], anchor?: Pos) => void;
+
+/** Учитываем только текст реальных узлов слоя, в том числе внутри уже поставленной отметки.
+ * Range в обратном выделении тоже начинается с более ранней границы. */
+function startOf(layer: HTMLElement, spans: string[], range: Range): Pos | undefined {
+  if (!layer.contains(range.startContainer)) return;
+  const before = document.createRange();
+  before.selectNodeContents(layer);
+  before.setEnd(range.startContainer, range.startOffset);
+  let offset = before.toString().length;
+  for (const [span, line] of spans.entries()) {
+    if (offset < line.length) {
+      const start = line.slice(offset).search(/\S/);
+      if (start >= 0) return { span, offset: offset + start };
+    }
+    offset = Math.max(0, offset - line.length);
+  }
+}
 
 /** В выборе источника текст попадает в поле сразу. Пока за ручку тянут, оставляем прежние узлы
  * слоя текста на месте: оборачивание слова в mark оборвало бы выделение браузера. */
 export function usePickerSelection(
   root: HTMLElement | null,
-  onSelect: ((text: string, page: number, spans: string[]) => void) | undefined,
+  onSelect: PickText | undefined,
   marks: Marks,
 ) {
   const [held, setHeld] = useState<Marks>();
@@ -39,7 +58,7 @@ export function usePickerSelection(
   useEffect(() => {
     if (!root || !enabled) return;
     let touch = false;
-    let last: Picked | null = null;
+    let last: (Picked & { anchor?: Pos }) | null = null;
     const read = () => {
       const sel = window.getSelection();
       const inside = sel?.rangeCount && root.contains(sel.getRangeAt(0).commonAncestorContainer);
@@ -51,13 +70,22 @@ export function usePickerSelection(
         setHeld(undefined);
         return;
       }
-      if (last?.page === got.page && last.text === got.text) return;
-      last = got;
+      const layer = root.querySelector<HTMLElement>(`[data-page="${got.page}"] .textLayer`);
+      if (!layer || !sel) return;
+      const spans = [...layer.querySelectorAll("span:not(.markedContent)")].map((s) => s.textContent ?? "");
+      const anchor = startOf(layer, spans, sel.getRangeAt(0));
+      if (
+        last?.page === got.page &&
+        last.text === got.text &&
+        last.anchor?.span === anchor?.span &&
+        last.anchor?.offset === anchor?.offset
+      ) {
+        return;
+      }
+      last = { ...got, anchor };
       const { marks, onSelect } = latest.current;
       if (touch) setHeld((before) => before ?? marks);
-      const selector = `[data-page="${got.page}"] .textLayer span:not(.markedContent)`;
-      const spans = [...root.querySelectorAll(selector)].map((span) => span.textContent ?? "");
-      onSelect?.(got.text, got.page, spans);
+      onSelect?.(got.text, got.page, spans, anchor);
     };
     const start = () => {
       touch = true;
@@ -73,9 +101,10 @@ export function usePickerSelection(
       // Маркеры ОС могут изменить границу без нового touchend на странице.
       if (touch || window.getSelection()?.isCollapsed) read();
     };
-    const leave = (e: FocusEvent) => {
+    const leave = (e: Event) => {
       if (root.contains(e.target as Node)) return;
       touch = false;
+      last = null;
       setHeld(undefined);
     };
     root.addEventListener("pointerdown", pointer);
@@ -85,6 +114,7 @@ export function usePickerSelection(
     root.addEventListener("keyup", read);
     document.addEventListener("selectionchange", change);
     document.addEventListener("focusin", leave);
+    document.addEventListener("pointerdown", leave, true);
     return () => {
       root.removeEventListener("pointerdown", pointer);
       root.removeEventListener("touchstart", start);
@@ -93,6 +123,7 @@ export function usePickerSelection(
       root.removeEventListener("keyup", read);
       document.removeEventListener("selectionchange", change);
       document.removeEventListener("focusin", leave);
+      document.removeEventListener("pointerdown", leave, true);
     };
   }, [root, enabled]);
   return held;
