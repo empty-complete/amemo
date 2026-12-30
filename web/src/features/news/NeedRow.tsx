@@ -89,7 +89,17 @@ function Facts({
   brief: boolean;
 }) {
   return (
-    <div className="need-facts" data-failed={!!error || undefined}>
+    <div
+      className="need-facts"
+      data-failed={!!error || undefined}
+      onTouchEnd={(e) => {
+        // A browser can snap the compatibility click to a nearby button after a tap on plain text.
+        const point = e.changedTouches[0];
+        if (!point || !e.cancelable || e.touches.length || !e.currentTarget.closest("[data-cited]")) return;
+        const hit = document.elementFromPoint(point.clientX, point.clientY);
+        if (hit?.matches(".need-fact > [data-name]")) e.preventDefault();
+      }}
+    >
       {error && (
         <span className="need-error" role="alert" tabIndex={-1}>
           {error}

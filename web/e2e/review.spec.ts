@@ -957,7 +957,13 @@ for (const width of [360, 390]) {
       expect(hit).toBe(true);
       await press(x, y);
       await expect(panel).toBeHidden();
+      expect((await first.boundingBox())?.y).toBeCloseTo(plain.y, 0);
       await press(link.x + link.width / 2, refused ? link.y + link.height - 3 : link.y + 3);
+      await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect(cite).toBeFocused();
+      await page.keyboard.press("Enter");
       await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
       await page.keyboard.press("Escape");
       await expect(panel).toBeHidden();

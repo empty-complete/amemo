@@ -675,7 +675,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     row-gap: 0;
   }
   .need-facts:has(.news-cite) {
-    max-height: var(--facts, 5.5rem);
+    max-height: var(--facts, none);
+  }
+  .need[data-cited] .need-fact:not([data-as]) > [data-name] {
+    white-space: normal;
   }
   /* One 44px target leaves 12px on either side of its text. Give the plain line the other
      outside space. Two 32px targets share the middle space and need half at each end. */

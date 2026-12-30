@@ -35,6 +35,8 @@ function placeCitation(el: HTMLElement, { row, link }: Citation, hide: () => voi
   const place = () => {
     if (!link.isConnected || !row.contains(link)) return hide();
     const box = link.getBoundingClientRect();
+    const hidden = box.bottom <= 0 || box.top >= window.innerHeight;
+    if (el.hidden !== hidden) el.hidden = hidden;
     const { top, bottom } = row.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = el;
     const left = box.left + (box.width - width) / 2;
@@ -98,8 +100,13 @@ export function Hints() {
           });
       }, delay);
     };
+    // Focus restoration can scroll the sheet under a stationary pointer. The hint follows its row.
+    const reading = () => fromFocus && at?.matches(".need[data-cited] .news-cite:focus");
+    const over = (e: PointerEvent) => {
+      if (!reading()) rest(touched || e.pointerType === "touch" ? null : e.target);
+    };
+    const scroll = () => !reading() && off();
     // A touch can leave a mouse over another element as a panel opens. Wait for a real move or a key.
-    const over = (e: PointerEvent) => rest(touched || e.pointerType === "touch" ? null : e.target);
     const move = (e: PointerEvent) => {
       if (!touched || e.pointerType !== "mouse" || e.buttons) return;
       touched = false;
@@ -127,7 +134,7 @@ export function Hints() {
     document.addEventListener("focusout", blur);
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key, true);
-    document.addEventListener("scroll", off, true);
+    document.addEventListener("scroll", scroll, true);
     document.documentElement.addEventListener("pointerleave", leave);
     window.addEventListener("blur", off);
     return () => {
@@ -138,7 +145,7 @@ export function Hints() {
       document.removeEventListener("focusout", blur);
       document.removeEventListener("pointerdown", down, true);
       document.removeEventListener("keydown", key, true);
-      document.removeEventListener("scroll", off, true);
+      document.removeEventListener("scroll", scroll, true);
       document.documentElement.removeEventListener("pointerleave", leave);
       window.removeEventListener("blur", off);
     };
