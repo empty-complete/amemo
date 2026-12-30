@@ -83,6 +83,11 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+/* The same code must fit beside the close button in the password window's heading. */
+.keycomp__shown {
+  font-size: min(1em, var(--t-body));
+  white-space: nowrap;
+}
 .keycomp__ask {
   width: var(--set-ctl);
 }

@@ -53,7 +53,10 @@ export function Computers({
     const name = chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : chars.join("");
     return (
       <>
-        {t("identity.is_yours", { name })} <code dir="ltr">{c.shown}</code>?
+        {t("identity.is_yours", { name })}{" "}
+        <span className="keycomp__shown">
+          <code dir="ltr">{c.shown}</code>?
+        </span>
       </>
     );
   };
@@ -150,7 +153,7 @@ export function Computers({
                 </Button>
               </div>
             ) : c.waits_for ? (
-              <code>{c.shown}</code>
+              <code className="keycomp__shown">{c.shown}</code>
             ) : null}
           </Item>
         ))}
