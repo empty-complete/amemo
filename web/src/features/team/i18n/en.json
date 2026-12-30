@@ -308,7 +308,8 @@
       "decline": "Refuse",
       "stolen": "The old key was stolen",
       "decline_title": "Refuse {{name}}?",
-      "decline_line": "Access of “{{name}}” will be closed."
+      "decline_line": "This member will lose access on all computers with number {{number}}.",
+      "decline_issued": "Access and invitations issued from those computers will also be revoked."
     },
     "pair": {
       "found": "You: {{name}} · crystals: {{count}}",

@@ -1,6 +1,6 @@
 // «Новый номер» of the administrator (net-6; spec 2026-12-24-amemo-person-keys-design, «Команда, администратор»): the
 // first id of a member waits quietly and is accepted by itself in a few days; another id of a member with an accepted
-// one waits for «Принять» or «Отказать». «Отказать» closes the access of that computer.
+// one waits for «Принять» or «Отказать». Refusing closes every access tied to that member's new number.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -83,7 +83,7 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
             title={t("team.ids.decline_title", {
               name: declining.name || declining.computer || declining.shown,
             })}
-            text={t("team.ids.decline_line", { name: declining.computer ?? declining.name ?? "" })}
+            text={[t("team.ids.decline_line", { number: declining.shown }), t("team.ids.decline_issued")]}
             action={t("team.ids.decline")}
             onClose={() => setDeclining(null)}
             run={() => decide(declining, false)}

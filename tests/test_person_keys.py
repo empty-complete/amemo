@@ -211,12 +211,30 @@ def test_accept_and_decline(kb, world):
     assert person_keys.waiting_count(kb, crystal)["waiting"] == 1
     person_keys.decide(kb, crystal, uid, b.id, True, actor=admin)
     assert state_of(kb, uid, b.id) == "bound" and state_of(kb, uid, a.id) == "barred"
-    present(kb, uid, c, "put")
-    kb.execute("UPDATE access_token SET key = %s WHERE id = %s", (c.computer(0).id(), world["member"]["token_id"]))
+
+    put(kb, world["member"], b)
+    original = uuid.UUID(world["member"]["token_id"])
+
+    def join_device(label, issuer):
+        invitation = team.invite(kb, member=uid, actor=uid, token=issuer)
+        device = team.join(kb, invitation["code"], uid=str(uid), device=label)
+        return uuid.UUID(device["token_id"])
+
+    first, second = join_device("phone", original), join_device("laptop", original)
+    for n, token in enumerate((first, second), 1):
+        put(kb, {**world["member"], "token_id": str(token)}, c, n=n)
+    child = join_device("tablet", first)
+    agent = uuid.UUID(team.agent_token(kb, uid, "helper", token=child)["token_id"])
+    unused = team.invite(kb, member=uid, actor=uid, token=second)
+    waiting = person_keys.waiting(kb, crystal)["waiting"]
+    assert [(r["id"], r["shown"]) for r in waiting] == [(c.id, keys.shown(c.id))]
     person_keys.decide(kb, crystal, uid, c.id, False, actor=admin)
-    assert state_of(kb, uid, c.id) == "barred"
-    assert kb.execute("SELECT closed FROM access_token WHERE id = %s",
-                      (world["member"]["token_id"],)).fetchone()[0] is True
+    assert state_of(kb, uid, c.id) == "barred" and state_of(kb, uid, b.id) == "bound"
+    for token in (first, second, child, agent, original):
+        state = kb.execute("SELECT revoked_at IS NOT NULL, closed FROM access_token WHERE id = %s",
+                           (token,)).fetchone()
+        assert state == ((False, False) if token == original else (True, True))
+    assert kb.execute("SELECT 1 FROM invitation WHERE id = %s", (unused["id"],)).fetchone() is None
 
 
 def test_the_person_document_carries_keys_when_the_row_is_the_person(kb, world):
