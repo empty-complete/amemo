@@ -708,6 +708,12 @@
     --keep: 0rem;
     --lift: 0rem;
   }
+  /* A status can be a sentence or just two words. Fit its one button by the actual width of the words. */
+  .settings__row[data-long]:not([data-short] > *):has(
+    > .settings__label + .settings__ctl:last-child > .button:not(.button--icon-only):only-child
+  ) > :is(.settings__label, .settings__ctl) {
+    flex-basis: auto;
+  }
   /* a short value stays at the right of its name, one that has no room there goes under it */
   .settings__row[data-value] {
     row-gap: var(--s-3xs);
