@@ -102,14 +102,19 @@
 .modal__foot:empty {
   display: none;
 }
-/* A pair stays together, even with an explanation before it, and a word is never broken: a button is 168 px and
-   grows with its words. On a phone the two share the row, or stand one under the other. A single Done keeps its
-   natural width. */
+/* Buttons start at 168 px and grow with their words. A lone button keeps that minimum even on a phone. */
+.modal__foot > button:only-child:not(.iconbtn) {
+  min-width: 10.5rem;
+  max-width: 100%;
+}
+/* A pair can have an explanation beside it. Only three actions share thirds, since a quiet link at the
+   left can itself be a button. */
+.modal__foot:has(> .button:first-child + .button + .button:last-child) > button,
 .modal__foot:has(> button:nth-of-type(2)):not(:has(> button:nth-of-type(3), > .iconbtn)) > button {
   flex: var(--foot-button, 0 0 auto);
   min-width: var(--foot-least, 10.5rem);
   max-width: 100%;
-  /* Both reserve a border so their heights match, even when only one is outlined. */
+  /* Reserve a border on each so their heights match, even when only one is outlined. */
   border: 1px solid var(--foot-border, transparent);
 }
 .modal__foot > .button--outline,
@@ -124,6 +129,10 @@
   .modal__foot {
     --foot-button: 1 1 0;
     --foot-least: max-content;
+  }
+  /* Give each action its share before wrapping. If one needs more, the next row takes the last button. */
+  .modal__foot:has(> .button:first-child + .button + .button:last-child) {
+    --foot-button: 1 1 calc((100% - 2 * var(--s-xs)) / 3);
   }
   .modal__foot > p {
     flex: 1 0 100%;

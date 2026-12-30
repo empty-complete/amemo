@@ -276,6 +276,29 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
   await expect(page.locator(".rec__page--still")).toHaveCount(0);
 });
 
+test("в окне источника одна кнопка сохраняет ширину, три делят строку или переносятся", async ({ page }) => {
+  await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+  await page.getByRole("button", { name: "Все поля" }).click();
+  await page.getByRole("button", { name: "Добавить источник" }).click();
+  const dialog = page.getByRole("dialog", { name: "Источник" });
+  const buttons = dialog.locator(".modal__foot > button");
+  await expect(buttons).toHaveCSS("width", "168px");
+  await dialog.getByRole("button", { name: /Наблюдения_ноябрь\.xlsx/ }).click();
+  await expect(buttons).toHaveCount(3);
+  await page.evaluate(async () => void (await document.fonts.ready));
+  // At 360 px «Другой файл» needs more than a third. The first pair shares a row and «Добавить» gets its own.
+  for (const [width, expected] of [
+    [1024, [168, 168, 168]],
+    [390, [114, 114, 114]],
+    [360, [160, 160, 328]],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() => buttons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width)))
+      .toEqual(expected);
+  }
+});
+
 test("запись по шаблону пакета с источником-таблицей", async ({ page, isMobile }) => {
   test.skip(isMobile, "протяжка по ячейкам — мышью");
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=sensor_reading`);
