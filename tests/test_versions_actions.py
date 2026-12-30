@@ -316,6 +316,26 @@ def test_equal_retired_cloud_copies_leave_both_summary_counts_in_sql_and_in_fact
     assert store.row_of(store.record_facts(kb, mine)[0]) is None
 
 
+def test_one_cloud_record_shared_with_two_personal_crystals_counts_once_but_keeps_both_actions(kb):
+    from amemo import crystals
+
+    lab = cloud_crystal(kb)
+    home = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    mine = write(kb, note("Обход"))
+    other = write(kb, note("Обход"), crystal=home)
+    kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (mine, other))
+    cloud = twin(kb, mine, lab, pair=False)
+    equal = store.summary(kb, lab)
+    assert equal["total"] == equal["shared"] == equal["counts"]["same"] == 1
+    pairs = store.pairs_of(kb, cloud)
+    assert {p.mine for p in pairs} == {mine, other}
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Проверка утром"}})
+    changed = store.summary(kb, lab)
+    assert changed["total"] == changed["shared"] == 1 and changed["counts"]["newer"] == 2
+    assert set(store.shown(kb, lab, changed["stamp"]).heads) == {str(p.id) for p in pairs}
+    assert set(view.row_records(kb, lab, "newer")) == {ref(mine), ref(other)}
+
+
 def test_pair_equal_pairs_equal_records_and_is_undone(kb):
     lab = cloud_crystal(kb)
     mine = write(kb, note("Одинаковая запись"))

@@ -1389,10 +1389,10 @@ def _discover_due(conn, crystal: uuid.UUID) -> bool:
 # pairs of a crystal that are «same» without reading a body: not marked different, my record in use and in a personal
 # crystal, the current revisions of both rows have one content hash (one body: one version key), and the last answer,
 # if any, saw the current cloud revision (so its key is the cloud key: the base does not move). Everything else goes
-# through facts().
+# through facts(). Keep all pairs of one cloud row together there if several personal crystals hold it.
 _PLAIN = (
-    "WITH p AS (SELECT id, mine, cloud FROM version_pair WHERE crystal = %(c)s AND different IS NULL "
-    "  AND cloud IS NOT NULL), "
+    "WITH p AS (SELECT id, mine, cloud, count(*) OVER (PARTITION BY cloud) AS copies FROM version_pair "
+    "  WHERE crystal = %(c)s AND different IS NULL AND cloud IS NOT NULL), "
     "cur AS (SELECT DISTINCT ON (r.atom_id) r.atom_id, r.content_hash, coalesce(r.origin, r.id) AS wire "
     "  FROM atom_revision r WHERE r.atom_id IN (SELECT mine FROM p UNION ALL SELECT cloud FROM p) "
     "  AND r.review_state <> 'declined' ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC), "
@@ -1404,7 +1404,8 @@ _PLAIN = (
     "  JOIN atom b ON b.id = p.cloud "
     "  JOIN cur co ON co.atom_id = p.mine "
     "  JOIN cur cc ON cc.atom_id = p.cloud LEFT JOIN last l ON l.pair = p.id "
-    f"  WHERE a.status <> ALL(%(retired)s) AND {PERSONAL_CRYSTAL} AND co.content_hash = cc.content_hash "
+    f"  WHERE p.copies = 1 AND a.status <> ALL(%(retired)s) AND {PERSONAL_CRYSTAL} "
+    "  AND co.content_hash = cc.content_hash "
     "  AND (l.pair IS NULL OR l.seen_revision = cc.wire)) ")
 # a pair counts in its crystal only while my record is in a personal crystal: published to another cloud crystal,
 # it is a row there and cannot take a cloud text (actions-17); it counts again when it comes home
@@ -1541,8 +1542,7 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
         move_silently(conn, items)
         mark = stamp(conn, cid, at, items)
     counts = dict.fromkeys(ROWS, 0)
-    counts["same"] = plain
-    shared = plain
+    shared, same = set(), set()
     # pairs of document cards are compared in their wire form and counted by the lines «Документы» (lit-32): a
     # change made by a machine never asks
     from .. import card_sync
@@ -1551,12 +1551,16 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
         if f.pair.id in card_pairs:
             continue
         row = row_of(f)
-        if row:
+        if not row or f.cloud is None:
+            continue
+        # Actions count own records. Shared and same count cloud records, once per row in the cloud total.
+        if row != "same":
             counts[row] += 1
-            # A changed retired copy still needs a look, but is no longer in the cloud total.
-            if f.cloud is not None and f.cloud.crystal == cid and f.cloud.status in LIVE \
-                    and not card_sync.is_card(f.cloud.payload):
-                shared += 1
+        if f.cloud.crystal == cid and f.cloud.status in LIVE and not card_sync.is_card(f.cloud.payload):
+            shared.add(f.cloud.atom)
+            if row == "same":
+                same.add(f.cloud.atom)
+    counts["same"] = plain + len(same)
     documents = card_sync.summary(conn, cid)
     counts["equal"] = len(equal_candidates(conn, cid))
     total = conn.execute(f"SELECT count(*) FROM atom a WHERE a.crystal = %s AND {records.in_use_sql('a')} "
@@ -1575,7 +1579,7 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
     return {"crystal": {"id": str(cid), "name": name}, "exposes": exposes,
             "running": run.action if run is not None and run.state == "running" else None,
             "done": run.done if run is not None else 0, "total": total,
-            "shared": shared,
+            "shared": plain + len(shared),
             "counts": counts, "stamp": mark,
             "documents": {**{k: documents[k] for k in ("changed", "newer", "look")},
                           **({"look_cards": documents["look_cards"]} if documents["look_cards"] else {})},
