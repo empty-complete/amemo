@@ -31,7 +31,7 @@
     "owner_loss": "You stop being the owner.",
     "appoint": "Hand over",
     "unsigned": "Without the password the members’ amemo will not accept the new owner.",
-    "unsigned_id": "With a new number the members’ amemo will not accept the new owner.",
+    "unsigned_id": "The new owner’s number is unverified. Members’ amemo won’t accept the unsigned hand-over.",
     "handover": "Sign the hand-over",
     "handover_own": "Sign the hand-over in your amemo.",
     "handover_ask": "{{name}} signs the hand-over in their amemo.",

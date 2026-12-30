@@ -83,11 +83,11 @@ export function MakeOwner({
   const key = useKeyState();
   const [password, setPassword] = useState("");
   const locked = key === "locked" && !fresh;
+  const loss = t("about.owner_loss");
   return (
     <Confirm
       title={t("about.owner_question", { name })}
-      text={t("about.owner_loss")}
-      extra={fresh ? t("about.unsigned_id") : undefined}
+      text={fresh ? [loss, t("about.unsigned_id")] : loss}
       action={t("about.appoint")}
       ready={key !== undefined}
       dirty={!!password}

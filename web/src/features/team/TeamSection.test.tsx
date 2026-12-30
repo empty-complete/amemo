@@ -433,6 +433,7 @@ test("an id only the server vouches for is named as new, and the change goes uns
   const dialog = await screen.findByRole("alertdialog", { name: "Сделать владельцем: Борис?" });
   expect(within(dialog).getByText(`Новый номер: ${shownId(fresh)}`)).toBeInTheDocument();
   expect(within(dialog).getByText(about.about.unsigned_id)).toBeInTheDocument();
+  expect(dialog).toHaveAccessibleDescription(`${about.about.owner_loss} ${about.about.unsigned_id}`);
   expect(within(dialog).queryByLabelText("Пароль")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());

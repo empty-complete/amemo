@@ -23,7 +23,7 @@ export function Confirm({
   calm,
 }: {
   title: string;
-  text?: string;
+  text?: string | string[];
   extra?: string;
   /** More of the dialog under the text: a box such as «Вошли за 7 дней». */
   children?: ReactNode;
@@ -40,6 +40,7 @@ export function Confirm({
 }) {
   const { t } = useTranslation();
   const ids = useId();
+  const lines = Array.isArray(text) ? text : text ? [text] : undefined;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const guard = useLoss(dirty, onClose);
@@ -58,15 +59,15 @@ export function Confirm({
     <Window
       title={title}
       role="alertdialog"
-      describedBy={text ? `${ids}-text` : undefined}
+      describedBy={lines?.map((_, i) => `${ids}-text-${i}`).join(" ")}
       busy={busy}
       onOpenChange={(open) => !open && guard.close()}
     >
-      {text && (
-        <p id={`${ids}-text`} className="teamdlg__muted">
-          {text}
+      {lines?.map((line, i) => (
+        <p key={line} id={`${ids}-text-${i}`} className="teamdlg__muted">
+          {line}
         </p>
-      )}
+      ))}
       {extra && <p className="teamdlg__note">{extra}</p>}
       {children}
       {failure && (
