@@ -71,6 +71,7 @@ const ACCEPT: Record<MigrationKind, string> = {
   evernote: ".enex,.zip,application/zip",
 };
 const kindOf = (picked?: Picked): MigrationKind => picked?.kind ?? "obsidian";
+const nameKey = (name: string) => name.normalize("NFC").trim().toLowerCase();
 
 type Target =
   | { name: string }
@@ -84,6 +85,7 @@ export function MigrationFlow({
   initial?: { picked: Picked; preview: MigrationPreview };
 }) {
   const { t, i18n } = useTranslation();
+  const query = useQueryClient();
   const session = useQuery(q.session());
   const picker = useFolderPicker();
   const file = useRef<HTMLInputElement>(null);
@@ -92,7 +94,7 @@ export function MigrationFlow({
   const [preview, setPreview] = useState(initial?.preview);
   const [name, setName] = useState<string>();
   const [into, setInto] = useState<string | null>(null);
-  const [taken, setTaken] = useState<string>();
+  const [taken, setTaken] = useState<string[]>([]);
   const [run, setRun] = useState(() => (initial ? null : savedRun()));
   const [rejected, setRejected] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,6 +102,24 @@ export function MigrationFlow({
   const loss = useLoss(!!picked || !!failure?.retry || name !== undefined || into !== null, onExit);
   const [empty, setEmpty] = useState(!!initial && !initial.preview.counts.notes);
   const zip = app === "obsidian" ? "migrate.zip" : `migrate.zip_${app}`;
+  // Only a list requested after the refusal can release a name. Edits to the cache are not a fresh list.
+  useEffect(() => {
+    if (!taken.length) return;
+    let reading = false;
+    return query.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated") return;
+      const { action, query: list } = event;
+      if (list.queryKey.length !== 1 || list.queryKey[0] !== "crystals") return;
+      if (action.type === "fetch") reading = true;
+      if (!reading || action.type !== "success" || action.manual) return;
+      reading = false;
+      const current = query.getQueryData(q.crystals().queryKey);
+      if (!current) return;
+      const names = new Set(current.crystals.map((c) => nameKey(c.name)));
+      const remaining = taken.filter((key) => names.has(key));
+      if (remaining.length !== taken.length) setTaken((old) => (old === taken ? remaining : old));
+    });
+  }, [query, taken]);
   const start = async (source: Picked, target: Target) => {
     setBusy(true);
     fail(undefined);
@@ -108,8 +128,9 @@ export function MigrationFlow({
       saveRun({ id, picked: source });
       setRun({ id, picked: source });
     } catch (e) {
-      if ("name" in target && e instanceof ApiError && e.code === "crystal_exists") setTaken(target.name);
-      else fail({ text: errorText(e, t("region.offline")) });
+      if ("name" in target && e instanceof ApiError && e.code === "crystal_exists") {
+        setTaken((names) => [...names, nameKey(target.name)]);
+      } else fail({ text: errorText(e, t("region.offline")) });
     } finally {
       setBusy(false);
     }
@@ -118,7 +139,6 @@ export function MigrationFlow({
     setPicked(source);
     setPreview(undefined);
     setEmpty(false);
-    setTaken(undefined);
     fail(undefined);
   };
   const inspect = async (source: Picked) => {
@@ -153,7 +173,6 @@ export function MigrationFlow({
     if (run) saveRun(null);
     onExit();
   };
-  const query = useQueryClient();
   const close = () => {
     if (rejected) setRejected(false);
     else if (run) {
@@ -393,7 +412,7 @@ function Preview({
   preview: MigrationPreview;
   name: string;
   onName: (name: string) => void;
-  taken?: string;
+  taken: string[];
   into: string | null;
   setInto: (id: string | null) => void;
   onStart: (target: Target) => void;
@@ -536,21 +555,22 @@ function NewStep({
   crystals: Crystal[];
   name: string;
   onName: (name: string) => void;
-  /** The last name refused by the service for this source. */
-  taken?: string;
+  /** Names refused by the service since the last list that showed them free. */
+  taken: string[];
   where: ReactNode;
   onStart: (name: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [missing, setMissing] = useState<Wrong | null>(null);
   const trimmed = name.trim();
-  const same = trimmed.toLocaleLowerCase();
+  const same = nameKey(name);
+  const refused = taken.includes(same);
+  const occupied = refused || crystals.some((x) => nameKey(x.name) === same);
   // Only a refusal after submitting should move focus back to the field.
-  const conflict = useMemo(() => {
-    const refused = taken?.toLocaleLowerCase() === same;
-    if (!refused && !crystals.some((x) => x.name.toLocaleLowerCase() === same)) return null;
-    return { text: t("storage.taken"), quiet: !refused };
-  }, [crystals, same, t, taken]);
+  const conflict = useMemo(
+    () => (occupied ? { text: t("storage.taken"), quiet: !refused } : null),
+    [occupied, refused, t],
+  );
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const atoms = c.atoms ?? 0;
