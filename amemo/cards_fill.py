@@ -526,6 +526,12 @@ def _asked(reply: str) -> dict:
     return fields
 
 
+def _prefix(stamps: list[str]) -> dict:
+    """One comparison for the selected pages and every page that can carry a private span into them."""
+    end = int(stamps[-1].partition(":")[0]) if stamps else 0
+    return {"end": end, "gap": end != len(stamps), "stamp": hashlib.sha256("\n".join(stamps).encode()).hexdigest()}
+
+
 def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, job=None, sent=False) -> list[dict]:
     """First own file in source order, before checking availability. Never fall through to a second file.
 
@@ -541,10 +547,11 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
         rows = conn.execute(
             "SELECT a.id, a.crystal, s.object_id, v.n, v.digest, g.allowed_at, facts.pages, "
             "facts.read_pages IS NOT NULL, top.page, top.text_source, "
-            # Pin the actual saved text, not just its page numbers. last is only for rechecking one older PDF.
-            "ARRAY(SELECT page::text || ':' || encode(sha256(convert_to(text, 'UTF8')), 'hex') "
-            "FROM object_text WHERE digest = v.digest AND page > 0 AND page IN (1, 2, bounds.n) "
-            "AND (bounds.n IS NULL OR page <= bounds.n) ORDER BY page), " + _CONNECTION + " "
+            # Stop at the last *selected* row. A partial OCR can finish in the middle of a document.
+            "ARRAY(SELECT page::text || ':' || text_source || ':' || encode(sha256(convert_to(text, 'UTF8')), 'hex') "
+            "FROM object_text WHERE digest = v.digest AND page BETWEEN 1 AND "
+            "(SELECT max(t.page) FROM object_text t WHERE t.digest = v.digest AND t.page IN (1, 2, bounds.n) "
+            "AND (bounds.n IS NULL OR t.page <= bounds.n)) ORDER BY page), " + _CONNECTION + " "
             "FROM atom a JOIN atom_current r ON r.atom_id = a.id "
             "JOIN LATERAL (SELECT f.object_id, f.object_version FROM source f JOIN object o ON o.id = f.object_id "
             "WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND o.kind = 'file' ORDER BY f.position LIMIT 1) s "
@@ -578,8 +585,8 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
              "epoch": epoch, "grant": grant.isoformat() if grant else None, "connection": _binding(connection),
              "reading": {"saved": top is not None or read, "cached": top is not None, "total": total,
                          "unreadable": top == 0 and kind == "none", "later": bool(not total and top and top > 2),
-                         "covers": covers}}
-            for card, crystal, oid, n, digest, grant, total, read, top, kind, covers, connection in rows]
+                         "prefix": _prefix(stamps)}}
+            for card, crystal, oid, n, digest, grant, total, read, top, kind, stamps, connection in rows]
 
 
 def _local_pdf(conn, store, source: dict) -> Path | None:
@@ -596,18 +603,17 @@ def _local_pdf(conn, store, source: dict) -> Path | None:
 
 def _uses_pdf(conn, store, source: dict) -> bool:
     reading = source["reading"]
-    needed = not reading["saved"] or (reading["cached"] and not reading["total"])
+    needed = not reading["saved"] or (reading["cached"] and not reading["total"]) or reading["prefix"]["gap"]
     return needed and _local_pdf(conn, store, source) is not None
 
 
-def _saved_pages(conn, digest: str, total: int | None) -> list[tuple[int, str]]:
-    numbers = sorted(n for n in {1, 2, total} if n and (not total or n <= total))
-    return conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page = ANY(%s) ORDER BY page",
-                        (digest, numbers)).fetchall()
+def _saved_pages(conn, digest: str, end: int) -> list[tuple[int, str, str]]:
+    return conn.execute("SELECT page, text, text_source FROM object_text "
+                        "WHERE digest = %s AND page BETWEEN 1 AND %s ORDER BY page", (digest, end)).fetchall()
 
 
-def _covers(rows: list[tuple[int, str]]) -> list[str]:
-    return [f"{n}:{hashlib.sha256(text.encode()).hexdigest()}" for n, text in rows]
+def _saved_prefix(rows: list[tuple[int, str, str]]) -> dict:
+    return _prefix([f"{n}:{kind}:{hashlib.sha256(text.encode()).hexdigest()}" for n, text, kind in rows])
 
 
 def fill_inputs(conn, store, ids: list[str], *, agent: str) -> list[dict]:
@@ -623,13 +629,51 @@ def fill_inputs(conn, store, ids: list[str], *, agent: str) -> list[dict]:
             # Old readings without a page count: only the matching bytes can prove which saved page is last.
             last, _ = _model_pdf(conn, store, source)
             if last:
-                reading["covers"] = _covers(_saved_pages(conn, source["digest"], last))
+                rows = _saved_pages(conn, source["digest"], last)
+                if rows and rows[-1][0] != last:
+                    rows = [r for r in rows if r[0] <= 2]
+                reading["prefix"] = _saved_prefix(rows)
         inputs.append({**source, "pdf": pdf, "last": last})
     return inputs
 
 
-def _model_pdf(conn, store, source: dict) -> tuple[int | None, list[str]]:
-    """For older files without a page count, or PDFs with no saved reading. Never fill gaps in a partial reading."""
+def _checked_pages(total: int | None, rows: list[tuple[int, str, str]] | None, doc=None) -> list[str]:
+    """Check the continuous prefix locally. Only an agreed page of the original reading can enter the prompt."""
+    from .sources import MIN_CHARS_PER_PAGE
+
+    selected = {1, 2, total}
+    saved = {n: (text, kind) for n, text, kind in rows or ()}
+    if rows is None:
+        end = doc.page_count
+    else:
+        end = max((n for n, (text, _) in saved.items() if n in selected and text.strip()), default=0)
+    layer_only = all(kind == "layer" for _, kind in saved.values())
+    prefix, pages = [], []
+    for n in range(1, end + 1):
+        if n in saved:
+            text, kind = saved[n]
+            if kind not in ("layer", "ocr"):
+                raise Refused("not_readable", 422)
+        else:
+            # A folder import saves only covers. The identical PDF can prove the text layer, never missing OCR.
+            if doc is None or not layer_only:
+                raise Refused("not_readable", 422)
+            page = doc[n - 1]
+            text = page.get_text()
+            if len(text.strip()) < MIN_CHARS_PER_PAGE and page.get_images():
+                raise Refused("not_readable", 422)
+        prefix.append(text.strip())
+        if n in selected and (rows is None or n in saved):
+            pages.append(text)
+    # As in Catalyst's document reader, even a marker outside the excerpt disqualifies this source.
+    # Join across page breaks too: a marker can itself be split over several pages.
+    if private.marked("".join(prefix)):
+        raise Refused("private_mark", 409)
+    return pages
+
+
+def _model_pdf(conn, store, source: dict, *, rows=None) -> tuple[int | None, list[str]]:
+    """Verify local bytes for page count, direct reading or a gap in the privacy check of a saved text layer."""
     try:
         import pymupdf
         file = _local_pdf(conn, store, source)
@@ -641,7 +685,7 @@ def _model_pdf(conn, store, source: dict) -> tuple[int | None, list[str]]:
             raise Refused("fill_changed", 409)
     except Exception:                                  # noqa: BLE001 — no local path or document text in errors
         raise Refused("fill_changed", 409) from None
-    if source["reading"]["saved"] and not source["reading"]["later"]:
+    if rows is None and source["reading"]["saved"] and not source["reading"]["later"]:
         # A page-zero marker is no text. No later saved page needs a number, even for an unreadable PDF.
         return None, []
     try:
@@ -649,12 +693,18 @@ def _model_pdf(conn, store, source: dict) -> tuple[int | None, list[str]]:
             if not doc.is_pdf:
                 raise ValueError
             total = doc.page_count
-            pages = sorted({1, 2, total})
-            if source["reading"]["saved"]:
+            if source["reading"]["saved"] and rows is None:
                 return total, []
-            return total, [doc[i - 1].get_text() for i in pages if 1 <= i <= total]
+            if rows is not None:
+                known = source["reading"]["total"] or source["last"]
+                if known and total != known:
+                    raise Refused("fill_changed", 409)
+                return total, _checked_pages(known, rows, doc)
+            return total, _checked_pages(total, rows, doc)
+    except Refused:
+        raise
     except Exception:                                  # noqa: BLE001 — the bytes match but the PDF is unreadable
-        if source["reading"]["saved"]:
+        if source["reading"]["saved"] and rows is None:
             return None, []                            # only the saved first two pages are known
         raise Refused("not_readable", 422) from None
 
@@ -662,17 +712,19 @@ def _model_pdf(conn, store, source: dict) -> tuple[int | None, list[str]]:
 def _model_pages(conn, store, source: dict) -> list[str]:
     """Only the agreed pages of the first own file. A partial scan can end on any page, including a private one."""
     reading = source["reading"]
-    total = reading["total"]
-    if source["pdf"]:
-        total, pages = _model_pdf(conn, store, source)
-        if not reading["saved"]:
-            return pages
-        if total != source["last"]:
-            raise Refused("fill_changed", 409)
-    rows = _saved_pages(conn, source["digest"], total)
-    if _covers(rows) != reading["covers"]:
+    if not reading["saved"]:
+        return _model_pdf(conn, store, source)[1]
+    total = reading["total"] or source["last"]
+    prefix = reading["prefix"]
+    rows = _saved_pages(conn, source["digest"], prefix["end"])
+    if _saved_prefix(rows) != prefix:
         raise Refused("fill_changed", 409)
-    return [text for _, text in rows]
+    if source["pdf"]:
+        if prefix["gap"]:
+            return _model_pdf(conn, store, source, rows=rows)[1]
+        if _model_pdf(conn, store, source)[0] != source["last"]:
+            raise Refused("fill_changed", 409)
+    return _checked_pages(total, rows)
 
 
 def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | None = None, job=None) -> dict:

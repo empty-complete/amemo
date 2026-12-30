@@ -120,11 +120,11 @@ def test_partial_scan_in_single_and_background_fill_uses_the_real_last_page_only
     assert asked == [first_two] * 3 + [_prompt("OCR 1", "OCR 2", "OCR 10")] * 2
 
 
-@pytest.mark.parametrize("count,only", [(1, None), (2, None), (4, None), (4, objects.COVER_PAGES)])
-def test_saved_pages_need_no_file_and_no_further_reading(kb, store, tmp_path, monkeypatch, count, only):
+@pytest.mark.parametrize("count", [1, 2, 4])
+def test_complete_saved_pages_need_no_file_and_no_further_reading(kb, store, tmp_path, monkeypatch, count):
     path = tmp_path / "paper.pdf"
     _pdf(path, PAGES[:count])
-    v = objects.add_file(kb, store, path, agent=PERSON, only=only).version
+    v = objects.add_file(kb, store, path, agent=PERSON).version
     card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON)
     monkeypatch.setattr(objects, "locate", lambda *args: pytest.fail("opened the file"))
     monkeypatch.setattr(objects, "_find", lambda *args: pytest.fail("looked for the file"))
@@ -199,6 +199,130 @@ def _reread(kb, digest, text, page=1):
         kb.execute("SELECT set_config('amemo.text_forget', 'on', true)")
         assert kb.execute("UPDATE object_text SET text = %s WHERE digest = %s AND page = %s",
                           (text, digest, page)).rowcount == 1
+
+
+@pytest.mark.parametrize("mode", ["saved", "direct", "covers"])
+@pytest.mark.parametrize("split", [False, True])
+def test_private_span_from_the_middle_blocks_the_last_page_only_for_that_card(
+        start, kb, store, tmp_path, monkeypatch, caplog, mode, split):
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    path = tmp_path / "paper.pdf"
+    hidden = "fixture-hidden-tail"
+    middle = "Middle of the report outside the excerpt. " + ("< PrI" if split else "< PrIvAtE >")
+    tail = ("vAtE >" if split else "") + hidden + " and the final notes of the fixture report."
+    _pdf(path, [*PAGES[:2], middle, tail])
+    v = objects.add_file(kb, store, path, agent=PERSON, text=mode != "direct",
+                         only=objects.COVER_PAGES if mode == "covers" else None).version
+    card = _document(kb, store, v)
+    before = cards_fill._card(kb, card)
+    saved = kb.execute("SELECT page, text FROM object_text WHERE digest = %s ORDER BY page", (v.digest,)).fetchall()
+    assert [n for n, _ in saved] == {"saved": [1, 2, 3, 4], "direct": [], "covers": [1, 2, 4]}[mode]
+    if mode == "saved":
+        assert middle in saved[2][1] and hidden in saved[3][1]
+    other = _document(kb, store, _text(kb, store, tmp_path / "open.txt", "Public fixture"))
+    asked = []
+
+    def generate(prompt):
+        asked.append(prompt)
+        return '{"publisher":"Fixture","title":"Alternative heading"}'
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    client = start(person=True)
+    single = client.post(URL, json={"cards": [card], "ask": True, "plan": _preview(client, [card], 1)})
+    assert single.status_code == 409 and single.json()["code"] == "private_mark"
+    assert not asked
+    ids = [card, other]
+    batch = client.post(URL, json={"cards": ids, "ask": True, "plan": _preview(client, ids, 2)})
+    job = batch.json()["job"]["id"]
+    doc_jobs.stop(kb, job)
+    doc_jobs.resume(kb, job, agent=PERSON)
+    assert doc_jobs.tick(kb, SimpleNamespace(store=store, agent=PERSON), budget=5)
+    result = doc_jobs._row(kb, job)
+    assert (result["state"], result["done"], result["failed"]) == ("done", 1, 1)
+    assert asked == [_prompt("Public fixture")]
+    assert cards_fill._card(kb, card) == before
+    assert not kb.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'agent'", (card,)).fetchone()
+    params, cursor = kb.execute("SELECT params, cursor FROM doc_job WHERE id = %s", (job,)).fetchone()
+    exposed = single.text + batch.text + caplog.text + json.dumps([params, cursor])
+    assert hidden not in exposed and middle not in exposed
+    after = kb.execute("SELECT page, text FROM object_text WHERE digest = %s ORDER BY page", (v.digest,)).fetchall()
+    assert after == saved
+
+
+@pytest.mark.parametrize("mode", ["covers", "missing", "ocr_gap", "image", "no_last"])
+def test_proving_a_gap_never_adds_pages_or_starts_ocr(kb, store, tmp_path, monkeypatch, mode):
+    path = tmp_path / "paper.pdf"
+    _pdf(path, PAGES)
+    v = objects.add_file(kb, store, path, agent=PERSON, only=objects.COVER_PAGES).version
+    card = _document(kb, store, v)
+    if mode == "missing":
+        path.unlink()
+    if mode in ("ocr_gap", "no_last"):
+        with kb.transaction():
+            kb.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+            kb.execute("UPDATE object_text SET text_source = 'ocr' WHERE digest = %s", (v.digest,))
+            if mode == "no_last":
+                kb.execute("DELETE FROM object_text WHERE digest = %s AND page = 4", (v.digest,))
+    if mode == "image":
+        kb.execute("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, 3, '', 'image')",
+                   (v.digest,))
+    monkeypatch.setattr(sources, "read_page", lambda *args: pytest.fail("started OCR"))
+    monkeypatch.setattr(objects, "extraction", lambda *args: pytest.fail("started a new reading"))
+    monkeypatch.setattr(objects, "locate", lambda *args: pytest.fail("looked for another file"))
+    asked = []
+
+    def generate(prompt):
+        asked.append(prompt)
+        return "{}"
+
+    if mode in ("missing", "ocr_gap", "image"):
+        with pytest.raises(cards_fill.Refused) as exc:
+            cards_fill.ask(kb, store, card, agent=PERSON, generate=generate)
+        assert exc.value.code == "not_readable" and not asked
+    else:
+        cards_fill.ask(kb, store, card, agent=PERSON, generate=generate)
+        indices = [0, 1] if mode == "no_last" else [0, 1, 3]
+        assert asked == [_prompt(*(PAGES[i] + "\n" for i in indices))]
+
+
+@pytest.mark.parametrize("when", ["preview", "read", "answer"])
+def test_middle_page_changes_invalidate_an_unchanged_excerpt(
+        start, kb, store, tmp_path, monkeypatch, caplog, when):
+    path = tmp_path / "paper.pdf"
+    _pdf(path, PAGES)
+    v = objects.add_file(kb, store, path, agent=PERSON).version
+    card = _document(kb, store, v)
+    before = cards_fill._card(kb, card)
+    asked = []
+    read = cards_fill._model_pages
+
+    def mark():
+        _reread(kb, v.digest, "< private >fixture-private-middle", page=3)
+
+    def pages(*args):
+        result = read(*args)
+        if when == "read":
+            mark()
+        return result
+
+    def generate(prompt):
+        asked.append(prompt)
+        if when == "answer":
+            mark()
+        return '{"publisher":"Fixture","title":"Alternative heading"}'
+
+    monkeypatch.setattr(cards_fill, "_model_pages", pages)
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    client = start(person=True)
+    plan = _preview(client, [card], 1)
+    if when == "preview":
+        mark()
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": plan})
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == ([_prompt(*(PAGES[i] + "\n" for i in (0, 1, 3)))] if when == "answer" else [])
+    assert cards_fill._card(kb, card) == before
+    assert not kb.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'agent'", (card,)).fetchone()
+    assert "fixture-private-middle" not in response.text + caplog.text
 
 
 @pytest.mark.parametrize("kind", ["text", "ocr", "pdf", "split", "closing"])
