@@ -7,9 +7,10 @@ from types import SimpleNamespace
 import psycopg
 import pymupdf
 import pytest
+from psycopg.conninfo import make_conninfo
 
 import contract
-from amemo import cards_fill, check, crystals, doc_jobs, objects, rights, scans, sources, visibility
+from amemo import cards_fill, check, crystals, db, doc_jobs, objects, rights, scans, sources, visibility
 from amemo.agents import accounts, chat
 from amemo.catalyst import policy
 from amemo.maintenance import executors, runner
@@ -634,6 +635,118 @@ def test_a_lost_runner_does_not_replay_an_uncertain_dispatch(kb, store, tmp_path
     assert asked == [_prompt("Paper 2")]
     result = doc_jobs.view(kb)[0]
     assert (result["state"], result["done"], result["failed"]) == ("done", 1, 1)
+
+
+@pytest.mark.parametrize("count,position", [(2, 0), (3, 1), (2, 1)])
+@pytest.mark.parametrize("disconnect", ["waiting", "before_commit", "committed"])
+def test_fill_recovers_the_actual_reserved_step_after_a_disconnect(
+        kb, store, tmp_path, monkeypatch, count, position, disconnect):
+    cards = [_document(kb, store, _text(kb, store, tmp_path / f"{n}.txt", f"Paper {n}")) for n in range(count)]
+    inputs = cards_fill.fill_inputs(kb, store, cards, agent=PERSON)
+    job = doc_jobs.start(kb, "fill", params={"by": PERSON, "inputs": inputs}, total=count, by=PERSON)["id"]
+    ctx = SimpleNamespace(store=store, agent=PERSON)
+    calls = []
+
+    def saved(conn, n):
+        bib = cards_fill._card(conn, cards[n])[2]["bib"]
+        offers = conn.execute("SELECT fields->'type'->>'value' FROM card_proposal "
+                              "WHERE atom_id = %s AND origin = 'agent'", (cards[n],)).fetchall()
+        return bib.get("publisher"), offers
+
+    def model(conn):
+        def generate(prompt):
+            n = len(calls)
+            calls.append(prompt)
+            if n == position and disconnect == "waiting":
+                conn.close()  # delivery happened, no answer can be committed on this connection
+            return json.dumps({"publisher": f"Fixture {n}", "type": "book"})
+        return generate
+
+    step, applied = doc_jobs.STEPS["fill"], doc_jobs.fill_applied
+    observations = []
+
+    def before_commit(conn, job_id, agent, source):
+        ok = applied(conn, job_id, agent, source)
+        if source["card"] == cards[position] and disconnect == "before_commit":
+            observations.append((ok, saved(conn, position), saved(kb, position)))
+            conn.close()  # the answer, proposal and advance are all still uncommitted
+        return ok
+
+    def after_commit(conn, context, params, cursor):
+        result = step(conn, context, params, cursor)
+        if cursor == position and disconnect == "committed":
+            observations.append(result)
+            conn.close()  # real step returned, runner has not reacquired its advisory lock yet
+        return result
+
+    monkeypatch.setattr(cards_fill, "model", model)
+    monkeypatch.setattr(doc_jobs, "fill_applied", before_commit)
+    monkeypatch.setitem(doc_jobs.STEPS, "fill", after_commit)
+    worker = db.connect(make_conninfo(kb.info.dsn, password=kb.info.password))
+    try:
+        assert worker.info.backend_pid != kb.info.backend_pid
+        assert doc_jobs.tick(worker, ctx, budget=10)
+        assert worker.closed
+    finally:
+        worker.close()
+
+    committed = disconnect == "committed"
+    answer = (f"Fixture {position}", [("book",)])
+    if committed:
+        assert observations == [(position + 1, True)]
+    elif disconnect == "before_commit":
+        assert observations == [(True, answer, (None, []))]
+    assert calls == [_prompt(f"Paper {n}") for n in range(position + 1)]
+    assert saved(kb, position) == (answer if committed else (None, []))
+    done, failed, cursor = kb.execute("SELECT done, failed, cursor FROM doc_job WHERE id = %s", (job,)).fetchone()
+    assert (done, failed) == (position + int(committed), 0)
+    if committed:
+        assert cursor == position + 1
+    else:
+        assert cursor["sending"] == position
+
+    assert doc_jobs.interrupted(kb) == 1
+    assert doc_jobs.resume(kb, job, agent=PERSON)["state"] == "running"
+    for _ in range(10):  # a closing backend can still appear in pg_stat_activity for the first tick
+        doc_jobs.tick(kb, ctx, budget=5)
+        result = doc_jobs._row(kb, job)
+        if result["state"] == "done":
+            break
+    skipped = int(not committed)
+    assert (result["state"], result["done"], result["failed"]) == ("done", count - skipped, skipped)
+    assert doc_jobs.resume(kb, job, agent=PERSON)["state"] == "done"
+    assert not doc_jobs.tick(kb, ctx, budget=5)
+    assert calls == [_prompt(f"Paper {n}") for n in range(count)]
+    for n in range(count):
+        expected = (None, []) if n == position and skipped else (f"Fixture {n}", [("book",)])
+        assert saved(kb, n) == expected
+
+
+def test_parallel_runner_can_finish_the_next_card_before_the_first_runner_returns(kb, store, tmp_path, monkeypatch):
+    cards = [_document(kb, store, _text(kb, store, tmp_path / f"{n}.txt", f"Paper {n}")) for n in (1, 2)]
+    inputs = cards_fill.fill_inputs(kb, store, cards, agent=PERSON)
+    job = doc_jobs.start(kb, "fill", params={"by": PERSON, "inputs": inputs}, total=2, by=PERSON)["id"]
+    ctx = SimpleNamespace(store=store, agent=PERSON)
+    calls, progress = [], []
+    step = doc_jobs.STEPS["fill"]
+
+    def run_next(conn, context, params, cursor):
+        result = step(conn, context, params, cursor)
+        if conn is not kb and cursor == 0:
+            progress.append(doc_jobs._row(kb, job)["done"])
+            progress.append(doc_jobs.tick(kb, ctx, budget=5))
+            progress.append(doc_jobs._row(kb, job)["done"])
+            raise RuntimeError("lost return after commit")
+        return result
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: calls.append(prompt) or "{}")
+    monkeypatch.setitem(doc_jobs.STEPS, "fill", run_next)
+    with db.connect(make_conninfo(kb.info.dsn, password=kb.info.password)) as first:
+        assert doc_jobs.tick(first, ctx, budget=5)
+    assert progress == [1, True, 2]
+    assert calls == [_prompt("Paper 1"), _prompt("Paper 2")]
+    assert kb.execute("SELECT state, done, failed, cursor FROM doc_job WHERE id = %s",
+                      (job,)).fetchone() == ("done", 2, 0, 2)
 
 
 @pytest.mark.parametrize("change", ["preview", "read", "setup", "paused", "model", "same"])

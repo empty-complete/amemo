@@ -174,12 +174,24 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
             conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
 
 
+def fill_applied(conn, job_id, agent, source) -> bool:
+    """Advance exactly the reserved input in the transaction that writes its answer, even after a stop."""
+    return conn.execute(
+        "UPDATE doc_job SET cursor = to_jsonb(done + failed + 1), done = done + 1 "
+        "WHERE id = %s AND kind = 'fill' AND state IN ('running', 'stopped') AND done + failed < total "
+        "AND by = %s AND params->>'by' = %s AND cursor->>'pid' = pg_backend_pid()::text "
+        "AND cursor->'sending' = to_jsonb(done + failed) AND params->'inputs'->(done + failed) = %s",
+        (job_id, agent, agent, Jsonb(source))).rowcount == 1
+
+
 def _fill_step(conn, ctx, job_id, params, cursor):
     """Reserve one card before releasing the runner lock. Other runners can still work on unrelated jobs.
-    After a lost connection the delivery is uncertain. Count the reserved card as skipped on resume."""
+    Only a reservation still present after losing the connection has an unknown outcome."""
     by, counted, total = conn.execute(
         "SELECT by, done + failed, total FROM doc_job WHERE id = %s", (job_id,)).fetchone()
     if isinstance(cursor, dict) and "sending" in cursor:
+        if cursor["sending"] != counted:  # the first runner committed its answer since the scheduler read the row
+            return cursor, WAIT
         if conn.execute(
                 "SELECT 1 FROM pg_stat_activity a JOIN doc_job j ON j.id = %s "
                 "WHERE a.pid = (j.cursor->>'pid')::integer AND (a.backend_start IS NULL OR "
@@ -257,6 +269,8 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                 cursor, ok = {**cursor, "fell": fell + 1}, (0, 0)
             else:
                 cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
+        if kind == "fill" and conn.closed:
+            return True  # another session will find either the committed advance or the abandoned reservation
         try:
             if ok == WAIT:
                 if kind != "fill":  # the sending runner owns the cursor
@@ -267,6 +281,13 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
             if ok is None:
                 conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",
                              (_now(), job_id))
+                continue
+            if kind == "fill" and isinstance(ok, bool):
+                # Success has already advanced the cursor atomically with the answer. Even a late failure or
+                # stale observation of a lost session must not overwrite that commit or the next reservation.
+                if not ok:
+                    conn.execute("UPDATE doc_job SET cursor = %s, failed = failed + 1 "
+                                 "WHERE id = %s AND done + failed = %s", (Jsonb(cursor), job_id, cursor - 1))
                 continue
             done, failed = ok if isinstance(ok, tuple) else (int(bool(ok)), int(not ok))
             conn.execute("UPDATE doc_job SET cursor = %s, done = done + %s, failed = failed + %s WHERE id = %s",

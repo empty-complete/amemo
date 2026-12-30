@@ -776,7 +776,12 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
         records._lock(conn, "atom", key)
         if _first_files(conn, ids, agent, last=source["last"], job=job, sent=True) != [expected]:
             raise Refused("fill_changed", 409)
-        return _apply_answer(conn, store, key, fields, agent=agent)
+        answer = _apply_answer(conn, store, key, fields, agent=agent)
+        if job is not None:
+            from . import doc_jobs
+            if not doc_jobs.fill_applied(conn, job, agent, source):
+                raise Refused("fill_changed", 409)  # losing this reservation must roll back fields and proposals too
+        return answer
 
 
 def _apply_answer(conn, store, atom_id, fields: dict, *, agent: str) -> dict:
