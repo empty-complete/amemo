@@ -175,7 +175,7 @@
       "unproved": "The name is not checked",
       "refuse": "Refuse",
       "allow": "Allow",
-      "code": "Type the code on the page “Sign in to amemo”",
+      "code": "Type the code on the page “Sign in to amemo”",
       "secret": "Never give it to anyone",
       "code_is": "Code: {{code}}"
     },

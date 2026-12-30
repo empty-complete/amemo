@@ -103,8 +103,9 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--set-btn);
+  width: max-content;
   height: var(--set-h);
+  padding-inline: var(--s-sm);
   border-radius: var(--radius);
   background: var(--select);
   color: var(--foreground);
@@ -321,9 +322,9 @@
   .apps__mcp .setitem__sub {
     white-space: normal;
   }
-  /* a request is read whole; its button and the code stand under it, from edge to edge */
+  /* A request is read whole. Its code stays centred on the line below. */
   .apps__ask .setitem__act > .apps__code {
-    flex: 1;
+    margin-inline: auto;
   }
   .apps__ask :is(.setitem__name > span:first-child, .setitem__sub) {
     white-space: normal;
@@ -338,14 +339,16 @@
   }
   /* the code goes under its words */
   .apps__step:has(> .apps__code) {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
   }
-  .apps__step > .apps__code,
+  .apps__step > .apps__code {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
   .appwin .setitem__act:has(> .apps__code) {
     flex: 1 0 100%;
+    justify-content: center;
     margin-inline-start: 0;
-  }
-  .appwin .setitem__act > .apps__code {
-    flex: 1;
   }
 }
