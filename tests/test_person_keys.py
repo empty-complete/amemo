@@ -496,6 +496,55 @@ def test_only_an_actual_empty_list_confirms_that_no_token_is_left(body):
     assert calls == [("GET", "/api/v1/team/tokens")]
 
 
+def test_revoke_needs_confirmation_for_every_token_of_the_lost_computer():
+    from types import SimpleNamespace
+
+    import contract
+
+    conn, remote = _Conn(), SimpleNamespace(id=uuid.uuid4())
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    laptop = team_token(conn.uid, "laptop", key=lost)
+    child = team_token(conn.uid, "child", via=laptop["id"])
+    here = team_token(conn.uid, "here", key=lost, current=True)
+    old = team_token(conn.uid, "old", key=lost, revoked_at=AT)
+    listed = {"tokens": [child, here, laptop, old], "device_invitations": []}
+    contract.component("TeamTokenList", listed)
+    ids = sorted([laptop["id"], child["id"]])
+
+    def close(reply):
+        calls = []
+
+        def request(method, path, json_body=None):
+            calls.append((method, path, json_body))
+            return SimpleNamespace(status=200, json=lambda: listed if method == "GET" else reply)
+
+        result = person_keys._close_there(conn, remote, lost, SimpleNamespace(request=request))
+        assert calls == [("GET", "/api/v1/team/tokens", None),
+                         ("POST", "/api/v1/team/tokens/revoke", {"tokens": ids})]
+        return result
+
+    full = revoked_tokens(laptop, child)
+    full["tokens"].sort(key=lambda t: t["id"], reverse=True)
+    first, second = full["tokens"]
+    first.pop("closed")
+    second["closed"] = False              # the token was already revoked when the POST arrived
+    schema = contract.response_ref("/team/tokens/revoke", "post", 200, "application/json")
+    assert schema is not None
+    contract.validate(full, schema)
+    assert close(full) is True
+    for bad in (None, [], {}, {"tokens": full["tokens"]}, {**full, "invitations_deleted": False}):
+        assert close(bad) is False, bad
+    for invalid in (None, {}, "", [], [first], [first, first], [first, None], [first, second, first],
+                    [first, {**second, "id": old["id"]}]):
+        assert close({**full, "tokens": invalid}) is False, invalid
+    for field in ("id", "person", "device", "created_at", "last_used_at", "revoked_at"):
+        partial = {k: v for k, v in second.items() if k != field}
+        assert close({**full, "tokens": [first, partial]}) is False, field
+    for change in ({"revoked_at": None, "closed": True}, {"revoked_at": "bad"}, {"revoked_at": True},
+                   {"person": "bad"}, {"last_used_at": "bad"}):
+        assert close({**full, "tokens": [first, {**second, **change}]}) is False, change
+
+
 def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
     """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
     «Отозвать» отвечает «закройте на его сервере», а не «закрыто»; свой токен (current) не закрывается."""

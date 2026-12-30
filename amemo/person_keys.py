@@ -1277,9 +1277,35 @@ def _at_once(ask: Callable[[Any], Any], remotes: list) -> list[tuple[Any, Any]]:
         return list(zip(remotes, pool.map(ask, remotes)))
 
 
+def _revocation_confirmed(answer: Any, picked: set[str]) -> bool:
+    """POST возвращает по одному TeamToken на каждый запрошенный id, в порядке создания.
+    Отзыв подтверждает revoked_at. Поле closed говорит, кто закрыл доступ, и может отсутствовать."""
+    if not isinstance(answer, dict) or type(answer.get("invitations_deleted")) is not int:
+        return False
+    tokens = answer.get("tokens")
+    if not isinstance(tokens, list):
+        return False
+    remaining = picked.copy()
+    for token in tokens:
+        if not isinstance(token, dict) or any(not isinstance(token.get(k), str) for k in ("id", "person", "device")):
+            return False
+        if token["id"] not in remaining or _at(token.get("revoked_at")) is None:
+            return False
+        try:
+            uuid.UUID(token["id"])
+            uuid.UUID(token["person"])
+        except ValueError:
+            return False
+        if (_at(token.get("created_at")) is None or "last_used_at" not in token
+                or (token["last_used_at"] is not None and _at(token["last_used_at"]) is None)):
+            return False
+        remaining.remove(token["id"])
+    return not remaining
+
+
 def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
-    закрыто (или закрывать нечего); False — сервер отказал; "unknown" — у меня там остались токены без ключа
+    закрыто (или закрывать нечего), False — нет подтверждения, "unknown" — у меня там остались токены без ключа
     (сервер 0.1.0a18 ключей не отдаёт, токен после нового подключения ещё не получил ключ): чей он, не узнать —
     «закройте там». Нет связи — TransportError. transport не дан — нажатие человека (_way)."""
     transport = transport or _way(conn, remote)
@@ -1296,9 +1322,10 @@ def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     me = _owner(conn, remote)
     unknown = any(t["id"] not in picked and t.get("key") is None and not t.get("agent")
                   and (me is None or t.get("person") == str(me)) for t in tokens)
-    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)},
-                        silent=False) is None:
-        return False
+    if picked:
+        answer = _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}, silent=False)
+        if not _revocation_confirmed(answer, picked):
+            return False
     return "unknown" if unknown else True
 
 
