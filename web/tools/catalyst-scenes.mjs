@@ -1102,6 +1102,25 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await walk(() => page.waitForTimeout(500));
       await page.route("**/api/v1/**", (route) => route.abort());
       await win(page).locator(".setlost").waitFor({ timeout: 30_000 });
+      const checkRow = (el, expected) => {
+        const group = el.closest(".setgroup__rows");
+        if (!group?.closest(".setview__rows[inert]")) return "нет inert у группы";
+        const opacity = Number(getComputedStyle(group).opacity) * Number(getComputedStyle(el).opacity);
+        if (opacity !== 0.5) return "неверная прозрачность";
+        // The account also has a hidden sign-in note inside the select value.
+        for (const [selector, part, text] of [
+          [".settings__label", "название строки", expected.label],
+          [".uisel__value", "поле", null],
+          [".uisel__value > .crymenu__name", "имя", expected.value],
+        ]) {
+          const node = el.querySelector(selector);
+          if (!node?.checkVisibility({ opacityProperty: true })) return `не видно: ${part}`;
+          const box = node.getBoundingClientRect();
+          if (box.top < 0 || box.bottom > innerHeight) return `${part} за границей экрана`;
+          if (text !== null && node.textContent.trim() !== text) return `не совпадает ${part}`;
+        }
+        return null;
+      };
       await atWidths(page, phone, async (width) => {
         // Inert controls have no accessible role. Read the label and the face of each list on the page.
         for (const [key, value] of [
@@ -1110,19 +1129,8 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
           ["account", CLAUDE.account.label],
         ]) {
           const label = t(`keeper.${key}`);
-          const shown = await row(page, label).evaluate((el) => {
-            const group = el.closest(".setgroup__rows");
-            if (!group?.closest(".setview__rows[inert]")) return false;
-            const opacity = Number(getComputedStyle(group).opacity) * Number(getComputedStyle(el).opacity);
-            const visible = (part) => {
-              const node = el.querySelector(part);
-              if (!node?.checkVisibility({ opacityProperty: true })) return null;
-              const box = node.getBoundingClientRect();
-              return box.top >= 0 && box.bottom <= innerHeight && node.textContent.trim();
-            };
-            return opacity === 0.5 && visible(".settings__label") && visible(".uisel__value");
-          });
-          if (shown !== value) throw new Error(`Не видна приглушённая строка «${label}» под inert`);
+          const failure = await row(page, label).evaluate(checkRow, { label, value });
+          if (failure) throw new Error(`Строка «${label}» без связи: ${failure}`);
         }
         await shot(page, "catalyst-main-offline" + width);
       });
