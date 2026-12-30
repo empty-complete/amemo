@@ -720,6 +720,7 @@ for (const lang of ["ru", "en"] as const) {
       const choices = row.locator(":scope > .need-actions button");
       const alert = row.getByRole("alert");
       const facts = row.locator(".need-fact > [data-name]");
+      const joined = unit.replace("/", "/\u2060");
       const cite = row.locator(".news-cite");
       const short = cite.locator(".news-fit:not([data-cut]) > :first-child");
       const pageNumber = cite.locator(".news-page-number");
@@ -741,6 +742,7 @@ for (const lang of ["ru", "en"] as const) {
         await expect(row).not.toHaveAttribute("data-done", "true");
         await expect(choices).toHaveText([`12 ${unit}`, `15 ${unit}`]);
         await expect(facts).toHaveCount(2);
+        await expect(facts).toHaveText([`12 ${joined} –`, `15 ${joined} – Когда останавливать кабины`]);
         await expectReadable(facts.first());
         await expectReadable(facts.last());
         await expect(cite).toBeInViewport({ ratio: 0.99 });
@@ -755,6 +757,7 @@ for (const lang of ["ru", "en"] as const) {
           await expectReadable(short);
         } else {
           await expect(cite.locator(".news-short")).toBeHidden();
+          await expectReadable(cite.locator(":scope > [data-name]"));
           await expect.poll(height).toBeCloseTo(wide, 0);
         }
         if (width <= 390) {
