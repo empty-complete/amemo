@@ -39,6 +39,7 @@ import {
   when,
 } from "./kinds";
 import { More, Word } from "./parts";
+import { ShortName } from "./ShortName";
 import { type Answer, needId, openItems, type Visit } from "./state";
 
 const MARK: Record<string, IconName> = {
@@ -106,12 +107,13 @@ function Facts({
               <span className="news-files">
                 {files.names.map(({ key, name }, index) => {
                   const dot = name.lastIndexOf(".");
+                  const stem = dot > 0 ? name.slice(0, dot) : name;
                   return (
-                    <span key={key}>
-                      {index > 0 && ", "}
-                      {dot > 0 ? name.slice(0, dot) : name}
-                      {dot > 0 && <span>{name.slice(dot)}</span>}
-                    </span>
+                    <ShortName
+                      key={key}
+                      name={index > 0 ? `, ${stem}` : stem}
+                      extension={name.slice(stem.length)}
+                    />
                   );
                 })}
               </span>

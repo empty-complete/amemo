@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+type Props = { name: string; comma?: boolean; extension?: string };
+
 /** Leave room for the whole ending. Native ellipsis can hide a comma or leave a dot just before it. */
-export function ShortName({ name, comma = false }: { name: string; comma?: boolean }) {
+export function ShortName({ name, comma = false, extension = "" }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   const original = useRef<HTMLSpanElement>(null);
   const ending = useRef<HTMLSpanElement>(null);
   const [prefix, setPrefix] = useState<string | null>(null);
-  const full = comma ? `${name},` : name;
+  const full = name + extension + (comma ? "," : "");
   const tail = comma ? "…," : "…";
   useLayoutEffect(() => {
     const room = box.current;
@@ -21,7 +23,8 @@ export function ShortName({ name, comma = false }: { name: string; comma?: boole
       const range = document.createRange();
       range.setStart(text, 0);
       let low = 0;
-      let high = full.length;
+      // An extension fits whole or is left out. A series of dots before the cut is left out too.
+      let high = name.length;
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
         range.setEnd(text, mid);
@@ -36,7 +39,7 @@ export function ShortName({ name, comma = false }: { name: string; comma?: boole
     observer.observe(room);
     observer.observe(source);
     return () => observer.disconnect();
-  }, [full]);
+  }, [full, name.length]);
   return (
     <span className="news-fit" ref={box} data-cut={prefix !== null || undefined}>
       <span ref={original}>{full}</span>

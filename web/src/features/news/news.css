@@ -220,7 +220,6 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   font-weight: 400;
 }
 .need-fact > [data-name],
-.news-files > span,
 .news-cite > [data-name],
 .news-short,
 .news-why > span[data-tip],
@@ -233,7 +232,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* Each named file gets room. Its extension disappears as a unit, including the dot. */
+/* Each named file gets room. ShortName fits the text to that share. */
 .news-files {
   display: flex;
   min-width: 0;
@@ -241,10 +240,6 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-files > span {
   flex: 1;
   max-width: max-content;
-}
-.news-files > span > span {
-  display: inline-block;
-  vertical-align: bottom;
 }
 .news-phone-rest {
   display: none;

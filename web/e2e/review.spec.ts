@@ -269,7 +269,7 @@ test("the remaining file count follows the visible names on resize", async ({ pa
     await page.setViewportSize({ width, height: 900 });
     const phone = width < 640;
     await expect(files).toHaveCount(phone ? 1 : 3);
-    await expect(files.first()).toHaveText("Акт испытаний.pdf");
+    await expect(files.first().locator(":scope > :first-child")).toHaveText("Акт испытаний.pdf");
     await expect(rest).toHaveText(phone ? "и ещё 3" : "и ещё 1");
     const sizes = await files.evaluateAll((all) =>
       all.map((el) => ({ visible: el.clientWidth, overflow: el.scrollWidth - el.clientWidth })),
@@ -280,6 +280,50 @@ test("the remaining file count follows the visible names on resize", async ({ pa
     }
     expect(await rest.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
+});
+
+test("the last dot before an ellipsis disappears only when the file name is cut", async ({ page }) => {
+  const name = "Смета.версия...2026.xlsx..";
+  await renameInNeeds(page, "Акт испытаний.pdf", name);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto("./news?needs=crowded");
+  const group = page.locator('[data-question^="file:g:"]');
+  const files = group.locator(".news-files > span:visible");
+  const file = files.first();
+  const original = file.locator(":scope > :first-child");
+  const shown = file.locator(":scope > :last-child");
+  const rest = group.locator(".news-files ~ span:visible");
+  await expect(files).toHaveCount(3);
+  await expect(original).toHaveText(name);
+  await page.evaluate(async () => void (await document.fonts.ready));
+  // Fit the dot(s) and ellipsis, leaving too little room for the first letter that follows.
+  for (const prefix of ["Смета.", "Смета.версия..."]) {
+    await file.evaluate((el, prefix) => {
+      const source = el.firstElementChild?.firstChild;
+      const end = el.lastElementChild?.lastElementChild;
+      if (!source || !end) throw new Error("Missing file name or ending");
+      const range = document.createRange();
+      range.setStart(source, 0);
+      range.setEnd(source, prefix.length);
+      const before = range.getBoundingClientRect().width;
+      range.setEnd(source, prefix.length + 1);
+      const after = range.getBoundingClientRect().width;
+      const width = (before + after) / 2 + end.getBoundingClientRect().width;
+      (el as HTMLElement).style.flex = `0 0 ${width}px`;
+    }, prefix);
+    await expect(shown).toHaveText(`${prefix.replace(/\.+$/, "")}…`);
+    await expectReadable(shown);
+    await expectReadable(shown.locator("span"));
+    await expect(rest).toHaveText("и ещё 1");
+    await expectReadable(rest);
+  }
+  await file.evaluate((el) => (el as HTMLElement).style.removeProperty("flex"));
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(files).toHaveCount(1);
+  await expect(shown).toBeHidden();
+  await expect(original).toHaveText(name);
+  await expectReadable(original);
+  await expect(rest).toHaveText("и ещё 3");
 });
 
 test("a document link keeps the line spacing of plain facts and its full tap target", async ({ page }) => {
