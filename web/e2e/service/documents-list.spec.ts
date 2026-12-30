@@ -118,8 +118,9 @@ test("the question about a possible file follows the last word of the title on a
   }
 });
 
-test("removed titles and merge destinations each get up to two lines on a phone", async ({ page }) => {
+test("removed rows keep the byline between the title and file state on a phone", async ({ page }) => {
   const label = "Подбор толщины защитного покрытия для конструкций в условиях Крайнего Севера";
+  const author = "Александрова-Воронцова-Михайлова";
   const items = [
     {
       id: "first",
@@ -130,7 +131,7 @@ test("removed titles and merge destinations each get up to two lines on a phone"
       year: "2020",
       merged: { id: "target", label },
     },
-    { id: "second", card: "second", object: "file2", label, author: "Ветрова", year: "2021" },
+    { id: "second", card: "second", object: "file2", label, author, year: "2021" },
   ];
   await page.route("**/api/v1/documents/care", (route) =>
     route.fulfill({
@@ -154,15 +155,22 @@ test("removed titles and merge destinations each get up to two lines on a phone"
   await page.getByRole("option", { name: /Убранные/ }).click();
   const rows = page.locator(".docs-row[data-removed]");
   await expect(rows.locator(".docs-row__state")).toHaveText([`Вошла в «${label}»`, "Файл на месте"]);
+  await expect(rows.locator(".docs-row__by")).toHaveText(["Иванов, 2020", `${author}, 2021`]);
   await page.evaluate(async () => void (await document.fonts.ready));
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
-    const text = rows.locator(".docs-row__label, .docs-row__state");
+    const text = rows.locator(".docs-row__label, .docs-row__by, .docs-row__state");
     const lines = await text.evaluateAll((els) =>
       els.map((el) => Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight))),
     );
-    expect(lines).toEqual([2, 2, 2, 1]);
+    expect(lines).toEqual([2, 1, 2, 2, 1, 1]);
     await expect(rows.first().locator(".docs-row__state")).toHaveCSS("-webkit-line-clamp", "2");
     await expect(rows.last().locator(".docs-row__label")).toHaveCSS("-webkit-line-clamp", "2");
+    const by = rows.last().locator(".docs-row__by");
+    const name = by.locator(".docs-row__author");
+    await expect(name).toHaveCSS("text-overflow", "ellipsis");
+    expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await expect(by.locator(".docs-row__year")).toBeVisible();
+    expect(await by.evaluate((el) => el.scrollWidth === el.clientWidth)).toBe(true);
   }
 });

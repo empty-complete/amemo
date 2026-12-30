@@ -434,8 +434,9 @@
     display: flex;
     min-width: 0;
   }
-  .docs-row[data-removed] .docs-row__by {
-    display: none;
+  /* The restore button leaves room for the author and year above the file state. */
+  .docs-row[data-removed] .docs-row__meta {
+    flex-direction: column;
   }
   .docs-row:not([data-removed]) .docs-row__meta > span:not(:empty) ~ span:not(:empty)::before {
     content: "·";
