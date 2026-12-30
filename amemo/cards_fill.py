@@ -549,15 +549,16 @@ def _reading(conn, store, source: dict) -> dict | None:
     """Local availability, including which of the agreed pages have already been read by OCR."""
     digest = source["digest"]
     total, read = objects._facts_pages(conn, digest)
-    cached, covers = conn.execute(
+    cached, later, covers = conn.execute(
         "SELECT EXISTS (SELECT 1 FROM object_text WHERE digest = %s), "
+        "EXISTS (SELECT 1 FROM object_text WHERE digest = %s AND page > 2), "
         "ARRAY(SELECT page FROM object_text WHERE digest = %s AND page IN (1, 2, %s) ORDER BY page)",
-        (digest, digest, total if total and total > 2 else None)).fetchone()
+        (digest, digest, digest, total if total and total > 2 else None)).fetchone()
     # Even page 0 alone means there is a reading. Never complete it, run OCR or substitute a different page here.
     saved = cached or read is not None
     pdf = (not saved or (cached and not total)) and _local_pdf(conn, store, source) is not None
     if saved or pdf:
-        return {"saved": saved, "total": total, "pdf": pdf, "covers": covers}
+        return {"saved": saved, "total": total, "pdf": pdf, "later": later, "covers": covers}
     return None
 
 
@@ -567,7 +568,7 @@ def fill_inputs(conn, store, ids: list[str], *, agent: str) -> list[dict]:
             if (reading := _reading(conn, store, source)) is not None]
 
 
-def _model_pdf(conn, store, source: dict) -> tuple[int, list[str]]:
+def _model_pdf(conn, store, source: dict) -> tuple[int | None, list[str]]:
     """For older files without a page count, or PDFs with no saved reading. Never fill gaps in a partial reading."""
     try:
         import pymupdf
@@ -578,16 +579,24 @@ def _model_pdf(conn, store, source: dict) -> tuple[int, list[str]]:
         data = file.read_bytes()
         if "sha256:" + hashlib.sha256(data).hexdigest() != source["digest"]:
             raise Refused("fill_changed", 409)
+    except Exception:                                  # noqa: BLE001 — no local path or document text in errors
+        raise Refused("fill_changed", 409) from None
+    if source["reading"]["saved"] and not source["reading"]["later"]:
+        # A page-zero marker is no text. No later saved page needs a number, even for an unreadable PDF.
+        return None, []
+    try:
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             if not doc.is_pdf:
-                raise Refused("fill_changed", 409)
+                raise ValueError
             total = doc.page_count
             pages = sorted({1, 2, total})
             if source["reading"]["saved"]:
                 return total, []
             return total, [doc[i - 1].get_text() for i in pages if 1 <= i <= total]
-    except Exception:                                  # noqa: BLE001 — no local path or document text in errors
-        raise Refused("fill_changed", 409) from None
+    except Exception:                                  # noqa: BLE001 — the bytes match but the PDF is unreadable
+        if source["reading"]["saved"]:
+            return None, []                            # only the saved first two pages are known
+        raise Refused("not_readable", 422) from None
 
 
 def _model_pages(conn, store, source: dict) -> list[str]:

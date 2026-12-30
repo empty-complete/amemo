@@ -308,6 +308,47 @@ def test_a_stopped_job_without_proof_counts_the_remaining_cards_as_failed(kb, st
     assert not asked
 
 
+@pytest.mark.parametrize("change", ["missing", "replacement"])
+def test_broken_pdf_is_skipped_twice_but_a_later_change_still_invalidates_the_plan(
+        start, kb, store, tmp_path, monkeypatch, change):
+    path = tmp_path / "broken.pdf"
+    path.write_bytes(b"%PDF-1.4 garbage")  # test_sources.test_extract_pages
+    version = objects.add_file(kb, store, path, agent=PERSON).version
+    card = _document(kb, store, version)
+    assert kb.execute("SELECT page, text FROM object_text WHERE digest = %s", (version.digest,)).fetchall() == [(0, "")]
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    for _ in range(2):
+        body = {"cards": [card], "ask": True, "plan": _preview(client, [card], 1)}
+        response = client.post(URL, json=body)
+        assert response.status_code == 200 and response.json() == {"written": [], "proposal": None}
+    if change == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(b"%PDF-1.4 changed")
+    response = client.post(URL, json=body)
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == []
+
+
+def test_a_matching_unreadable_pdf_cannot_prove_the_last_page(start, kb, store, tmp_path, monkeypatch):
+    path = tmp_path / "older.pdf"
+    path.write_bytes(b"%PDF-1.4 garbage")
+    version = objects.add_file(kb, store, path, agent=PERSON, text=False).version
+    card = _document(kb, store, version)
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": _preview(client, [card], 1)})
+    assert response.status_code == 422 and response.json()["code"] == "not_readable" and not asked
+    for page in (1, 2, 3):
+        kb.execute("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, 'ocr')",
+                   (version.digest, page, f"OCR {page}"))
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": _preview(client, [card], 1)})
+    assert response.status_code == 200 and asked == [_prompt("OCR 1", "OCR 2")]
+
+
 @pytest.mark.parametrize("change", ["missing", "different_bytes", "removed_during_read"])
 def test_no_new_or_missing_pdf_during_a_read(start, kb, store, tmp_path, monkeypatch, change):
     path = tmp_path / "paper.pdf"
