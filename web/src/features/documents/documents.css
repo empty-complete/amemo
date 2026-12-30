@@ -271,11 +271,27 @@
 .docs-filters__small {
   display: none;
 }
-.docs-search {
+.docs-filters__search {
+  position: relative;
   width: 13rem;
+  min-width: 0;
+  max-width: 100%;
 }
-.docs-search:only-child {
+.docs-filters__search:only-child {
   width: 100%;
+}
+.docs-filters__search > svg {
+  position: absolute;
+  inset-inline-start: var(--s-sm);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--field-foreground);
+  pointer-events: none;
+}
+.docs-filters__search .docs-search {
+  width: 100%;
+  padding-inline-start: calc(var(--s-sm) + 1rem + var(--s-xs));
+  border-color: var(--border);
 }
 .docs-list,
 .docs-delete {
@@ -300,6 +316,12 @@
   border-bottom: 1px solid var(--separator);
   position: relative;
 }
+.docs-row__title {
+  display: flex;
+  align-items: start;
+  gap: var(--s-2xs);
+  min-width: 0;
+}
 .docs-row__name {
   display: flex;
   text-decoration: none;
@@ -309,6 +331,15 @@
   content: "";
   position: absolute;
   inset: 0;
+}
+/* The link covers the row. Its sibling only unfolds the name, without navigating or selecting. */
+.docs-row__title > .docs-row__reveal {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+.docs-row__reveal[aria-expanded="true"] > svg {
+  rotate: 180deg;
 }
 .docs-row__expand {
   min-width: 0;
@@ -330,7 +361,8 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.docs-row[data-removed] .docs-row__expand[aria-expanded="true"] > span {
+.docs-row[data-removed] .docs-row__expand[aria-expanded="true"] > span,
+.docs-row__title[data-open] .docs-row__label {
   display: block;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -452,8 +484,21 @@
   }
   .docs-filters__small {
     display: block;
+    min-width: 0;
+    max-width: 100%;
   }
-  .docs-search {
+  .docs-filters__small .uisel__field {
+    height: auto;
+    min-height: var(--field-height, 2.75rem);
+  }
+  .docs-filters__small :is(.uisel__value, .crymenu__name) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .docs-filters {
+    row-gap: var(--s-md);
+  }
+  .docs-filters__search {
     width: 100%;
   }
   .docs-list {
@@ -470,7 +515,8 @@
   .docs-row__sign {
     grid-row: 1 / 3;
   }
-  .docs-row__sign .uicheck {
+  .docs-row__sign .uicheck,
+  .docs-row__title > .docs-row__reveal {
     width: 2.75rem;
     height: 2.75rem;
     justify-content: center;
@@ -488,9 +534,33 @@
   .docs-row[data-removed] .docs-row__meta {
     flex-direction: column;
   }
-  .docs-row:not([data-removed]) .docs-row__meta > span:not(:empty) ~ span:not(:empty)::before {
+  .docs-row:not([data-removed]) .docs-row__meta {
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--s-md);
+    overflow: clip;
+  }
+  .docs-row:not([data-removed]) .docs-row__meta > span:empty {
+    display: none;
+  }
+  .docs-row:not([data-removed]) .docs-row__meta > span {
+    flex: none;
+    max-width: 100%;
+  }
+  .docs-row:not([data-removed]) :is(.docs-row__state, .docs-row__records) {
+    position: relative;
+    pointer-events: none;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* A separator lives in the gap. At the start of a new line it falls outside the clipped group. */
+  .docs-row:not([data-removed]) :is(.docs-row__state, .docs-row__records):not(:empty)::before {
     content: "·";
-    margin-inline: var(--s-xs);
+    position: absolute;
+    inset-inline-end: 100%;
+    width: var(--s-md);
+    text-align: center;
     color: var(--muted);
   }
   .docs-row__records {
@@ -502,7 +572,7 @@
     flex-shrink: 0;
     max-width: 100%;
   }
-  .docs-row[data-removed] .docs-row__label,
+  .docs-row__label,
   .docs-row[data-removed] .docs-row__state {
     display: -webkit-box;
     -webkit-box-orient: vertical;
