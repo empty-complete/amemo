@@ -166,6 +166,9 @@ const gptWords = [
     failed: "Адрес не скопирован. Разрешите копирование в браузере и повторите попытку.",
     toast: "Не скопировалось",
     copied: "Адрес скопирован",
+    connecting: "Подключаем…",
+    expired: "ChatGPT не подключился",
+    offline: "amemo не отвечает",
     waiting: "На странице плагинов вставьте адрес и выберите OAuth.",
     deadline: /Ждём\u00a0до\u00a0\d\d:\d\d$/,
   },
@@ -181,6 +184,9 @@ const gptWords = [
     failed: "Address not copied. Allow copying in your browser and try again.",
     toast: "Not copied",
     copied: "Address copied",
+    connecting: "Connecting…",
+    expired: "ChatGPT did not connect",
+    offline: "amemo is not answering",
     waiting: "On the plugins page paste the address and choose OAuth.",
     deadline: /Waiting\u00a0until\u00a0\d\d:\d\d\u00a0[AP]M$/,
   },
@@ -189,7 +195,7 @@ const gptWords = [
 test.each(gptWords)("ChatGPT explains the copy and keeps the deadline together in $lang", async (words) => {
   await i18n.changeLanguage(words.lang);
   const user = userEvent.setup();
-  const write = vi.spyOn(navigator.clipboard, "writeText");
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   onTestFinished(() => write.mockRestore());
   cloudMock.open();
   await appsPage();
@@ -213,6 +219,7 @@ test.each(attempts)("ChatGPT waits for a successful copy in $lang, expired=$late
   const user = userEvent.setup();
   let clipboard = "previous text";
   const held = hold();
+  const reply = hold();
   const order: string[] = [];
   const read = vi.spyOn(navigator.clipboard, "readText");
   const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
@@ -249,19 +256,29 @@ test.each(attempts)("ChatGPT waits for a successful copy in $lang, expired=$late
     return null;
   });
   server.use(
-    http.post("/api/v1/cloud-access/window", () => {
+    http.post("/api/v1/cloud-access/window", async () => {
       order.push("window");
+      await reply.promise;
     }),
   );
-  try {
-    await user.click(inside.getByRole("button", { name: words.again }));
-    expect(write.mock.calls).toEqual([[AMEMO], [AMEMO]]);
-    expect(opened).not.toHaveBeenCalled();
-    expect(sent).toEqual([]);
-    expect(now(steps)).not.toMatch(words.deadline);
-  } finally {
+  await user.click(inside.getByRole("button", { name: words.again }));
+  expect(write.mock.calls).toEqual([[AMEMO], [AMEMO]]);
+  expect(opened).not.toHaveBeenCalled();
+  expect(sent).toEqual([]);
+  expect(now(steps)).not.toMatch(words.deadline);
+  await act(async () => {
     held.release();
-  }
+    await held.promise;
+  });
+  await waitFor(() => expect(order).toEqual(["copied", "page", "window"]));
+  expect(inside.queryByRole("alert")).toBeNull();
+  expect(inside.getByText(words.connecting)).toHaveAttribute("role", "status");
+  expect(inside.queryByRole("button", { name: words.copy })).toBeNull();
+  expect(inside.getByRole("button", { name: words.cancel })).toBeEnabled();
+  expect(now(steps)).not.toMatch(words.deadline);
+  expect(row("chatgpt")).not.toHaveTextContent(words.expired);
+  expect(visit.now().waits.has("chatgpt")).toBe(false);
+  reply.release();
   await waitFor(() => expect(now(steps)).toMatch(words.deadline));
   expect(order).toEqual(["copied", "page", "window"]);
   expect(opened).toHaveBeenCalledWith(CHATGPT_PAGE, ...NEW_TAB);
@@ -270,6 +287,34 @@ test.each(attempts)("ChatGPT waits for a successful copy in $lang, expired=$late
   expect(inside.getByRole("status")).toHaveTextContent(words.waiting);
   expect(clipboard).toBe(AMEMO);
   expect(read).not.toHaveBeenCalled();
+});
+
+test.each(gptWords)("ChatGPT shows the current request error after expiry in $lang", async (words) => {
+  await i18n.changeLanguage(words.lang);
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  onTestFinished(() => write.mockRestore());
+  const sent = sentFromHere();
+  cloudMock.open();
+  visit.wait("chatgpt", Date.now() - 1);
+  server.use(http.post("/api/v1/cloud-access/window", () => HttpResponse.error(), { once: true }));
+  await appsPage();
+  await press(user, `${words.again}, ChatGPT Cloud`);
+  const steps = await dialog("ChatGPT Cloud");
+  const inside = within(steps);
+  expect(inside.getByRole("alert")).toHaveTextContent(words.expired);
+  await user.click(inside.getByRole("button", { name: words.again }));
+  await waitFor(() => expect(inside.getByRole("alert")).toHaveTextContent(words.offline));
+  expect(inside.queryByRole("button", { name: words.copy })).toBeNull();
+  expect(inside.getByRole("button", { name: words.cancel })).toBeEnabled();
+  expect(visit.now().waits.has("chatgpt")).toBe(false);
+  await user.click(inside.getByRole("button", { name: words.again }));
+  await waitFor(() => expect(now(steps)).toMatch(words.deadline));
+  expect(inside.queryByRole("alert")).toBeNull();
+  expect(sent).toEqual([
+    ["cloud-access/window", null],
+    ["cloud-access/window", null],
+  ]);
 });
 
 const cancelled = gptWords.flatMap((words) => [false, true].map((fails) => ({ ...words, fails })));

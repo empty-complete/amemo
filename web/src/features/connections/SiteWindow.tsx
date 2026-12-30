@@ -64,7 +64,8 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     if (alone) onClose();
   }, [alone, onClose]);
 
-  const until = site ? around.visit.waits.get(site) : undefined;
+  const connecting = gpt && busy;
+  const until = site && !connecting ? around.visit.waits.get(site) : undefined;
   const late = until !== undefined && around.now >= until;
   const waits = until !== undefined && !late;
   const copyFailed = trouble === "copy";
@@ -73,7 +74,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     const attempt = Symbol();
     if (gpt) chatGPTAttempt = attempt;
     const current = () => !gpt || chatGPTAttempt === attempt;
-    if (!copyFailed) setTrouble(null);
+    setTrouble(null);
     setBusy(true);
     try {
       const now = addressReady(cloud) ? cloud : await startCloud();
@@ -94,8 +95,10 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
           return;
         }
         if (!current()) return;
+        // The old wait might have expired during the copy. Retire it from the row as well.
+        const previous = visit.now().waits.get(site);
+        if (previous !== undefined && previous <= Date.now()) visit.stopWaiting(site);
         remark(t("apps.said.address"));
-        setTrouble(null);
       }
       openPage(gpt ? CHATGPT_PAGE : claudeLink(url));
       const open = await openCloudWindow();
@@ -140,8 +143,12 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     ...(site
       ? [
           {
-            name: copyFailed ? t("apps.mcp.name") : t(`apps.site.${word}`),
-            sub: waits ? t(`apps.site.${word}_wait`, { time }) : t(`apps.site.${word}_sub`),
+            name: connecting || copyFailed ? t("apps.mcp.name") : t(`apps.site.${word}`),
+            sub: connecting
+              ? t("apps.state.connecting")
+              : waits
+                ? t(`apps.site.${word}_wait`, { time })
+                : t(`apps.site.${word}_sub`),
           },
           last,
         ]
