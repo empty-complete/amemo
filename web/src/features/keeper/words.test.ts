@@ -32,6 +32,47 @@ test("tokens, parts and money are short numbers", () => {
   expect([2_400_000, 5_000_000].map((n) => moneyText("ru", n))).toEqual(["$2,40", "$5"]);
 });
 
+test.each([
+  [1, "1 token", "1 token"],
+  [999, "999 tokens", "999 tokens"],
+  [1_000, "1K tokens", "1K tokens"],
+  [1_500, "1K tokens", "2K tokens"],
+  [999_499, "999K tokens", "999K tokens"],
+  [999_500, "999K tokens", "1M tokens"],
+  [999_600, "999K tokens", "1M tokens"],
+  [999_999, "999K tokens", "1M tokens"],
+  [1_000_000, "1M tokens", "1M tokens"],
+  [1_850_000, "1.8M tokens", "1.9M tokens"],
+  [9_950_000, "9.9M tokens", "10M tokens"],
+  [9_999_999, "9.9M tokens", "10M tokens"],
+  [10_000_000, "10M tokens", "10M tokens"],
+  [10_999_999, "10M tokens", "11M tokens"],
+] as const)("partial and full token totals in the log and week: %i", (tokens, low, full) => {
+  const en = i18n.getFixedT("en");
+  const pass = samplePasses()[3] as Pass;
+  const spent = catalystUsage();
+  for (const partial of [true, false]) {
+    const amount = partial ? `≥ ${low}` : full;
+    expect(plain(passLine(en, "en", { ...pass, tokens, partial }))?.split(" · ").at(-1)).toBe(amount);
+    expect(plain(weekText(en, "en", { ...spent, tokens, partial }))).toBe(`${amount} this week`);
+  }
+});
+
+test.each([
+  [1, "$0.000001", "$0.00"],
+  [6_000, "$0.006", "$0.01"],
+  [9_999, "$0.009999", "$0.01"],
+  [10_000, "$0.01", "$0.01"],
+  [19_999, "$0.01", "$0.02"],
+  [1_000_000, "$1", "$1"],
+  [1_006_000, "$1.00", "$1.01"],
+  [1_999_999, "$1.99", "$2.00"],
+] as const)("a lower bound keeps a positive fraction of the first cent: %i", (micros, low, full) => {
+  expect(moneyText("en", micros, true)).toBe(low);
+  expect(moneyText("ru", micros, true)).toBe(low.replace(".", ","));
+  expect(moneyText("en", micros)).toBe(full);
+});
+
 test("a moment is told by its day, the next start of a limit by how far it is", () => {
   const moments = [at(0, 11, 59), at(0, 9, 12), at(-1, 21, 40), at(-4, 9, 30)];
   expect(moments.map((when) => momentText(t, "ru", when))).toEqual([
@@ -90,11 +131,9 @@ test("his part of a limit is said as sure as it is known", () => {
   );
   expect(weekText(t, "ru", { ...spent, runs: 0 }, "claude")).toBe("Пока нет");
   const bars = barsOf(spent, undefined, "claude");
-  expect(bars.map((bar) => plain(partText(t, "ru", bar)))).toEqual([
-    "Каталист не больше 2 % лимита",
-    "Каталист ≈ 4 % лимита",
-    "",
-  ]);
+  const parts = ["Каталист не больше 2 % лимита", "Каталист ≈ 4 % лимита", ""];
+  expect(bars.map((bar) => plain(partText(t, "ru", bar)))).toEqual(parts);
+  expect(bars.map((bar) => plain(partText(t, "ru", { ...bar, partial: true }, true)))).toEqual(parts);
 });
 
 test("of two readings of a limit the newer one is shown, with his part of it", () => {

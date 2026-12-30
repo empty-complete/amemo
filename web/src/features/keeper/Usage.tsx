@@ -25,7 +25,7 @@ import { isOwn } from "./own";
 import { Failed, OneOf, Toggle } from "./parts";
 import { type Bar, barsOf, moneyText, partOf, partText, spentRows, sureText } from "./spent";
 import { type Spent, useSpent } from "./state";
-import { readText, resetText, tokensText, untilDay } from "./words";
+import { readText, resetText, tokenTotal, untilDay } from "./words";
 import "./catalyst.css";
 
 /** The limits are read every five minutes: an older number says when it was read. */
@@ -161,11 +161,11 @@ function Bill({ name, spent }: { name: string | null; spent?: Spent }) {
   const lang = i18n.language;
   const money = spent?.money;
   const pricesOf = money && new Date(`${money.prices_of}T12:00:00`).toLocaleDateString(lang);
-  const least = (sum: string, partial: boolean) => (partial ? t("keeper.from", { tokens: sum }) : sum);
+  const cost = money && moneyText(lang, money.micros, money.partial);
   const sums = spent?.runs
     ? [
-        spent.tokens > 0 && least(tokensText(t, lang, spent.tokens), spent.partial),
-        money && least(moneyText(lang, money.micros), money.partial),
+        spent.tokens > 0 && tokenTotal(t, lang, spent.tokens, spent.partial),
+        money?.partial ? t("keeper.from", { tokens: cost }) : cost,
       ]
     : [];
   return (
