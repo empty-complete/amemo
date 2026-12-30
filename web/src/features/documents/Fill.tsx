@@ -1,4 +1,4 @@
-// The plan counts files locally. Only the second press sends page text to the model (lit-20).
+// The plan's "files" counts cards with a file. Only the second press sends text to the model (lit-20).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,17 @@ import { errorText } from "../../api/errors";
 import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
+
+export function FillNotice({ count }: { count: number }) {
+  const { t } = useTranslation();
+  if (!count) return <>{t("docs.fill.none")}</>;
+  return (
+    <>
+      <span>{count === 1 ? t("docs.fill.one") : t("docs.fill.many", { count })}</span>{" "}
+      {t("docs.fill.pages")} {t("docs.fill.partial")} {t("docs.fill.empty")}
+    </>
+  );
+}
 
 export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void }) {
   const { t } = useTranslation();
@@ -35,7 +46,7 @@ export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void 
     >
       {plan.isSuccess && (
         <p className="lookup__line">
-          {files === 1 && cards.length === 1 ? t("docs.fill.one") : t("docs.fill.many", { count: files })}
+          <FillNotice count={files} />
         </p>
       )}
       {(plan.error ?? ask.error) && (

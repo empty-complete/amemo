@@ -240,11 +240,15 @@
       "do": {
         "ask": "Fill in"
       },
-      "one": "Catalyst will read the first two pages and the last page.",
-      "many_one": "Catalyst will read the first two pages and the last page of {{count}} file.",
-      "many_few": "Catalyst will read the first two pages and the last page of {{count}} files.",
-      "many_many": "Catalyst will read the first two pages and the last page of {{count}} files.",
-      "many_other": "Catalyst will read the first two pages and the last page of {{count}} files."
+      "none": "This card has no file.",
+      "one": "1 card. We’ll use its first file.",
+      "many_one": "{{count}} card. We’ll use its first file.",
+      "many_few": "{{count}} cards. We’ll use the first file on each card.",
+      "many_many": "{{count}} cards. We’ll use the first file on each card.",
+      "many_other": "{{count}} cards. We’ll use the first file on each card.",
+      "pages": "The model gets only the available text from each file’s first two pages and last page.",
+      "partial": "If the last page number is unknown, we’ll use only the first two pages.",
+      "empty": "We’ll skip files with no text on those pages."
     },
     "backup": {
       "do": {
@@ -368,11 +372,6 @@
       "filling_few": "Catalyst is filling in {{count}} cards",
       "filling_many": "Catalyst is filling in {{count}} cards",
       "filling_other": "Catalyst is filling in {{count}} cards",
-      "single_file": "The first two pages and the last one go to the model.",
-      "pages_one": "From {{count}} file, the first two pages and the last one go to the model.",
-      "pages_few": "From each of {{count}} files, the first two pages and the last one go to the model.",
-      "pages_many": "From each of {{count}} files, the first two pages and the last one go to the model.",
-      "pages_other": "From each of {{count}} files, the first two pages and the last one go to the model.",
       "cloud_stay": "{{count}} left in the cloud crystal",
       "read_failed": "Could not load",
       "disconnected": "No connection to amemo",

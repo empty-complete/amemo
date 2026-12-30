@@ -27,7 +27,10 @@ test("the fill window names the pages and waits for confirmation", async ({ page
   await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
   await page.getByRole("menuitem", { name: "Заполнить Каталистом" }).click();
   const dialog = page.getByRole("dialog", { name: "Заполнить поля" });
-  await expect(dialog.getByText("Каталист прочтёт первые две страницы и последнюю.")).toBeVisible();
+  await expect(dialog.getByText("1 карточка. Возьмём первый файл.")).toBeVisible();
+  await expect(dialog).toContainText("только доступный текст первых двух страниц и последней");
+  await expect(dialog).toContainText("Если номер последней неизвестен, ограничимся первыми двумя.");
+  await expect(dialog).toContainText("Файлы без текста на этих страницах пропустим.");
   expect(asked).toEqual([]);
   await dialog.getByRole("button", { name: "Заполнить" }).click();
   await expect(dialog).toHaveCount(0);

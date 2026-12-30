@@ -10,6 +10,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Fault } from "../settings/Row";
 import { remark } from "../write/submitQueue";
+import { FillNotice } from "./Fill";
 import { Lookup, recipientLine } from "./Lookup";
 import { CHOICE } from "./useDocuments";
 
@@ -64,7 +65,7 @@ export function CardAction({ cards, action, close, done }: Props) {
           return;
         }
       }
-      return t(files ? "docs.page.filling" : "docs.page.looking", { count });
+      return files ? t("docs.page.filling", { count: files }) : t("docs.page.looking", { count });
     },
     onSettled: () => {
       for (const key of ["doc-jobs", "document-card", "card-proposals", "documents", "record"])
@@ -99,9 +100,11 @@ export function CardAction({ cards, action, close, done }: Props) {
       {tooMany && <p>{t("docs.at_most", { most: CHOICE })}</p>}
       {cataloguesOnly && !tooMany && <p>{t("docs.page.fill_limit")}</p>}
       {!send && !tooMany && plan.isPending && <RegionState state="loading" />}
-      {accepted && <p role="status">{t("docs.page.filling", { count })}</p>}
+      {accepted && <p role="status">{t("docs.page.filling", { count: files })}</p>}
       {!accepted && files > 0 && (
-        <p>{files === 1 ? t("docs.page.single_file") : t("docs.page.pages", { count: files })}</p>
+        <p>
+          <FillNotice count={files} />
+        </p>
       )}
       {recipients.map((r) => (
         <p key={r.to}>{recipientLine(t, r, false)}</p>

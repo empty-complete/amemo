@@ -9,6 +9,7 @@ create_all — «Создать»: карточки файлам без держ
 verified; дальше машина не меняет в ней ни одного поля."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import uuid
@@ -477,11 +478,11 @@ def _spare_card(conn, atom_id: uuid.UUID, oid: uuid.UUID, *, agent: str) -> None
 
 # --- «Каталист» (5.6, lit-20): по нажатию «Спросить» первые страницы уходят модели ---
 
-ASK = ("Read the pages of one document below (its first two pages and its last page) and return only one JSON object "
+ASK = ("Read the available text from the first two pages and last page of one document and return only one JSON object "
        "with the CSL-JSON fields printed there: type, title, author and editor as lists of {\"family\", \"given\"}, "
        "issued as {\"date-parts\": [[year]]}, container-title, publisher, publisher-place, volume, issue, page, "
        "number, DOI, ISBN. Leave out every field these pages do not show; invent nothing.")
-ASK_CARDS = 40                  # карточек одного нажатия: столько называет строка «Первые страницы 40 файлов…»
+ASK_CARDS = 40                  # карточек одного нажатия
 FILL = "fill"
 
 
@@ -501,6 +502,51 @@ def _asked(reply: str) -> dict:
     return fields
 
 
+def _model_pdf(conn, store, oid: str, n: int, digest: str, *, cached: bool) -> tuple[int | None, list[str]]:
+    """For older files without a page count, or PDFs with no saved reading. Never fill gaps in a partial reading."""
+    try:
+        import pymupdf
+        file = objects.locate(conn, store, oid, n)
+        if file.suffix.lower() != ".pdf":
+            return None, []
+        # The path can change after locate. Open exactly the bytes whose digest we checked.
+        data = file.read_bytes()
+        if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+            return None, []
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            if not doc.is_pdf:
+                return None, []
+            total = doc.page_count
+            pages = sorted({1, 2, total})
+            return total, [] if cached else [doc[i - 1].get_text() for i in pages if 1 <= i <= total]
+    except (objects.ObjectError, objects.NotHere, OSError):
+        return None, []
+    except Exception:                                  # noqa: BLE001 — unreadable PDF, use saved text only
+        log.info("the pages for the model are not readable", exc_info=True)
+        return None, []
+
+
+def _model_pages(conn, store, payload: dict) -> list[str]:
+    """Only the agreed pages of the first own file. A partial scan can end on any page, including a private one."""
+    src = next(iter(_own(payload)), None)
+    if src is None:
+        return []
+    oid = src["object"][4:]
+    n, digest = cards.present(conn, oid, src.get("object_version") or 1)
+    if n is None or not digest:
+        return []
+    total, read = objects._facts_pages(conn, digest)
+    # Even page 0 alone means there is a reading. Never complete it, run OCR or substitute a different page here.
+    cached = conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (digest,)).fetchone()
+    if not cached:
+        return [] if read is not None else _model_pdf(conn, store, oid, n, digest, cached=False)[1]
+    if not total:
+        total, _ = _model_pdf(conn, store, oid, n, digest, cached=True)
+    return [text for (text,) in conn.execute(
+        "SELECT text FROM object_text WHERE digest = %s AND page IN (1, 2, %s) ORDER BY page",
+        (digest, total if total and total > 2 else None))]
+
+
 def ask(conn, store, atom_id, *, agent: str, generate) -> dict:
     """«Спросить» (5.6; П11.5): модели уходит текст только первой, второй и последней страницы собственного файла
     карточки, и только из этого вызова. generate(prompt) -> текст ответа. Пустые поля пишутся с происхождением agent,
@@ -510,8 +556,7 @@ def ask(conn, store, atom_id, *, agent: str, generate) -> dict:
     row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
     if row is None or not cards.is_card(row[0].get("kind"), row[0]):
         raise Refused("not_found", 404)
-    first, second, last, _xmp, _title = _pages(conn, store, row[0], None)
-    pages = [p for p in (first, second, last) if p.strip()]
+    pages = [p for p in _model_pages(conn, store, row[0]) if p.strip()]
     if not pages:
         return {"written": [], "proposal": None}
     fields = _asked(generate(ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)))
