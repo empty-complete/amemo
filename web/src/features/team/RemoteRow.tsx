@@ -251,7 +251,7 @@ export function RemoteRow({
           }
           value={
             <>
-              {(state !== "in_sync" || !remote.rejected) && <StateIcon state={state} />}
+              <StateIcon state={state} />
               {state === "detached"
                 ? t("team.not_connected")
                 : state === "exchanging"

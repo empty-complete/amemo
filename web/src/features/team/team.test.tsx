@@ -33,7 +33,7 @@ import { refusedOf, settingsWindow } from "../settings/store";
 import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
 import { splitLink } from "./ConnectDialog";
 import { PublishDialog } from "./PublishDialog";
-import { type LinkState, linkState } from "./state";
+import { type LinkState, LOOK, linkState, writeGate } from "./state";
 import { TeamSection } from "./TeamSection";
 
 const S = ru.team.state;
@@ -62,6 +62,13 @@ test("an invitation link splits into the address and the code", () => {
 test("«in sync» only for in_sync with nothing waiting", () => {
   const r = (over: Record<string, unknown>) => remote(over) as Parameters<typeof linkState>[0];
   expect(linkState(r({}))).toBe("in_sync");
+  const refused = r({ rejected: 2 });
+  expect(linkState(refused)).toBe("rejected");
+  expect(LOOK[linkState(refused)]).toEqual(["warn", "wait"]);
+  expect(writeGate(refused)).toEqual(writeGate(r({})));
+  expect(linkState(r({ rejected: 2, unsent: 3 }))).toBe("rejected");
+  expect(linkState(r({ rejected: 2, lost: 1 }))).toBe("partial");
+  expect(linkState(r({ rejected: 2, state: "revoked" }))).toBe("revoked");
   expect(linkState(r({ unsent: 2 }))).toBe("pending");
   expect(linkState(r({ lost: 1 }))).toBe("partial");
   expect(linkState(r({ busy: true }))).toBe("exchanging");
@@ -426,6 +433,7 @@ test.each(["New", "exchange"])("opening a refusal from %s shows just the refused
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
   expect(within(row).queryByRole("img", { name: S.in_sync })).toBeNull();
+  expect(within(row).getByRole("img", { name: S.rejected })).toHaveAttribute("data-state", "rejected");
   if (from === "exchange") {
     expect(row).not.toHaveTextContent("Отчёт за ноябрь");
     await userEvent.click(within(row).getByRole("link", { name: "Не принято: 2" }));
