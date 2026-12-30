@@ -108,8 +108,8 @@ const pageOf = (s: CloudAccess | null | undefined) =>
     ? { step: s.state === "needs_sign_in" ? 0 : 1, url: s.action_url }
     : null;
 
-/** cancel — the whole thing is given up; own — «Свой адрес»: who has one needs no Tailscale. */
-export function useOpening(cancel: () => void, own: () => void) {
+/** cancel gives up the whole attempt. own opens «Свой адрес». A caller can give each start its own signal. */
+export function useOpening(cancel: () => void, own: () => void, begin?: () => AbortSignal) {
   const { t } = useTranslation();
   const { cloud: s, put } = useApps();
   const page = pageOf(s);
@@ -124,24 +124,28 @@ export function useOpening(cancel: () => void, own: () => void) {
   const [wanted, want] = useState<number | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const start = useMutation({
-    mutationFn: startCloud,
-    onSuccess: (answer) => {
+    mutationFn: (signal: AbortSignal | undefined) => startCloud(signal),
+    onSuccess: (answer, signal) => {
+      if (signal?.aborted) return;
       put(answer);
       setPressed(true);
     },
-    onError: () => want(null),
+    onError: (_, signal) => {
+      if (!signal?.aborted) want(null);
+    },
   });
 
   const url = page?.url;
   const at = page?.step;
+  const signal = start.variables;
   useEffect(() => {
-    if (wanted === null || !url) return;
+    if (wanted === null || !url || signal?.aborted) return;
     want(null);
     // signed in already: the permission is a step of its own
     if (at !== wanted) return;
     setOpened(url);
     openPage(url);
-  }, [wanted, url, at]);
+  }, [wanted, url, at, signal]);
 
   const go = () => {
     if (page) {
@@ -151,7 +155,7 @@ export function useOpening(cancel: () => void, own: () => void) {
       return;
     }
     want(step);
-    start.mutate();
+    start.mutate(begin?.());
   };
 
   // Only [Try again] on the refusal itself keeps that step while the helper starts.
@@ -159,15 +163,16 @@ export function useOpening(cancel: () => void, own: () => void) {
   const policy = s && (pressed || s.enabled) && (!start.isPending || retrying) ? policyPage(s) : null;
   const shut = pressed && !start.isPending && (s?.state === "off" || s?.state === "error");
   const forbidden = !!policy && (policy.only || shut || retrying);
-  const bad = start.error
-    ? errorText(start.error, t("region.offline"))
+  const error = signal?.aborted ? null : start.error;
+  const bad = error
+    ? errorText(error, t("region.offline"))
     : forbidden
       ? t("apps.site.forbidden")
       : shut
         ? t("apps.site.no_address")
         : undefined;
   const closed = s && whyClosed(s);
-  const why = start.error
+  const why = error
     ? undefined
     : forbidden
       ? t("apps.site.forbidden_why", { again: t("apps.do.again") })
@@ -206,7 +211,7 @@ export function useOpening(cancel: () => void, own: () => void) {
           isPending={start.isPending}
           onPress={() => {
             want(null);
-            start.mutate();
+            start.mutate(begin?.());
           }}
         >
           {t("apps.do.again")}

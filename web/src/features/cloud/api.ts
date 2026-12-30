@@ -69,10 +69,12 @@ export function useAskAway(): boolean {
   return pending;
 }
 
-export const startCloud = async () => data(await api.POST("/cloud-access/start"));
+export const startCloud = async (signal?: AbortSignal) =>
+  data(await api.POST("/cloud-access/start", { signal }));
 export const stopCloud = async () => data(await api.POST("/cloud-access/stop"));
 export const checkCloud = async () => data(await api.POST("/cloud-access/check"));
-export const openCloudWindow = async () => data(await api.POST("/cloud-access/window"));
+export const openCloudWindow = async (signal?: AbortSignal) =>
+  data(await api.POST("/cloud-access/window", { signal }));
 export const setCloudAddress = async (address: string | null) =>
   data(await api.PUT("/cloud-access/address", { body: { address } }));
 const decide = async (id: string, body: Decision) =>

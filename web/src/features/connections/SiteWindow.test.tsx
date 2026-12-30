@@ -6,10 +6,12 @@ import { HttpResponse, http } from "msw";
 import { api } from "../../api/client";
 import { i18n } from "../../app/i18n";
 import { cloudMock } from "../../mocks/access";
+import { problem } from "../../mocks/documents";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { appsPage, button, menu, press, resetApps, row, says, sentFromHere } from "../../test/apps";
 import { choose } from "../../test/select";
-import { CHATGPT_PAGE, CHECKING, claudeLink, cloudAccess } from "../cloud/api";
+import { CHATGPT_PAGE, CHECKING, claudeLink, cloudAccess, openCloudWindow, startCloud } from "../cloud/api";
 import { visit } from "./visit";
 
 const SIGN = "https://login.tailscale.com/a/x";
@@ -163,6 +165,10 @@ const gptWords = [
     copy: "Скопировать адрес",
     again: "Повторить",
     cancel: "Отмена",
+    close: "Закрыть",
+    sign: "Войти",
+    rowWait: "Ждём ChatGPT до",
+    guestWait: "Ждём вход до",
     failed: "Адрес не скопирован. Разрешите копирование в браузере и повторите попытку.",
     toast: "Не скопировалось",
     copied: "Адрес скопирован",
@@ -181,6 +187,10 @@ const gptWords = [
     copy: "Copy the address",
     again: "Try again",
     cancel: "Cancel",
+    close: "Close",
+    sign: "Sign in",
+    rowWait: "Waiting for ChatGPT until",
+    guestWait: "Waiting for a sign-in until",
     failed: "Address not copied. Allow copying in your browser and try again.",
     toast: "Not copied",
     copied: "Address copied",
@@ -366,16 +376,29 @@ function heldPost() {
   const held = hold();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   const post = vi.spyOn(api, "POST");
+  // Deliver even a late reply. A retry sent with an already aborted signal must count too.
+  const signals: AbortSignal[] = [];
+  const send = globalThis.fetch;
+  const transport = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    if (input instanceof Request && input.method === "POST") {
+      signals.push(input.signal);
+      return send(new Request(input, { signal: new AbortController().signal }), init);
+    }
+    return send(input, init);
+  });
   onTestFinished(() => {
+    transport.mockRestore();
     write.mockRestore();
     post.mockRestore();
   });
-  const finish = () =>
+  const finish = (aborted = false) =>
     act(async () => {
       held.release();
-      await post.mock.results[0]?.value;
+      const first = post.mock.results[0]?.value;
+      if (aborted) await expect(first).rejects.toBeDefined();
+      else await first;
     });
-  return { write, sent: sentFromHere(), pending: held.promise, finish };
+  return { write, signals, sent: sentFromHere(), pending: held.promise, finish };
 }
 
 test("cancelling while the address starts prevents the ChatGPT copy", async () => {
@@ -440,6 +463,129 @@ test.each([
   expect(visit.now().waits.get("chatgpt")).toBe(expected ? Date.parse(expected) : undefined);
   if (expected) await says("chatgpt", "Ждём ChatGPT до");
   else expect(button("Подключить, ChatGPT Cloud")).toBeInTheDocument();
+});
+
+/** The service restarts under the same person and base. Hold the renewal after session_old. */
+async function restarting(step: string, refusals = 1) {
+  const { client, reread } = await appsPage();
+  await waitFor(() => expect(client.getQueryData(cloudAccess.queryKey)).toEqual(cloudMock.now()));
+  const own = { ...session, local: true };
+  server.use(http.get("/api/v1/session", () => HttpResponse.json(own), { once: true }));
+  await api.GET("/session");
+  const held = heldPost();
+  const sessions: AbortSignal[] = [];
+  let refused = 0;
+  server.use(
+    http.post(`/api/v1/cloud-access/${step}`, () => {
+      if (refused >= refusals) return;
+      refused++;
+      return problem(403, "session_old");
+    }),
+    http.get("/api/v1/session", async ({ request }) => {
+      sessions.push(request.signal);
+      await held.pending;
+      return HttpResponse.json(own);
+    }),
+  );
+  return { ...held, sessions, client, reread };
+}
+
+const targets = gptWords.flatMap((words) => ["window", "start"].map((step) => ({ ...words, step })));
+const renewals = targets.flatMap((item) => ["cancel", "replace", "close"].map((end) => ({ ...item, end })));
+test.each(renewals)("ChatGPT $end during session renewal for /$step in $lang", async (words) => {
+  await i18n.changeLanguage(words.lang);
+  const user = userEvent.setup();
+  const start = words.step === "start";
+  cloudMock.open();
+  if (start) cloudMock.set({ own_address: true, enabled: false, state: "off" });
+  const { client, reread, write, signals, sent, sessions, finish } = await restarting(words.step);
+  const attempt = async () => {
+    await press(user, `${words.connect}, ChatGPT Cloud`);
+    const steps = within(await dialog("ChatGPT Cloud"));
+    await user.click(steps.getByRole("button", { name: words.open }));
+    return steps;
+  };
+  const firstPost = [`cloud-access/${words.step}`, null];
+  const first = await attempt();
+  await waitFor(() => expect(sessions).toHaveLength(1));
+  expect(sent).toEqual([firstPost]);
+  expect(cloudMock.now().window_until).toBeNull();
+  expect(write).toHaveBeenCalledTimes(start ? 0 : 1);
+  expect(opened).toHaveBeenCalledTimes(start ? 0 : 1);
+  const cancel = words.end === "cancel";
+  await user.click(first.getByRole("button", { name: cancel ? words.cancel : words.close }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(signals[0]?.aborted).toBe(cancel);
+  expect(visit.now().waits.has("chatgpt")).toBe(false);
+
+  // The new attempt has already succeeded when the old caller finally hears about the cookie.
+  if (words.end === "replace") {
+    await attempt();
+    await says("chatgpt", words.rowWait);
+  }
+  const newer = cloudMock.now().window_until;
+  expect(signals[0]?.aborted).toBe(words.end !== "close");
+  await finish(words.end !== "close");
+  expect(sessions.map((s) => s.aborted)).toEqual([false]);
+  if (cancel) {
+    expect(sent).toEqual([firstPost]);
+    expect(signals).toHaveLength(1);
+    expect(cloudMock.now()).toMatchObject({ enabled: !start, window_until: null });
+    expect(() => cloudMock.ask()).toThrow("window_closed");
+    expect(client.getQueryData(cloudAccess.queryKey)).toMatchObject({ enabled: !start, window_until: null });
+    await reread();
+    expect(visit.now().waits.has("chatgpt")).toBe(false);
+    expect(row("chatgpt")).not.toHaveTextContent(words.rowWait);
+    expect(document.body).not.toHaveTextContent(words.guestWait);
+    expect(button(`${words.connect}, ChatGPT Cloud`)).toBeEnabled();
+    await attempt();
+  }
+
+  await says("chatgpt", words.rowWait);
+  const until = cloudMock.now().window_until;
+  expect(until).toBeTruthy();
+  if (words.end === "replace") expect(until).toBe(newer);
+  expect(client.getQueryData(cloudAccess.queryKey)?.window_until).toBe(until);
+  expect(visit.now().waits.get("chatgpt")).toBe(Date.parse(until ?? ""));
+  const windowPost = ["cloud-access/window", null];
+  expect(sent).toEqual(start ? [firstPost, firstPost, windowPost] : [firstPost, windowPost]);
+  expect(signals).toHaveLength(sent.length);
+  expect(write).toHaveBeenCalledTimes(start || words.end === "close" ? 1 : 2);
+  expect(opened).toHaveBeenCalledTimes(write.mock.calls.length);
+  expect(opened).toHaveBeenLastCalledWith(CHATGPT_PAGE, ...NEW_TAB);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each(targets)("another caller can retry /$step after ChatGPT cancels in $lang", async (words) => {
+  await i18n.changeLanguage(words.lang);
+  const user = userEvent.setup();
+  const start = words.step === "start";
+  if (!start) cloudMock.open();
+  const { client, reread, write, signals, sent, sessions, finish } = await restarting(words.step, 2);
+  const post = [`cloud-access/${words.step}`, null];
+  await press(user, `${words.connect}, ChatGPT Cloud`);
+  const steps = within(await dialog("ChatGPT Cloud"));
+  await user.click(steps.getByRole("button", { name: start ? words.sign : words.open }));
+  await waitFor(() => expect(sessions).toHaveLength(1));
+  const other = start ? startCloud() : openCloudWindow();
+  await waitFor(() => expect(sent).toEqual([post, post]));
+  await user.click(steps.getByRole("button", { name: words.cancel }));
+  await finish(true);
+  await expect(other).resolves.toMatchObject({ enabled: true, state: "on" });
+  expect(sessions.map((s) => s.aborted)).toEqual([false]);
+  expect(signals.map((s) => s.aborted)).toEqual([true, false, false]);
+  expect(sent).toEqual([post, post, post]);
+  await reread();
+  if (start) expect(cloudMock.now().window_until).toBeNull();
+  else {
+    expect(cloudMock.now().window_until).toBeTruthy();
+    expect(client.getQueryData(cloudAccess.queryKey)?.window_until).toBe(cloudMock.now().window_until);
+    await waitFor(() => expect(document.body).toHaveTextContent(words.guestWait));
+  }
+  expect(visit.now().waits.has("chatgpt")).toBe(false);
+  expect(row("chatgpt")).not.toHaveTextContent(words.rowWait);
+  expect(write).toHaveBeenCalledTimes(start ? 0 : 1);
+  expect(opened).toHaveBeenCalledTimes(start ? 0 : 1);
 });
 
 test("ChatGPT can be cancelled if the browser keeps refusing to copy", async () => {

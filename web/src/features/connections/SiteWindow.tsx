@@ -27,12 +27,24 @@ import { visit } from "./visit";
 type Trouble = { bad: string; why?: string };
 
 // × keeps the attempt alive. Cancel or a newer attempt may come from a reopened window.
-let chatGPTAttempt: symbol | undefined;
+let chatGPTAttempt: AbortController | undefined;
+
+function cancelChatGPT() {
+  chatGPTAttempt?.abort();
+  chatGPTAttempt = undefined;
+}
+
+function beginChatGPT() {
+  cancelChatGPT();
+  chatGPTAttempt = new AbortController();
+  return chatGPTAttempt.signal;
+}
 
 export function SiteWindow({ site, onClose }: { site: string | null; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { cloud, grants, requests, around, show, put, deeds } = useApps();
   const gpt = site === "chatgpt";
+  const begin = gpt ? beginChatGPT : undefined;
   const name = site ? appOfSite(site) : "";
   // with an address there already the steps of Tailscale are not shown
   const [short] = useState(() => addressReady(cloud) || (!!cloud?.own_address && !!cloud.address));
@@ -42,7 +54,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const guard = useChoices(onClose);
 
   const cancel = () => {
-    if (gpt) chatGPTAttempt = undefined;
+    if (gpt) cancelChatGPT();
     onClose();
     if (site) {
       visit.stopWaiting(site);
@@ -52,7 +64,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     const used = grants?.some((g) => (g.kind === "sign_in" || g.outside) && !g.outdated);
     if (addressPending(cloud) && !used) stopCloud().then(put, deeds.refused);
   };
-  const opening = useOpening(cancel, () => show({ what: "address", back: { what: "site", site } }));
+  const opening = useOpening(cancel, () => show({ what: "address", back: { what: "site", site } }), begin);
 
   const request = requests.find((r) => siteOf(r.redirect_host) === site && !tooOld(r));
   if (request && request.id !== asked) setAsked(request.id);
@@ -71,13 +83,12 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const copyFailed = trouble === "copy";
 
   const add = async () => {
-    const attempt = Symbol();
-    if (gpt) chatGPTAttempt = attempt;
-    const current = () => !gpt || chatGPTAttempt === attempt;
+    const signal = begin?.();
+    const current = () => !signal?.aborted;
     setTrouble(null);
     setBusy(true);
     try {
-      const now = addressReady(cloud) ? cloud : await startCloud();
+      const now = addressReady(cloud) ? cloud : await startCloud(signal);
       if (!current()) return;
       if (now !== cloud) put(now);
       if (!addressReady(now)) {
@@ -101,7 +112,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
         remark(t("apps.said.address"));
       }
       openPage(gpt ? CHATGPT_PAGE : claudeLink(url));
-      const open = await openCloudWindow();
+      const open = await openCloudWindow(signal);
       // The service may already have opened its shared window. Never revive a cancelled site's wait.
       if (!current()) return;
       put(open);
@@ -118,7 +129,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
 
   const close = (open: boolean) => !open && guard.close();
   const refuse = () => {
-    if (gpt) chatGPTAttempt = undefined;
+    if (gpt) cancelChatGPT();
     onClose();
     if (request) void deeds.refuse(request);
   };
