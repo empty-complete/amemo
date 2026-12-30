@@ -3,7 +3,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { addByPath, expandCare } from "./documents";
 
 const pdf = (text: string) =>
@@ -118,21 +118,7 @@ test("the question about a possible file follows the last word of the title on a
   }
 });
 
-test("removed rows keep the byline between the title and file state on a phone", async ({ page }) => {
-  const label = "Подбор толщины защитного покрытия для конструкций в условиях Крайнего Севера";
-  const author = "Александрова-Воронцова-Михайлова";
-  const items = [
-    {
-      id: "first",
-      card: "first",
-      object: "file1",
-      label: "Прочность стекла при изгибе",
-      author: "Иванов",
-      year: "2020",
-      merged: { id: "target", label },
-    },
-    { id: "second", card: "second", object: "file2", label, author, year: "2021" },
-  ];
+async function openRemoved(page: Page, items: Record<string, unknown>[]) {
   await page.route("**/api/v1/documents/care", (route) =>
     route.fulfill({
       json: {
@@ -154,9 +140,28 @@ test("removed rows keep the byline between the title and file state on a phone",
   await page.locator(".docs-filters__small button").first().click();
   await page.getByRole("option", { name: /Убранные/ }).click();
   const rows = page.locator(".docs-row[data-removed]");
+  await expect(rows).toHaveCount(items.length);
+  await page.evaluate(async () => void (await document.fonts.ready));
+  return rows;
+}
+
+test("removed rows keep the byline between the title and file state on a phone", async ({ page }) => {
+  const label = "Подбор толщины защитного покрытия для конструкций в условиях Крайнего Севера";
+  const author = "Александрова-Воронцова-Михайлова";
+  const rows = await openRemoved(page, [
+    {
+      id: "first",
+      card: "first",
+      object: "file1",
+      label: "Прочность стекла при изгибе",
+      author: "Иванов",
+      year: "2020",
+      merged: { id: "target", label },
+    },
+    { id: "second", card: "second", object: "file2", label, author, year: "2021" },
+  ]);
   await expect(rows.locator(".docs-row__state")).toHaveText([`Вошла в «${label}»`, "Файл на месте"]);
   await expect(rows.locator(".docs-row__by")).toHaveText(["Иванов, 2020", `${author}, 2021`]);
-  await page.evaluate(async () => void (await document.fonts.ready));
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     const text = rows.locator(".docs-row__label, .docs-row__by, .docs-row__state");
@@ -172,5 +177,68 @@ test("removed rows keep the byline between the title and file state on a phone",
     expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await expect(by.locator(".docs-row__year")).toBeVisible();
     expect(await by.evaluate((el) => el.scrollWidth === el.clientWidth)).toBe(true);
+    const title = rows.last().getByRole("button", { name: label });
+    await title.press("Enter");
+    await expect(title).toHaveAttribute("aria-expanded", "true");
+    await title.press("Space");
+    await expect(title).toHaveAttribute("aria-expanded", "false");
   }
+});
+
+test.describe("reading a merge destination before restoring", () => {
+  test.use({ hasTouch: true });
+
+  test("touch and keyboard reveal different endings without undoing either merge", async ({ page }) => {
+    const prefix = "Подбор толщины защитного покрытия для конструкций в условиях Крайнего";
+    const items = ["Севера", "Востока"].map((end, i) => ({
+      id: `row-${i}`,
+      card: `card-${i}`,
+      label: `Отчёт ${i + 1}`,
+      author: i ? "Смирнова" : null,
+      year: i ? null : "2021",
+      cloud: !i,
+      merged: { id: `merge-${i}`, label: `${prefix} ${end}` },
+    }));
+    const writes: string[] = [];
+    await page.route(/\/api\/v1\/(merges\/[^/]+\/undo|documents\/restore)$/, (route) => {
+      writes.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+      return route.fulfill({ json: {} });
+    });
+    const rows = await openRemoved(page, items);
+    await expect(rows.locator(".docs-row__by")).toHaveText(["2021", "Смирнова"]);
+    await expect(rows.first().getByRole("img", { name: "В облачном кристалле" })).toBeVisible();
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [i, doc] of items.entries()) {
+        const row = rows.nth(i);
+        const state = row.locator(".docs-row__state");
+        const joined = `Вошла в «${doc.merged.label}»`;
+        const reveal = row.getByRole("button", { name: joined, exact: true });
+        const restore = row.getByRole("button", { name: "Вернуть", exact: true });
+        await expect(restore).toHaveAccessibleDescription(`${doc.label} ${joined}`);
+        await expect(reveal).toHaveAttribute("aria-expanded", "false");
+        const clipped = (el: Element) => el.scrollHeight > el.clientHeight + 1;
+        expect(await state.evaluate(clipped)).toBe(true);
+        if (i === 0) {
+          await restore.focus();
+          await page.keyboard.press("Shift+Tab");
+          await expect(reveal).toBeFocused();
+          await page.keyboard.press("Enter");
+        } else await reveal.tap();
+        await expect(reveal).toHaveAttribute("aria-expanded", "true");
+        expect(await state.evaluate(clipped)).toBe(false);
+        expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await expect(state).toBeInViewport({ ratio: 1 });
+        if (i === 0) {
+          await page.keyboard.press("Enter");
+          await page.keyboard.press("Tab");
+          await expect(restore).toBeFocused();
+        } else await reveal.tap();
+        await expect(reveal).toHaveAttribute("aria-expanded", "false");
+        expect(writes).toEqual([]);
+      }
+    }
+    await rows.last().getByRole("button", { name: "Вернуть" }).tap();
+    await expect.poll(() => writes).toEqual(["POST /api/v1/merges/merge-1/undo"]);
+  });
 });
