@@ -23,6 +23,7 @@ export type Attachment = Joined & { card: string; object: string; version: numbe
 // Only the name can be cut. Leave the closing quote and the counts outside its box.
 const SLOT = "\n";
 const basename = (value?: string) => value?.split(/[\\/]/).at(-1)?.normalize();
+const objectId = (value: string) => value.replace(/^obj:/, "");
 
 function NamedFile({ text, name, icon }: { text: string; name: string; icon?: boolean }) {
   const [before, after] = text.split(SLOT);
@@ -40,8 +41,9 @@ export function AttachmentResult({ result, missing }: { result: Attachment; miss
   const { t } = useTranslation();
   // An object with several cards has no active record query. Follow the card we actually wrote, even then.
   const record = useQuery({ ...q.record(`atm:${result.card}`), enabled: !!missing, retry: false });
+  const selected = objectId(result.object);
   const own = record.isSuccess
-    ? record.data.sources.filter((s) => !s.quote && s.object.replace(/^obj:/, "") === result.object)
+    ? record.data.sources.filter((s) => !s.quote && objectId(s.object) === selected)
     : [];
   // An existing attachment is recognized by object. The record may still name an earlier version.
   const exact = own.filter((s) => s.object_version === result.version);
@@ -53,10 +55,13 @@ export function AttachmentResult({ result, missing }: { result: Attachment; miss
       : source?.object_name;
   const saved = basename(title);
   const chosen = basename(result.name) || t("docs.file.title");
-  const other = missing && missing !== result.object;
+  const other = missing && objectId(missing) !== selected;
   const different = source && source.object_version !== result.version;
   const text = different
-    ? t("docs.find.selected_version", { file: SLOT, version: result.version })
+    ? t(other ? "docs.find.other_version" : "docs.find.selected_version", {
+        file: SLOT,
+        version: result.version,
+      })
     : result.added
       ? t(other ? "docs.find.other" : "docs.find.added", { file: SLOT })
       : t(other ? "docs.find.already_other" : "docs.find.already", { file: SLOT });
@@ -70,6 +75,9 @@ export function AttachmentResult({ result, missing }: { result: Attachment; miss
         {result.quotes && <span> {t("docs.find.quotes", { ...result.quotes })}</span>}
       </span>
       {saved && (different || saved !== chosen) && <NamedFile text={inCard} name={saved} />}
+      {different && !saved && (
+        <span>{t("docs.find.recorded_number", { version: source.object_version })}</span>
+      )}
     </span>
   );
 }

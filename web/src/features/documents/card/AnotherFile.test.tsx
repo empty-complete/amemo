@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../../api/schema";
+import { i18n } from "../../../app/i18n";
 import views from "../../../mocks/fixtures/records-b.json";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
@@ -250,9 +251,47 @@ test("the selected copy and the only earlier source of an attached object keep t
   await renderWithApp(<AttachmentResult result={result} missing={OLD} />);
   await screen.findByText("edition.pdf");
   const line = screen.getByRole("status");
-  expect(line).toHaveTextContent("Выбран «renamed.pdf», версия 2. Цитаты: 0 из 6");
+  expect(line).toHaveTextContent("Выбран другой файл «renamed.pdf», версия 2. Цитаты: 0 из 6");
   expect(line).toHaveTextContent("В записи уже есть «edition.pdf», версия 1");
   expect(line).not.toHaveTextContent(/private|quoted|missing|Добавлен/);
+});
+
+test.each([
+  ["ru", OLD, "Выбран другой файл «report.pdf», версия 2", "В записи уже есть «report.pdf», версия 1"],
+  ["ru", FILE, "Выбран «report.pdf», версия 2", "В записи уже есть «report.pdf», версия 1"],
+  [
+    "en",
+    OLD,
+    "Selected a different file, “report.pdf”, version 2",
+    "Already listed as “report.pdf”, version 1",
+  ],
+  ["en", FILE, "Selected “report.pdf”, version 2", "Already listed as “report.pdf”, version 1"],
+])("matching names in %s keep object and version distinct for %s", async (lang, missing, chosen, saved) => {
+  const result = { ...attachment, added: false, name: "/picked/report.pdf", version: 2 };
+  server.use(
+    record([
+      { object: OLD, object_version: 1, object_name: "/missing/report.pdf", verdict: null },
+      { object: FILE, object_version: 1, object_name: "C:\\recorded\\report.pdf", verdict: null },
+    ]),
+  );
+  await i18n.changeLanguage(lang);
+  try {
+    await renderWithApp(<AttachmentResult result={result} missing={`obj:${missing}`} />);
+    const line = screen.getByRole("status");
+    await waitFor(() => expect(line).toHaveTextContent(saved));
+    expect(line).toHaveTextContent(chosen);
+    expect(line).not.toHaveTextContent(/picked|missing|recorded|Цитаты|Quotes/);
+  } finally {
+    await i18n.changeLanguage("ru");
+  }
+});
+
+test("the source version stays visible even when the record has no object name", async () => {
+  const result = { ...attachment, added: false, version: 2 };
+  server.use(record([{ object: FILE, object_version: 1, verdict: null }]));
+  await renderWithApp(<AttachmentResult result={result} missing={OLD} />);
+  expect(await screen.findByText("В записи уже есть версия 1")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Выбран другой файл «ветер.pdf», версия 2");
 });
 
 test.each([true, false])("prefer an exact source and avoid guessing, added=%s", async (added) => {

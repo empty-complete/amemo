@@ -224,7 +224,9 @@
       "already_other": "Другой файл «{{file}}» уже в карточке",
       "in_card": "В карточке он называется «{{file}}»",
       "selected_version": "Выбран «{{file}}», версия {{version}}",
+      "other_version": "Выбран другой файл «{{file}}», версия {{version}}",
       "recorded_version": "В записи уже есть «{{file}}», версия {{version}}",
+      "recorded_number": "В записи уже есть версия {{version}}",
       "quotes": "Цитаты: {{found}} из {{total}}"
     },
     "selected_one": "Выбран {{count}}",
