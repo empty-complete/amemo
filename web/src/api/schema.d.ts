@@ -11369,7 +11369,7 @@ export interface components {
                 id?: string | null;
                 shown?: string | null;
             }[];
-            /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
+            /** @description Library count in personal crystals without document cards or Catalyst memory */
             personal?: number;
             /**
              * @description The first step «Your Pass Card» on this computer (GET only): due — there is no key yet, also at a first launch from a backup, which carries none; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it
@@ -11407,7 +11407,7 @@ export interface components {
             shown: string;
             /** @enum {string} */
             case: "connect" | "yours" | "is_you" | "before" | "place";
-            /** @description Personal records here: a server cannot know this number */
+            /** @description Same count as Identity.personal, shown in «Enter key» and unknown to a server */
             personal?: number;
             name?: string | null;
             count?: number | null;

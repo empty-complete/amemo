@@ -369,6 +369,33 @@ def test_the_known_words_of_a_known_secret():
 
 # --- ввести ключ ---
 
+def test_enter_key_counts_only_library_records_in_personal_crystals(kb, state, me):
+    from amemo import crystals, folders, ids, records
+    from amemo.agents import memory
+    from amemo.catalyst import destinations, scope
+    from versions_support import cloud_crystal, write
+
+    homes = destinations.ensure(kb, PERSON)
+    write(kb, {"kind": "fact", "label": {"ru": "Личное"}, "scope": {"visibility": "private"}})
+    write(kb, {"kind": "document", "label": {"ru": "План"}}, crystal=homes["agent_inbox"], agent="model:bot")
+    write(kb, {"kind": "document", "label": {"ru": "Отчёт"}, "bib": {"type": "report", "title": "Отчёт"}})
+    away = write(kb, {"kind": "fact", "label": {"ru": "Убранная"}})
+    records.set_status(kb, "atom", away, "deprecated", agent=PERSON)
+    with scope.operation(kb, PERSON, service=True):
+        memory.write(kb, None, None, "Вывод из личной памяти", owner=PERSON, purpose="agreement", sources=())
+    library = folders.tree(kb, author="library", owner=PERSON)
+    assert keyfile.view(kb, state, me)["personal"] == library["total"] == 2
+
+    write(kb, {"kind": "fact", "label": {"ru": "Копия"}}, crystal=cloud_crystal(kb))
+    team = crystals.create(kb, "Команда", agent=PERSON)["id"]
+    write(kb, {"kind": "fact", "label": {"ru": "Общая"}}, crystal=team)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal) "
+               "VALUES (%s, 'team', 'https://team.example', 't', %s)", (ids.uuid7(), team))
+    assert folders.tree(kb, author="library", owner=PERSON)["total"] == 4
+    found = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes(16))})
+    assert found["personal"] == 2
+
+
 def test_enter_a_key_file_on_another_computer_takes_its_uid(kb, state, me, tmp_path):
     there = tmp_path / "there"
     document = locked(kb, there, me)
