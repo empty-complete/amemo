@@ -36,7 +36,9 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, folders, identity, limits, link_review, live, private, records, settings
+from . import (
+    authorship, canon, cards, folders, identity, limits, link_review, live, private, records, settings, visibility,
+)
 from .catalyst import credits
 from .ids import uuid7
 
@@ -4015,16 +4017,25 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
     remote = by_crystal(conn, crystal)
     if remote is None:
         return None
+    visible = rejected_visible = ""
+    rejected_params: tuple = (remote.id,)
+    if visibility.current() is not None:
+        visible = f" AND {visibility.sql('a')}"
+        # A refused unit can mix visible and hidden records. Check each id in its current crystal.
+        rejected_visible = f" AND EXISTS (SELECT 1 FROM atom a WHERE a.id = r AND a.crystal = %s{visible})"
+        rejected_params += (crystal,)
     unsent = conn.execute("SELECT count(*) FROM atom a WHERE a.crystal = %s AND NOT EXISTS "
-                          f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}",
+                          f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}{visible}",
                           (crystal,)).fetchone()[0]
     rejected = conn.execute(
         "SELECT count(DISTINCT r) FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %s AND o.state = 'rejected' "
         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r) AND NOT EXISTS (SELECT 1 FROM sync_outbox n "
-        "WHERE n.remote = o.remote AND r = ANY(n.records) AND n.created_at > o.created_at)", (remote.id,)).fetchone()[0]
+        f"WHERE n.remote = o.remote AND r = ANY(n.records) AND n.created_at > o.created_at){rejected_visible}",
+        rejected_params).fetchone()[0]
     diverged = conn.execute(
         "SELECT count(DISTINCT i.record_id) FROM review_item i JOIN atom a ON a.id = i.record_id "
-        "WHERE a.crystal = %s AND i.reason = 'divergence' AND i.state IN ('queued', 'claimed')", (crystal,)).fetchone()[0]
+        f"WHERE a.crystal = %s AND i.reason = 'divergence' AND i.state IN ('queued', 'claimed'){visible}",
+        (crystal,)).fetchone()[0]
     parked = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
     reasons = [{"reason": r, "count": c} for r, c in conn.execute(
         "SELECT reason, count(*) FROM sync_parked WHERE remote = %s GROUP BY reason ORDER BY count(*) DESC, reason "
