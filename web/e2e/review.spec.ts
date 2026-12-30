@@ -299,6 +299,89 @@ test("a failed answer keeps the facts and height of a row and its open group", a
   }
 });
 
+for (const entry of ["refuted", "two_values", "comparison"]) {
+  test(`only visible answers take keyboard input with a document open in ${entry}`, async ({ page }) => {
+    const comparison = entry === "comparison";
+    const kind = comparison ? "two_values" : entry;
+    const sent: { path: string; answer: string }[] = [];
+    page.on("request", (request) => {
+      const path = decodeURIComponent(new URL(request.url()).pathname);
+      if (request.method() === "POST" && path.startsWith("/api/v1/needs/"))
+        sent.push({ path, answer: request.postDataJSON().answer });
+    });
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto(`./news?needs=${kind}&refuse=yes`);
+    const row = page.locator(`[data-question^="${kind}:"]`);
+    const key = await row.getAttribute("data-question");
+    if (comparison) await row.locator("a.need-title").press("Enter");
+    const sheet = comparison ? page.locator(".news-values") : row;
+    const cite = sheet.locator(".news-cite");
+    const under = sheet.locator(comparison ? ".need-actions button" : ":scope > .need-actions button");
+    const panel = page.locator(".news-document");
+    const close = panel.locator("header button");
+    const choices = panel.locator("footer button");
+    const press = (key: string) => page.keyboard.press(key);
+    await cite.press("Enter");
+    await expect(close).toBeFocused();
+    await expect(panel.locator("[aria-keyshortcuts]")).toHaveCount(0);
+    await expect(under).toHaveCount(2);
+    await expect
+      .poll(() => under.evaluateAll((els) => els.every((el) => !!el.closest("[inert]"))))
+      .toBe(true);
+    await press("Shift+Tab");
+    await expect(page.locator(".news-page :focus")).toHaveCount(0);
+    await expect(page.locator(".bar :focus")).toHaveCount(1);
+    await press("Tab");
+    await expect(close).toBeFocused();
+    await press("Enter");
+    await expect(cite).toBeFocused();
+    await expect(page.locator(".news-page [inert]")).toHaveCount(0);
+    await press("Enter");
+    await expect(close).toBeFocused();
+    await expect(panel.locator(".news-pager")).toBeVisible();
+    await press("Tab");
+    await press("Tab");
+    await expect(panel.locator(".news-pager button").last()).toBeFocused();
+    await press("Tab");
+    await expect(choices.first()).toBeFocused();
+    if (!comparison) await press("Tab");
+    await expect(choices.last()).toBeFocused();
+    await press("Tab");
+    await expect(page.locator(".news-page :focus")).toHaveCount(0);
+    await press("Shift+Tab");
+    await expect(choices.last()).toBeFocused();
+    if (!comparison) await press("Shift+Tab");
+    await expect(choices.first()).toBeFocused();
+    expect(sent).toEqual([]);
+    await press("Enter");
+    await expect(panel.getByRole("alert")).toHaveText("Не получилось");
+    await expect(choices.first()).toBeFocused();
+    const answer = comparison ? "atm:0194a3c0-0000-7000-8000-000000000202" : "left";
+    expect(sent).toEqual([{ path: `/api/v1/needs/${key}`, answer }]);
+    await page.setViewportSize({ width: 704, height: 844 });
+    await expect(close).toBeFocused();
+    await press("Shift+Tab");
+    await expect(under.last()).toBeFocused();
+    await page.setViewportSize({ width: 703, height: 844 });
+    await expect(close).toBeFocused();
+    await press("Escape");
+    await expect(cite).toBeFocused();
+    await press("Tab");
+    await expect(under.first()).toBeFocused();
+    if (comparison) {
+      await press("Shift+Tab");
+      await press("Enter");
+      await expect(close).toBeFocused();
+      await page.goBack();
+      await expect(row).toBeFocused();
+      await expect(page.locator(".news-page [inert]")).toHaveCount(0);
+      await press("Tab");
+      await expect(row.locator("a.need-title")).toBeFocused();
+    }
+    expect(sent).toHaveLength(1);
+  });
+}
+
 for (const lang of ["ru", "en"] as const) {
   test.describe(`a refused value in ${lang}`, () => {
     if (lang === "en") test.use({ locale: "en-US", storageState: stillProfile(MOCK_APP) });

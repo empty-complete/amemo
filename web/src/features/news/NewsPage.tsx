@@ -26,6 +26,7 @@ function reveal(visit: Visit, key: string, undo = false) {
   if (group && !visit.open.has(group.key)) visit.toggle(group.key);
   if (group && group.items.findIndex((i) => i.key === key) >= 8) visit.all(group.key);
   requestAnimationFrame(() => {
+    if (document.querySelector(".news-page .news-document > footer")) return;
     const el = find(key);
     el?.focus({ preventScroll: true });
     el?.scrollIntoView?.({ block: "nearest" });
@@ -45,6 +46,7 @@ function useKeys(visit: Visit) {
     };
     const press = (e: KeyboardEvent) => {
       if (covered() || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey) return;
+      if (document.querySelector(".news-page .news-document > footer")) return;
       const el = document.activeElement;
       if (el?.closest("input,textarea,select,[contenteditable=true],[role=menu],.news-document")) return;
       if (el && el !== document.body && !el.closest(".news-page")) return;

@@ -402,7 +402,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       { label: t("news.replace"), action: "right" },
     ];
   if (inside && (kind === "versions" || kind === "declined")) buttons = [];
-  const actions = (
+  const actions = (footer = false) => (
     <div className="need-actions" data-one={buttons.length === 1 || undefined} aria-busy={!!guard.busy}>
       {done ? (
         <>
@@ -410,7 +410,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
           {said?.undo && guard.error !== "news.changed" && (
             <Word
               label={t(said.undo === "stop" ? "news.stop" : "news.undo")}
-              keys="Control+Z"
+              keys={footer ? undefined : "Control+Z"}
               busy={guard.wheel === "undo"}
               onClick={(el) => act("undo", el)}
             />
@@ -425,7 +425,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
             name={`${label}, ${full || question}`}
             busy={guard.wheel === action && kind !== "accepted"}
             // a stop is for good: alone, it has only the key it has beside another button (NewsPage)
-            keys={buttons.length === 1 && action !== "left" ? "1 2" : String(i + 1)}
+            keys={footer ? undefined : buttons.length === 1 && action !== "left" ? "1 2" : String(i + 1)}
             className={inside ? "news-word" : "news-btn"}
             onClick={(el) => act(action, el)}
           />
@@ -493,7 +493,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
         )}
         {info}
       </div>
-      {actions}
+      {actions()}
       {group && (
         <Unfold open={open}>
           <ul className="need-items">
@@ -545,7 +545,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
         <Document
           key={[reading.value.object, reading.value.version, reading.value.page].join(":")}
           place={reading.value}
-          footer={inDocument ? { question, error, actions } : undefined}
+          footer={inDocument ? { question, error, actions: actions(true) } : undefined}
           close={() => {
             setPlace(undefined);
             reading.by.focus();

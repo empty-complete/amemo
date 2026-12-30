@@ -4,6 +4,7 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -33,6 +34,34 @@ const watch = (change: () => void) => {
 const idle = () => () => {};
 export const useDocumentFooter = (open: boolean) =>
   useSyncExternalStore(open ? watch : idle, () => open && coversSheet().matches);
+
+// The document may be inside the question itself. Leave its ancestors and the app bar alone.
+function coverSheet(panel: HTMLElement) {
+  const sheet = panel.closest(".news-page");
+  if (!sheet) return;
+  const covered = new Set<Element>();
+  const cover = (child: Element) => {
+    if (child.contains(panel) || child.hasAttribute("inert")) return;
+    child.setAttribute("inert", "");
+    covered.add(child);
+  };
+  // A notice or another question can arrive while the document is open.
+  const observer = new MutationObserver((changes) => {
+    for (const change of changes) {
+      for (const node of change.addedNodes) if (node instanceof Element) cover(node);
+    }
+  });
+  for (let parent = panel.parentElement; parent; parent = parent.parentElement) {
+    for (const child of parent.children) cover(child);
+    observer.observe(parent, { childList: true });
+    if (parent === sheet) break;
+  }
+  return () => {
+    observer.disconnect();
+    for (const child of covered) child.removeAttribute("inert");
+    covered.clear();
+  };
+}
 
 function usePlace(place: Place) {
   const id = place.object.replace(/^obj:/, "");
@@ -99,21 +128,30 @@ export function Document({
   const navigate = useNavigate();
   const x = useRef<HTMLButtonElement>(null);
   const full = !!footer;
+  const uncover = useRef<(() => void) | undefined>(undefined);
   // Keep the focus in the document if the focused footer disappears or the sheet is covered.
   const first = useRef(true);
   useLayoutEffect(() => {
+    const panel = x.current?.closest("aside");
+    if (!panel) return;
     const active = document.activeElement;
-    if (first.current || active === document.body || (full && !x.current?.closest("aside")?.contains(active)))
-      x.current?.focus({ preventScroll: true });
+    const behind = full && panel.closest(".news-page")?.contains(active) && !panel.contains(active);
+    if (first.current || active === document.body || behind) x.current?.focus({ preventScroll: true });
     first.current = false;
+    uncover.current = full ? coverSheet(panel) : undefined;
+    return uncover.current;
   }, [full]);
+  const dismiss = useCallback(() => {
+    uncover.current?.();
+    close();
+  }, [close]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) close();
+      if (e.key === "Escape" && !e.defaultPrevented) dismiss();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [close]);
+  }, [dismiss]);
   // A retry must not ask TextFragment to mark and scroll to the same quote again.
   const quotes = useMemo(
     () => (place.quote && page === (place.page ?? 1) ? [place.quote] : []),
@@ -123,7 +161,7 @@ export function Document({
     <aside className="news-document" aria-label={name}>
       <header>
         <strong data-tip="">{name}</strong>
-        <button type="button" ref={x} aria-label={t("news.close")} onClick={close}>
+        <button type="button" ref={x} aria-label={t("news.close")} onClick={dismiss}>
           <Icon name="close" />
         </button>
       </header>

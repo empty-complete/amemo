@@ -70,10 +70,13 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const inDocument = useDocumentFooter(!!doc);
   const root = useRef<HTMLElement>(null);
   const said = visit.answers[item];
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the heading is another one when the question or the list comes
+  const heading = row?.key ?? (list.isSuccess ? "answered" : "");
+  const undo = !!said && !doc;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focus a new heading, never a background refetch
   useEffect(() => {
-    root.current?.querySelector<HTMLElement>(said ? "[aria-keyshortcuts]" : "h1")?.focus();
-  }, [said, row?.key, list.isSuccess]);
+    if (root.current?.querySelector(".news-document")) return;
+    root.current?.querySelector<HTMLElement>(undo ? "[aria-keyshortcuts]" : "h1")?.focus();
+  }, [undo, heading]);
   if (!row || row.kind !== "two_values") {
     if (list.isPending) return <Loading />;
     if (list.isError) return <Failed retry={() => void list.refetch()} />;
