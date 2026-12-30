@@ -276,6 +276,40 @@ test("a refusal stays beside the facts and an answer elsewhere names the person"
   expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
 });
 
+test.each(["list", "comparison"])("a retry in the document settles the %s only on success", async (entry) => {
+  needsMock.show("two_values");
+  needsMock.refuse = "changed";
+  const { key } = needsMock.rows[0] as Need;
+  const match = window.matchMedia.bind(window);
+  const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const result = match(query);
+    if (query === "(width < 44rem)") Object.defineProperty(result, "matches", { value: true });
+    return result;
+  });
+  try {
+    const user = userEvent.setup();
+    const list = entry === "list";
+    await renderWithApp(list ? <NewsPage /> : <Values item={key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    const answer = within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
+    await user.click(answer);
+    expect(await screen.findByRole("alert")).toBe(within(panel).getByRole("alert"));
+    expect(answer).toHaveFocus();
+    expect(needsMock.gone.size).toBe(0);
+    needsMock.refuse = null;
+    await ready();
+    await user.keyboard("{Enter}");
+    const undo = await screen.findByRole("button", { name: "Отменить" });
+    await waitFor(() => expect(undo).toHaveFocus());
+    expect(needsMock.gone.has(key)).toBe(true);
+    expect(panel).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    media.mockRestore();
+  }
+});
+
 test("granting access needs a second press and the code is only in the question", async () => {
   needsMock.show("signin");
   const user = userEvent.setup();

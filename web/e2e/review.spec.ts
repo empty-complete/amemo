@@ -39,6 +39,18 @@ async function expectReadable(label: Locator) {
   ).toBe(true);
 }
 
+async function expectRefusal(page: Page, key: string | null, button: Locator, answer: string) {
+  const sent = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname.startsWith("/api/v1/needs/"),
+  );
+  await button.click();
+  const response = await sent;
+  expect(decodeURIComponent(new URL(response.url()).pathname)).toBe(`/api/v1/needs/${key}`);
+  expect(response.request().postDataJSON()).toEqual({ answer });
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "changed" });
+}
+
 test("an old bookmark leads to the matching question", async ({ page }) => {
   await page.goto("./review/0194a3c0-0000-7000-8000-000000015000?needs=edit");
   await expect(page).toHaveURL(/\/news\?item=/);
@@ -191,32 +203,27 @@ test("a failed answer keeps the facts and height of a row and its open group", a
 for (const lang of ["ru", "en"] as const) {
   test.describe(`a refused value in ${lang}`, () => {
     if (lang === "en") test.use({ locale: "en-US", storageState: stillProfile(MOCK_APP) });
+    const failed = lang === "ru" ? "Не получилось" : "It did not work";
+    const unit = lang === "ru" ? "м/с" : "m/s";
+    const number = lang === "ru" ? "стр. 12" : "p. 12";
 
     for (const width of [360, 390]) {
       test(`both values and the citation survive two refusals at ${width}`, async ({ page, isMobile }) => {
         await page.setViewportSize({ width, height: 844 });
         await page.goto("./news?needs=two_values&refuse=yes");
         const row = page.locator('[data-question^="two_values:"]');
-        const choices = row.locator(".need-actions button");
+        const key = await row.getAttribute("data-question");
+        const choices = row.locator(":scope > .need-actions button");
         const facts = row.locator(".need-fact > [data-name]");
         const cite = row.locator(".news-cite");
         const alert = row.getByRole("alert");
-        const unit = lang === "ru" ? "м/с" : "m/s";
         const joined = unit.replace("/", "/\u2060");
-        const number = lang === "ru" ? "стр. 12" : "p. 12";
         const press = (x: number, y: number) =>
           isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
         for (const answer of ["left", "right"]) {
           if (answer === "right") await page.waitForTimeout(450); // guard.ts holds a press for 400 ms
-          const sent = page.waitForResponse(
-            (r) => r.request().method() === "POST" && r.url().includes("/api/v1/needs/"),
-          );
-          await choices.nth(answer === "left" ? 0 : 1).click();
-          const response = await sent;
-          expect(response.request().postDataJSON()).toEqual({ answer });
-          expect(response.status()).toBe(409);
-          expect(await response.json()).toMatchObject({ code: "changed" });
-          await expect(alert).toHaveText(lang === "ru" ? "Не получилось" : "It did not work");
+          await expectRefusal(page, key, choices.nth(answer === "left" ? 0 : 1), answer);
+          await expect(alert).toHaveText(failed);
           await expect(row).not.toHaveAttribute("data-done", "true");
           await expect(choices).toHaveText([`12 ${unit}`, `15 ${unit}`]);
           await expect(facts).toHaveText([`12 ${joined} –`, `15 ${joined} – Когда останавливать кабины`]);
@@ -254,6 +261,65 @@ for (const lang of ["ru", "en"] as const) {
           await expect(panel).toBeHidden();
           await expect(cite).toBeFocused();
         }
+      });
+    }
+
+    for (const compare of [false, true]) {
+      test(`retry in the open document from ${compare ? "the comparison" : "the list"}`, async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 844 });
+        await page.goto("./news?needs=two_values&refuse=yes");
+        const row = page.locator('[data-question^="two_values:"]');
+        const key = await row.getAttribute("data-question");
+        if (compare) await row.locator("a.need-title").click();
+        const source = compare ? page.locator(".news-value").first() : row;
+        const cite = source.locator(".news-cite");
+        await expect(cite).toHaveAccessibleName(`Паспорт канатной дороги ${number}`);
+        await cite.press("Enter");
+        const panel = page.locator(".news-document");
+        const footer = panel.locator("footer");
+        const buttons = footer.locator(".need-actions button");
+        const origin = source.locator(compare ? ".news-why" : ".need-text");
+        const alert = page.locator(".news-page .need-error[role=alert]");
+        const done = page.locator('.news-page [data-done], .news-page [aria-keyshortcuts="Control+Z"]');
+        await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
+        await panel.locator(".news-pager button").last().click();
+        const pager = panel.locator(".news-pager");
+        const place = lang === "ru" ? "Стр. 13 из 36" : "Page 13 of 36";
+        await expect(pager).toHaveText(place);
+        const ref = "atm:0194a3c0-0000-7000-8000-000000000202";
+        for (const attempt of [0, 1]) {
+          if (attempt) {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await page.waitForTimeout(450); // guard.ts holds a press for 400 ms
+          }
+          const button = buttons.nth(compare ? 0 : attempt);
+          await expectRefusal(page, key, button, compare ? ref : attempt ? "right" : "left");
+          await expect(footer.getByRole("alert")).toHaveText(failed);
+          await expect(alert).toHaveCount(1);
+          await expectReadable(alert);
+          await expect(button).toBeFocused();
+          await expect(button).not.toHaveAttribute("aria-busy", "true");
+          await expect(buttons).toHaveText(
+            compare ? [lang === "ru" ? "Верно это" : "This is right"] : [`12 ${unit}`, `15 ${unit}`],
+          );
+          await expect(pager).toHaveText(place);
+          await expect(done).toHaveCount(0);
+        }
+        await page.setViewportSize({ width: 704, height: 844 });
+        await expect(footer).toBeHidden();
+        await expect(origin.getByRole("alert")).toHaveText(failed);
+        await expect(alert).toHaveCount(1);
+        await expectReadable(alert);
+        await expect(panel.locator("header button")).toBeFocused();
+        await page.setViewportSize({ width: 703, height: 844 });
+        await expect(footer.getByRole("alert")).toHaveText(failed);
+        await expect(alert).toHaveCount(1);
+        await expect(pager).toHaveText(place);
+        await page.keyboard.press("Escape");
+        await expect(panel).toBeHidden();
+        await expect(cite).toBeFocused();
+        await expect(origin.getByRole("alert")).toHaveText(failed);
+        await expect(alert).toHaveCount(1);
       });
     }
   });

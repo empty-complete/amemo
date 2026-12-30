@@ -19,7 +19,7 @@ import { SaveKey } from "../settings/identity/KeyWindows";
 import { refusedOf, settingsWindow, teamOf } from "../settings/store";
 import { Access } from "./Access";
 import { backup, decide, refresh } from "./actions";
-import { Citation, Document } from "./Document";
+import { Citation, Document, useDocumentFooter } from "./Document";
 import { useGuard } from "./guard";
 import {
   type Action,
@@ -184,6 +184,8 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   }, [guard.error, onFailure]);
   const [dialog, setDialog] = useState<HTMLElement | null>(null);
   const [place, setPlace] = useState<{ value: Place; by: HTMLElement }>();
+  const reading = visit.reading === key ? place : undefined;
+  const inDocument = useDocumentFooter(!!reading);
   const [code, setCode] = useState<{ text: string; host: string; until: string }>();
   const [copied, setCopied] = useState(false);
   const [again, setAgain] = useState("");
@@ -373,7 +375,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   const info = (
     <Facts
       facts={facts}
-      error={citedValues ? "" : error}
+      error={citedValues || inDocument ? "" : error}
       brief={kind === "refuted" && !values(row, "refuted").says}
       open={(value, by) => {
         visit.reading = key;
@@ -477,7 +479,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
             </span>,
           )}
         </h2>
-        {citedValues && error && (
+        {citedValues && !inDocument && error && (
           <div className="need-error" role="alert">
             {error}
           </div>
@@ -532,18 +534,16 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
           />
         )}
       </Leaving>
-      {place && visit.reading === key && (
+      {reading && (
         <Document
-          key={[place.value.object, place.value.version, place.value.page].join(":")}
-          place={place.value}
+          key={[reading.value.object, reading.value.version, reading.value.page].join(":")}
+          place={reading.value}
+          footer={inDocument ? { question, error, actions } : undefined}
           close={() => {
             setPlace(undefined);
-            place.by.focus();
+            reading.by.focus();
           }}
-        >
-          <strong>{question}</strong>
-          {actions}
-        </Document>
+        />
       )}
     </li>
   );

@@ -529,7 +529,8 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   overflow: auto;
 }
 .news-document footer {
-  display: none;
+  display: grid;
+  gap: var(--s-xs);
 }
 .news-values {
   display: grid;
@@ -763,9 +764,5 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
   .news-document {
     width: 100%;
-  }
-  .news-document footer {
-    display: grid;
-    gap: var(--s-xs);
   }
 }

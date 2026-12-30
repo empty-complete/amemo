@@ -5,7 +5,7 @@ import { q } from "../../api/queries";
 import { agentName, dayText, formatValue } from "../../ui/format";
 import { conditionOf, type Value } from "../record/Facts";
 import { decide } from "./actions";
-import { Citation, Document } from "./Document";
+import { Citation, Document, useDocumentFooter } from "./Document";
 import { useGuard } from "./guard";
 import { type Action, type Place, type Side, together, values } from "./kinds";
 import { Back, Failed, Loading, Word } from "./parts";
@@ -48,10 +48,9 @@ function Column({
           {error && (
             <span className="need-error" role="alert">
               {error}
-              {by && " · "}
             </span>
           )}
-          {by}
+          {error && by ? `· ${by}` : by}
         </span>
       )}
       {button}
@@ -68,6 +67,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const guard = useGuard();
   const [last, setLast] = useState("");
   const [doc, set] = useState<{ place: Place; by: HTMLElement; ref: string }>();
+  const inDocument = useDocumentFooter(!!doc);
   const root = useRef<HTMLElement>(null);
   const said = visit.answers[item];
   // biome-ignore lint/correctness/useExhaustiveDependencies: the heading is another one when the question or the list comes
@@ -87,6 +87,9 @@ export function Values({ item, from }: { item: string; from?: string }) {
     );
   }
   const { property, sides } = values(row, "two_values");
+  const question = property.label || property.code;
+  const error = guard.error ? t(guard.error) : "";
+  const documentError = inDocument && last === doc?.ref;
   const picked = said?.action;
   const selected = picked === "left" ? sides[0]?.ref : picked === "right" ? sides[1]?.ref : picked;
   const all = t(sides.length === 2 ? "news.both" : "news.all");
@@ -133,10 +136,10 @@ export function Values({ item, from }: { item: string; from?: string }) {
     <section className="news-page" ref={root}>
       <div className="news-pair sheet-head">
         <Back from={from} />
-        <h1 tabIndex={-1}>{property.label || property.code}</h1>
-        {guard.error && last === "both" && (
+        <h1 tabIndex={-1}>{question}</h1>
+        {error && last === "both" && (
           <span role="alert" className="need-error">
-            {t(guard.error)}
+            {error}
           </span>
         )}
         {said && !said.action ? [t("news.answered"), said.who].filter(Boolean).join(" · ") : button("both")}
@@ -148,7 +151,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
             side={side}
             property={property.code}
             muted={!!said && selected !== side.ref && selected !== "both"}
-            error={guard.error && last === side.ref ? t(guard.error) : ""}
+            error={last === side.ref && !documentError ? error : ""}
             button={button(side.ref)}
             show={(place, by) => set({ place, by, ref: side.ref })}
           />
@@ -158,14 +161,14 @@ export function Values({ item, from }: { item: string; from?: string }) {
         <Document
           key={doc.ref}
           place={doc.place}
+          footer={
+            inDocument ? { question, error: documentError ? error : "", actions: button(doc.ref) } : undefined
+          }
           close={() => {
             set(undefined);
             doc.by.focus();
           }}
-        >
-          <strong>{property.label}</strong>
-          {button(doc.ref)}
-        </Document>
+        />
       )}
     </section>
   );
