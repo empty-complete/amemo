@@ -2,7 +2,8 @@
 // per computer key — this one, the others with «Отозвать», a new one with its code and revoked ones.
 // «Мои устройства» of a cloud crystal name only what opens that crystal.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { dayText } from "../../../ui/format";
@@ -11,11 +12,70 @@ import { Leaving } from "../../../ui/Leaving";
 import { MovingRows, shortOrder } from "../../../ui/motion/RowsMove";
 import { Fault, Group, Item } from "../Row";
 import { AddComputer } from "./AddComputer";
-import { type Computer, type Identity, keyError, withWindow } from "./api";
+import { type Computer, IDENTITY, type Identity, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 import type { RevokeResult } from "./RevokeComputer";
 
 export const computerName = (c: Computer) => c.label || c.key.slice(0, 4);
+
+type Instruction = Pick<Identity, "uid" | "id"> & {
+  key: string;
+  crystal: string;
+  name: string;
+  after: number;
+  seen: boolean;
+};
+
+const sameProfile = (note: Instruction, me: Identity) => note.uid === me.uid && note.id === me.id;
+
+function useInstructions(me: Identity) {
+  const query = useQueryClient();
+  const read = useRef(0);
+  const [notes, setNotes] = useState<Instruction[]>([]);
+  // A detached server also answers "unknown" and never appears in waiting. Only a GET after the
+  // instruction can establish that it was pending, even when the response is identical to the last one.
+  useEffect(() => {
+    return query.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated") return;
+      const { action, query: profile } = event;
+      if (profile.queryKey.length !== 1 || profile.queryKey[0] !== IDENTITY[0]) return;
+      if (action.type === "fetch") read.current += 1;
+      if (action.type !== "success" || action.manual) return;
+      const current = query.getQueryData<Identity>(IDENTITY);
+      if (!current) return;
+      const reading = read.current;
+      setNotes((old) => {
+        if (!old.length) return old;
+        return old.flatMap((note) => {
+          if (reading <= note.after || !sameProfile(note, current)) return [note];
+          const row = current.computers?.find((c) => c.key === note.key);
+          if (!row?.waiting || (row.state !== "closed" && row.state !== "revoked")) return [note];
+          if (row.waiting.includes(note.name) || row.waiting.includes(note.crystal)) {
+            return [{ ...note, seen: true }];
+          }
+          return note.seen ? [] : [note];
+        });
+      });
+    });
+  }, [query]);
+
+  const remember = (key: string, results: RevokeResult["crystals"]) => {
+    const after = read.current;
+    const next = results
+      .filter((x) => x.state === "unknown")
+      .map(({ crystal, name }) => ({ uid: me.uid, id: me.id, key, crystal, name, after, seen: false }));
+    setNotes((old) => [
+      ...old.filter(
+        (note) =>
+          !sameProfile(note, me) ||
+          note.key !== key ||
+          !results.some((x) => x.crystal === note.crystal && x.state !== "waiting"),
+      ),
+      ...next,
+    ]);
+  };
+  return { notes: notes.filter((note) => sameProfile(note, me)), remember };
+}
 
 export function Computers({
   me,
@@ -28,6 +88,7 @@ export function Computers({
   onRevoke: (computer: Computer) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { notes, remember } = useInstructions(me);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
   // «Впустить» with a saved key (locked): the password signs the statement, as in «Отозвать»
@@ -99,8 +160,7 @@ export function Computers({
           }),
         ),
       );
-      const there = (out as unknown as RevokeResult).crystals.filter((x) => x.state === "unknown");
-      setFailure(there.map((x) => t("identity.close_there", { crystal: x.name })).join(" · "));
+      remember(c.key, (out as unknown as RevokeResult).crystals);
       onChange();
     } catch (e) {
       setFailure(keyError(e, t));
@@ -159,6 +219,11 @@ export function Computers({
           </Item>
         ))}
       </MovingRows>
+      {!asking && notes.length > 0 && (
+        <Fault role="alert">
+          {notes.map((note) => t("identity.close_there", { crystal: note.name })).join(" · ")}
+        </Fault>
+      )}
       {failure && !asking && <Fault role="alert">{failure}</Fault>}
       <Leaving>
         {asking && (
