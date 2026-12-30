@@ -3,7 +3,7 @@
 // from a quiet button.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -125,6 +125,9 @@ export function ResearchOffer({
         : null;
   const inside = !!finding || !!again;
   const nowhere = !words.trim() && !url.trim() && !inside ? t("research.what") : null;
+  const fault = useId();
+  const questionError = pressed && unasked;
+  const wordsError = pressed && !unasked && nowhere;
   const go = () => {
     setPressed(true);
     if (!find.isPending && !unasked && !nowhere) find.mutate(topic);
@@ -151,11 +154,16 @@ export function ResearchOffer({
             className="fld"
             value={topic}
             maxLength={QUESTION.max}
-            aria-invalid={(pressed && !!unasked) || undefined}
+            aria-invalid={!!questionError || undefined}
+            aria-describedby={questionError ? fault : undefined}
             onChange={(e) => onTopic(e.target.value)}
           />
         </label>
-        {pressed && unasked && <p role="alert">{unasked}</p>}
+        {questionError && (
+          <p id={fault} className="fielderr" role="alert">
+            {questionError}
+          </p>
+        )}
         <label>
           {t("research.words")}
           <textarea
@@ -164,7 +172,8 @@ export function ResearchOffer({
             rows={1}
             value={words}
             maxLength={WORDS}
-            aria-invalid={(pressed && !!nowhere) || undefined}
+            aria-invalid={!!wordsError || undefined}
+            aria-describedby={wordsError ? fault : undefined}
             onChange={(e) => setOwn(e.target.value.replace(/\s*\n\s*/g, " "))}
             onKeyDown={(e) => {
               // one line of words in several rows: Enter searches, as in the field above
@@ -174,7 +183,11 @@ export function ResearchOffer({
             }}
           />
         </label>
-        {pressed && !unasked && nowhere && <p role="alert">{nowhere}</p>}
+        {wordsError && (
+          <p id={fault} className="fielderr" role="alert">
+            {wordsError}
+          </p>
+        )}
         <Fold summary={t("research.more")} level={4} defaultOpen={!!again?.url}>
           <label>
             {t("research.url")}
@@ -205,7 +218,7 @@ export function ResearchOffer({
         </Fold>
         {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
         {find.error && (
-          <p ref={refusal} role="alert">
+          <p ref={refusal} className="fielderr" role="alert">
             {errorText(find.error, t("chat.offline"))}
           </p>
         )}
