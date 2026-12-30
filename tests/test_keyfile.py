@@ -740,6 +740,7 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
     from types import SimpleNamespace
 
     from amemo import person_keys, sync
+    from test_person_keys import revoked_tokens, team_token
     from test_rights import server_crystal
 
     person = start(person=True)
@@ -755,8 +756,12 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
 
     lab = server_crystal(kb, "lab")
     calls = []
-    tokens = [{"id": "laptop", "key": lost}, {"id": "child", "via": "laptop"},
-              {"id": "legacy"}, {"id": "here", "current": True}]
+    laptop = team_token(made["uid"], "laptop", key=lost)
+    child = team_token(made["uid"], "child", via=laptop["id"])
+    legacy = team_token(made["uid"], "legacy")
+    here = team_token(made["uid"], "here", current=True)
+    tokens = [laptop, child, legacy, here]
+    revoked = revoked_tokens(laptop, child)
 
     def request(method, path, *, json_body=None, **kwargs):
         calls.append((method, path, json_body))
@@ -764,12 +769,13 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
             return sync.Answer(200, b"{}")
         if method == refused:
             return sync.Answer(403, b"{}")
-        return sync.Answer(200, json.dumps({"tokens": tokens} if method == "GET" else {}).encode())
+        body = {"tokens": tokens, "device_invitations": []} if method == "GET" else revoked
+        return sync.Answer(200, json.dumps(body).encode())
 
     wire = SimpleNamespace(request=request)
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
     get = ("GET", "/api/v1/team/tokens", None)
-    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": ["child", "laptop"]})
+    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": sorted([laptop["id"], child["id"]])})
     send = [("GET", "/api/v1/sync/state", None)] if signed else []
 
     def revoke(client, outcome):
@@ -794,7 +800,7 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
     remote = sync.get(kb, "lab")
     person_keys.retry_closing(kb, remote, wire)
     assert calls == [get, post]
-    tokens = [{"id": "legacy"}, {"id": "here", "current": True}]
+    tokens = [legacy, here]
     again = start(person=True)
     del again.headers["X-Amemo-Door"]       # the retry itself signs nothing
     check(again, ["lab"])
@@ -804,11 +810,12 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
     assert calls == [get] + send
 
     calls.clear()
-    tokens[0]["key"] = lost
+    legacy["key"] = lost
+    revoked = revoked_tokens(legacy)
     assert revoke(again, "closed") is False
     check(again, [])
     person_keys.retry_closing(kb, remote, wire)
-    assert calls == [get, ("POST", "/api/v1/team/tokens/revoke", {"tokens": ["legacy"]})] + send
+    assert calls == [get, ("POST", "/api/v1/team/tokens/revoke", {"tokens": [legacy["id"]]})] + send
 
 
 @pytest.mark.parametrize("first,second,renew,latest", [

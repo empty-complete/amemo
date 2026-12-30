@@ -134,25 +134,31 @@ def test_an_hour_at_home_asks_a_crystal_in_brief_nothing(kb, monkeypatch):
 def test_a_press_closes_a_lost_computer_first_and_a_silent_server_keeps_it_waiting(kb, monkeypatch):
     """keys-access-1: «ждёт связи» of a crystal in brief: no exchange repeats it, the next request there does."""
     from amemo import keys
+    from test_person_keys import revoked_tokens, team_token
+
     lab, wire = brief(kb, monkeypatch, {"/api/v1/records": (200, {"items": [], "next_cursor": None, "total": 0}),
                                         "/api/v1/search": (200, {"items": []})})
+    uid = uuid7()
     lost = keys.derive(b"\x05" * 32, "computer").id()
     kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s)",
-               ("I" * 43, lost, uuid7(), [lab]))
+               ("I" * 43, lost, uid, [lab]))
 
     def closing():
         return kb.execute("SELECT closing FROM computer_key WHERE key = %s", (lost,)).fetchone()[0]
     far.records(kb, lab, agent=PERSON, tag="ножи")           # the list of tokens does not answer: the page still opens
     assert [r[1] for r in wire.requests] == ["/api/v1/team/tokens", "/api/v1/records"] and closing() == [lab]
     wire.requests.clear()
-    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [{"id": "t1"}]})
+    laptop = team_token(uid, "laptop")
+    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [laptop], "device_invitations": []})
     assert far.records(kb, lab, agent=PERSON, tag="ножи")["state"] == "fresh"
     assert [(r[0], r[1]) for r in wire.requests] == [("GET", "/api/v1/team/tokens"), ("GET", "/api/v1/records")]
     assert closing() == [lab]                              # the token is not linked to any key yet
     wire.requests.clear()
-    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [
-        {"id": "t1", "key": lost, "revoked_at": None}, {"id": "t2", "key": "M" * 43, "revoked_at": None,
-                                                        "current": True}]})
+    laptop["key"] = lost
+    here = team_token(uid, "here", key="M" * 43, current=True)
+    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [laptop, here], "device_invitations": []})
+    # Wire uses the first matching prefix. The POST returns only the named token after revocation.
+    wire.answers = {"/api/v1/team/tokens/revoke": (200, revoked_tokens(laptop)), **wire.answers}
     far.search(kb, "ножи", agent=PERSON)                      # «Искать в чужих кристаллах» is such a request too
     assert [(r[0], r[1]) for r in wire.requests] == [
         ("GET", "/api/v1/team/tokens"), ("POST", "/api/v1/team/tokens/revoke"), ("GET", "/api/v1/search")]

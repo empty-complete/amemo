@@ -272,17 +272,28 @@ class _Conn:
 
     def __init__(self):
         self.sql: list[str] = []
+        self.uid = uuid.uuid4()
 
     def execute(self, sql, params=()):
         self.sql.append(sql)
         return self
 
     def fetchone(self):
-        return ("some-id",)
+        return (self.uid,)
 
     def transaction(self):
         import contextlib
         return contextlib.nullcontext()
+
+
+def team_token(person, device: str, **extra) -> dict:
+    return {"id": str(uuid.uuid4()), "person": str(person), "device": device, "created_at": AT,
+            "last_used_at": None, "revoked_at": None, **extra}
+
+
+def revoked_tokens(*tokens: dict) -> dict:
+    return {"tokens": [{**t, "revoked_at": "2026-12-26T10:01:00Z", "closed": True} for t in tokens],
+            "invitations_deleted": 0}
 
 
 def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
@@ -340,6 +351,8 @@ def test_revoke_waits_for_a_silent_or_refusing_server_and_retries_in_brief(monke
 
     lost = keys.derive(b"\x05" * 32, "computer").id()
     remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4(), state=None, sync=False)
+    conn = _Conn()
+    laptop = team_token(conn.uid, "laptop", key=lost)
     calls = []
 
     def request(method, path, json_body=None):
@@ -348,26 +361,24 @@ def test_revoke_waits_for_a_silent_or_refusing_server_and_retries_in_brief(monke
             raise sync.TransportError("no answer")
         if method == failure:
             return sync.Answer(403, b"")
-        if method == "GET":
-            return SimpleNamespace(status=200, json=lambda: {"tokens": [{"id": "laptop", "key": lost}]})
-        return sync.Answer(200, b"{}")
+        body = {"tokens": [laptop], "device_invitations": []} if method == "GET" else revoked_tokens(laptop)
+        return SimpleNamespace(status=200, json=lambda: body)
 
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
     monkeypatch.setattr(person_keys, "_remotes", lambda conn: [remote])
     monkeypatch.setattr(person_keys, "_push_all", lambda *args: None)
-    conn, uid = _Conn(), uuid.uuid4()
     transports = {remote.name: SimpleNamespace(request=request)}
     get = ("GET", "/api/v1/team/tokens", None)
-    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": ["laptop"]})
-    result = person_keys.revoke(conn, None, uid, lost, transports=transports)
+    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": [laptop["id"]]})
+    result = person_keys.revoke(conn, None, conn.uid, lost, transports=transports)
     assert result["crystals"][0]["state"] == "waiting"
     assert calls == ([get, post] if failure == "POST" else [get])
     assert not any("array_remove" in sql for sql in conn.sql)
 
     calls.clear()
     failure = None
-    result = person_keys.revoke(conn, None, uid, lost, transports=transports)
+    result = person_keys.revoke(conn, None, conn.uid, lost, transports=transports)
     assert result["crystals"][0]["state"] == "closed"
     assert calls == [get, post]
     assert any("array_remove" in sql for sql in conn.sql)
@@ -490,22 +501,16 @@ def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
     «Отозвать» отвечает «закройте на его сервере», а не «закрыто»; свой токен (current) не закрывается."""
     from types import SimpleNamespace
 
-    class Transport:
-        def __init__(self):
-            self.revoked = []
+    conn = _Conn()
+    tokens = [team_token(conn.uid, "lost"), team_token(conn.uid, "mine", current=True)]
 
-        def request(self, method, path, json_body=None):
-            if method == "POST":
-                self.revoked.append(json_body["tokens"])
-                return SimpleNamespace(status=200, json=lambda: {})
-            tokens = [{"id": "lost", "person": "some-id", "revoked_at": None},
-                      {"id": "mine", "person": "some-id", "revoked_at": None, "current": True}]
-            return SimpleNamespace(status=200, json=lambda: {"tokens": tokens})
+    def request(method, path, **kwargs):
+        assert (method, path) == ("GET", "/api/v1/team/tokens")
+        return SimpleNamespace(status=200, json=lambda: {"tokens": tokens, "device_invitations": []})
 
-    t = Transport()
+    t = SimpleNamespace(request=request)
     remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4())
-    assert person_keys._close_there(_Conn(), remote, "K" * 43, t) == "unknown"
-    assert t.revoked == []
+    assert person_keys._close_there(conn, remote, "K" * 43, t) == "unknown"
 
 
 def test_a_forged_computer_statement_beside_a_genuine_one_is_not_stored(kb, world):
