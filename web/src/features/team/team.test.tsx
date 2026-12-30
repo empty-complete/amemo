@@ -796,7 +796,8 @@ test("publish: the whole chain is named before the only press that sends it", as
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в кристалл «Метеостанция»" });
+  const dialog = await screen.findByRole("dialog", { name: /^Опубликовать в\sкристалл «Метеостанция»$/ });
+  expect(within(dialog).getByRole("heading").textContent).toBe("Опубликовать в\u00a0кристалл «Метеостанция»");
   const list = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
   for (const title of ["Погрешность", "Метеостанция МС-1", "Площадка"])
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
