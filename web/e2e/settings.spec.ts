@@ -174,8 +174,9 @@ const expectBesideOnPhone = async (page: Page, row: Locator) => {
     await still(page);
     const beside = await row.evaluate((el) => {
       const label = el.querySelector(".settings__label")?.getBoundingClientRect();
-      const control = el.querySelector(".settings__ctl > :only-child")?.getBoundingClientRect();
-      if (!label || !control) return false;
+      const list = el.querySelector(".settings__ctl > .uisel");
+      const control = (list ?? el.querySelector(".settings__ctl > :only-child"))?.getBoundingClientRect();
+      if (!label || !control || (list && control.width !== 168)) return false;
       const center = (rect: DOMRect) => rect.top + rect.height / 2;
       return label.right <= control.left && Math.abs(center(label) - center(control)) < 1;
     });
@@ -191,7 +192,7 @@ test("the weekly limit without a value keeps its list beside the label on a phon
   await expect(row.locator(".uisel")).toBeVisible();
   await expect(row.locator(".setvalue")).toHaveCount(0);
   await expectBesideOnPhone(page, row);
-  await expect(row.locator(".uisel")).toHaveCSS("width", "168px");
+  await expect(row.locator(".uisel__field")).toHaveCSS("width", "168px");
 });
 
 test("a short status fits beside its button in a row that allows long messages", async ({ page }) => {

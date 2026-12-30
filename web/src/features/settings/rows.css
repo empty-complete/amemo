@@ -690,12 +690,12 @@
     > .settings__label {
     flex-grow: 9999;
   }
-  .settings__ctl > :is(.button:not(.button--icon-only), .uisel:not(.uisel--line)):only-child {
+  .settings__ctl > :is(.button:not(.button--icon-only):only-child, .uisel:not(.uisel--line)) {
     flex: 0 0 var(--set-btn);
     width: var(--set-btn);
   }
-  /* With only a name and a short list, let the name wrap beside the list, including its hint mark. */
-  .settings__row:not([data-long], [data-value]):has(> .settings__ctl > .uisel:not(.uisel--line):only-child)
+  /* React Aria puts a template beside the list. Let the label wrap beside the control. */
+  .settings__row:not([data-long], [data-value]):has(> .settings__ctl > .uisel:not(.uisel--line))
     > .settings__label {
     flex-basis: 0;
   }
