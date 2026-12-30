@@ -1102,8 +1102,18 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await walk(() => page.waitForTimeout(500));
       await page.route("**/api/v1/**", (route) => route.abort());
       await win(page).locator(".setlost").waitFor({ timeout: 30_000 });
-      // the rows have just gone pale: a picture of that very moment may lack the first group
       await page.waitForTimeout(500);
+      // On a phone the first group can be missing from the capture even after the rows have faded.
+      // Give the settings body a frame to repaint one pixel away, then restore its position.
+      if (phone) {
+        const body = win(page).locator(".setview__body");
+        await body.evaluate(async (el) => {
+          const top = el.scrollTop;
+          el.scrollTop = top + 1;
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          el.scrollTop = top;
+        });
+      }
       await usual(page, "catalyst-main-offline");
       await walk((id) => shot(page, `catalyst-${id}-offline`));
     },
