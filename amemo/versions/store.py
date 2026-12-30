@@ -27,7 +27,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import canon
+from .. import canon, records
 from ..ids import uuid7
 from . import content, merge, state
 from .errors import VersionError
@@ -1398,7 +1398,8 @@ _PLAIN = (
     "  AND r.review_state <> 'declined' ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC), "
     "last AS (SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision FROM version_answer va "
     "  WHERE va.pair IN (SELECT id FROM p) AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC), "
-    "plain AS (SELECT p.id FROM p JOIN atom a ON a.id = p.mine JOIN crystal cr ON cr.id = a.crystal "
+    f"plain AS (SELECT p.id, {records.library_row_sql('a')} AS is_record "
+    "  FROM p JOIN atom a ON a.id = p.mine JOIN crystal cr ON cr.id = a.crystal "
     "  JOIN cur co ON co.atom_id = p.mine "
     "  JOIN cur cc ON cc.atom_id = p.cloud LEFT JOIN last l ON l.pair = p.id "
     f"  WHERE a.status <> ALL(%(retired)s) AND {PERSONAL_CRYSTAL} AND co.content_hash = cc.content_hash "
@@ -1410,13 +1411,14 @@ _MINE_HOME = ("EXISTS (SELECT 1 FROM atom a JOIN crystal cr ON cr.id = a.crystal
 
 
 def crystal_pairs_split(conn: psycopg.Connection, crystal: uuid.UUID) -> tuple[int, list[Pair]]:
-    """The number of plainly equal pairs of a crystal (_PLAIN) and the other pairs, which need facts()."""
+    """The number of plainly equal record pairs and the other pairs that need facts()."""
     params = {"c": crystal, "retired": list(RETIRED)}
-    # one pass: the plain ones are counted from the same CTE that leaves them out of the rest
+    # Equal cards stay in plain so they do not go through facts(), but only library records count.
     rows = conn.execute(
         _PLAIN + f", rest AS (SELECT {PAIR_COLUMNS} FROM version_pair v WHERE crystal = %(c)s "
         f"AND NOT EXISTS (SELECT 1 FROM plain WHERE plain.id = v.id) AND {_MINE_HOME}) "
-        "SELECT (SELECT count(*) FROM plain), rest.* FROM (SELECT 1) one LEFT JOIN rest ON true ORDER BY rest.id",
+        "SELECT (SELECT count(*) FROM plain WHERE is_record), rest.* "
+        "FROM (SELECT 1) one LEFT JOIN rest ON true ORDER BY rest.id",
         params).fetchall()
     plain = rows[0][0] if rows else 0
     return plain, [_pair(r[1:]) for r in rows if r[1] is not None]
@@ -1537,12 +1539,17 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
         mark = stamp(conn, cid, at, items)
     counts = dict.fromkeys(ROWS, 0)
     counts["same"] = plain
+    shared = plain
     # pairs of document cards are compared in their wire form and counted by the lines «Документы» (lit-32): a
     # change made by a machine never asks
     from .. import card_sync
     card_pairs = card_sync.pair_ids(conn, cid)
     for f in items:
-        row = row_of(f) if f.pair.id not in card_pairs else None
+        if f.pair.id in card_pairs:
+            continue
+        if f.pair.different is None and f.cloud is not None:
+            shared += 1
+        row = row_of(f)
         if row:
             counts[row] += 1
     documents = card_sync.summary(conn, cid)
@@ -1563,7 +1570,7 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
     return {"crystal": {"id": str(cid), "name": name}, "exposes": exposes,
             "running": run.action if run is not None and run.state == "running" else None,
             "done": run.done if run is not None else 0, "total": total,
-            "shared": plain + sum(1 for f in items if f.pair.different is None and f.cloud is not None),
+            "shared": shared,
             "counts": counts, "stamp": mark,
             "documents": {**{k: documents[k] for k in ("changed", "newer", "look")},
                           **({"look_cards": documents["look_cards"]} if documents["look_cards"] else {})},
