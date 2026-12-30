@@ -218,8 +218,8 @@
     },
     "find": {
       "found": "Found {{found}} of {{total}}",
-      "added": "File added",
-      "added_quotes": "File added. Quotes: {{found}} of {{total}}",
+      "added": "Added “{{file}}”",
+      "added_quotes": "Added “{{file}}”. Quotes: {{found}} of {{total}}",
       "quotes": "Quotes: {{found}} of {{total}}"
     },
     "selected_one": "{{count}} chosen",

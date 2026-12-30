@@ -218,8 +218,8 @@
     },
     "find": {
       "found": "Найдено {{found}} из {{total}}",
-      "added": "Файл добавлен",
-      "added_quotes": "Файл добавлен. Цитаты: {{found}} из {{total}}",
+      "added": "Добавлен «{{file}}»",
+      "added_quotes": "Добавлен «{{file}}». Цитаты: {{found}} из {{total}}",
       "quotes": "Цитаты: {{found}} из {{total}}"
     },
     "selected_one": "Выбран {{count}}",

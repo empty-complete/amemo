@@ -599,6 +599,20 @@
   display: grid;
   gap: var(--s-xs);
 }
+.file-block__added {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+.file-block__added > svg {
+  margin-inline-end: var(--s-xs);
+  color: var(--muted);
+}
+.file-block__added > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .file-block__same {
   display: grid;
   gap: var(--s-xs);

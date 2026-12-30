@@ -34,6 +34,8 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await openDocument(page, `Survey ${name}`);
   // the line of the file on the page of its document says it, and its own page has the ways to find it
   await expect(page.locator(".rec__sources").getByText("Не найден", { exact: true })).toBeVisible();
+  const card = page.url();
+  const ref = decodeURIComponent(new URL(card).pathname).split("/").at(-1);
   await openFile(page, `${name}.pdf`);
   const block = page.getByRole("region", { name: "Файл" });
   await expect(block.getByText("Файл не найден", { exact: true })).toBeVisible();
@@ -45,18 +47,27 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await block.getByLabel("Путь").fill(other);
   await block.getByRole("button", { name: "Указать", exact: true }).click();
   await expect(block.getByText("Это другой файл", { exact: true })).toBeVisible();
-  // the same press goes on: that file joins the card as another file of the same work
+  const refreshed = page.waitForResponse(
+    (r) => r.ok() && decodeURIComponent(new URL(r.url()).pathname) === `/api/v1/records/${ref}`,
+  );
   await block.getByRole("button", { name: "Ещё файл" }).click();
-  await expect(block.getByText("Файл добавлен")).toBeVisible();
+  await refreshed;
+  await expect(block.getByRole("status")).toHaveText("Добавлен «other.pdf»");
   await expect(block.getByText("Это другой файл", { exact: true })).toHaveCount(0);
 
-  // The other file is attached, but the original is still missing.
+  // The page still belongs to the missing original.
+  await expect(block.getByRole("button", { name: `${name}.pdf`, exact: true })).toBeVisible();
   await expect(block.getByText("Файл не найден", { exact: true })).toBeVisible();
   await expect(block.getByRole("button", { name: "Указать файл" })).toBeVisible();
   await block.getByRole("button", { name: "Найти" }).click();
   await block.getByLabel("Путь").fill(join(root, "far"));
   await block.getByRole("button", { name: "Найти" }).click();
   await expect(block.getByText(/^Найдено 1 из \d+$/)).toBeVisible();
+
+  await page.goto(card);
+  const sources = page.locator(".rec__sources");
+  await expect(sources.getByRole("button", { name: `${name}.pdf`, exact: true })).toBeVisible();
+  await expect(sources.getByRole("button", { name: "other.pdf", exact: true })).toBeVisible();
 
   await page.goto("./documents");
   await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();

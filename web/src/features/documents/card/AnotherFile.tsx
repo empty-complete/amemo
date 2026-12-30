@@ -8,23 +8,37 @@ import { api, data } from "../../../api/client";
 import { errorText, LocalError } from "../../../api/errors";
 import type { operations } from "../../../api/schema";
 import { FileButton } from "../../../ui/FileButton";
+import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
 import { landOwnSaves } from "../../write/afterOwnSaves";
 import { addBytes } from "../addBytes";
 import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
+import "../documents.css";
 
 type Chosen = { ticket: string } | { paths: string[] };
-export type Attachment = operations["documentFile"]["responses"][200]["content"]["application/json"];
+type Joined = operations["documentFile"]["responses"][200]["content"]["application/json"];
+export type Attachment = Joined & { name: string };
+
+// Only the name can be cut. Leave the closing quote and the counts outside its box.
+const SLOT = "\n";
 
 export function AttachmentResult({ result }: { result: Attachment }) {
   const { t } = useTranslation();
-  if (result.added)
+  if (result.added) {
+    const text = result.quotes
+      ? t("docs.find.added_quotes", { file: SLOT, ...result.quotes })
+      : t("docs.find.added", { file: SLOT });
+    const [before, after] = text.split(SLOT);
     return (
-      <p role="status">
-        {result.quotes ? t("docs.find.added_quotes", { ...result.quotes }) : t("docs.find.added")}
-      </p>
+      <span className="file-block__added" role="status">
+        <Icon name="file" size={14} />
+        {before}
+        <bdi data-tip="">{result.name}</bdi>
+        {after}
+      </span>
     );
+  }
   if (result.quotes) return <QuotesFound quotes={result.quotes} />;
   return <p role="status">{t("docs.added", { count: 0 })}</p>;
 }
@@ -58,7 +72,9 @@ export function AnotherFile({
       if (!file) throw new LocalError(t("error.code.not_readable"));
       const body = { object: file.id, version: file.version };
       await landOwnSaves(`atm:${card}`);
-      return data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
+      const joined = data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
+      // The open object is still the missing file, even after the card is read again.
+      return { ...joined, name: file.name };
     },
     onSuccess: (result) => onAdded?.(result),
     onError: () => setGiven(undefined),

@@ -160,7 +160,8 @@ test("after a wrong file one can choose the right file without attaching the wro
 
 test("«Это другой файл»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
   const sent = way(added, { found: 5, total: 6 });
-  await renderWithApp(<FileBlock o={object(OLD, "not_found")} owner />);
+  const missing = { ...object(OLD, "not_found"), original_name: "статья.pdf" };
+  await renderWithApp(<FileBlock o={missing} owner />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: ru.docs.file.choose }));
   await user.type(screen.getByLabelText(ru.docs.path), "/home/me/ветер.pdf");
@@ -170,7 +171,9 @@ test("«Это другой файл»: «Ещё файл» adds that very file 
   expect(within(line).getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
   expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  const result = await screen.findByText("Файл добавлен. Цитаты: 5 из 6");
+  const result = await screen.findByRole("status");
+  expect(result.textContent).toBe("Добавлен «ветер.pdf». Цитаты: 5 из 6");
+  expect(screen.getByRole("button", { name: "статья.pdf" })).toBeVisible();
   expect(result.previousElementSibling).toHaveTextContent(ru.docs.file.missing);
   expect(screen.getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
   expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
@@ -178,12 +181,28 @@ test("«Это другой файл»: «Ещё файл» adds that very file 
   expect(screen.queryByText(ru.docs.file.other)).toBeNull();
   expect(screen.queryByRole("button", { name: ANOTHER })).toBeNull();
   expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }, { object: FILE, version: 1 }]);
+  await user.click(screen.getByRole("button", { name: ru.docs.file.do.find }));
+  expect(result).not.toBeInTheDocument();
 });
 
-test("a file already on the card shows only the count", async () => {
-  await renderWithApp(<AttachmentResult result={{ added: false, quotes: { found: 5, total: 6 } }} />);
-  expect(await screen.findByText("Цитаты: 5 из 6")).toBeVisible();
-  expect(screen.queryByText(/Файл добавлен/)).toBeNull();
+test("a file already on the card is not announced as added", async () => {
+  await renderWithApp(<AttachmentResult result={{ name: "ветер.pdf", added: false }} />);
+  expect((await screen.findByRole("status")).textContent).toBe("Добавлено: 0");
+});
+
+test("a file already on the card with a quote count shows only that count", async () => {
+  const result = { name: "ветер.pdf", added: false, quotes: { found: 5, total: 6 } };
+  await renderWithApp(<AttachmentResult result={result} />);
+  expect((await screen.findByRole("status")).textContent).toBe("Цитаты: 5 из 6");
+});
+
+test("the full name can be cut independently of the quote count", async () => {
+  const name = `${"WindLoad".repeat(20)}.pdf`;
+  const result = { name, added: true, quotes: { found: 0, total: 6 } };
+  await renderWithApp(<AttachmentResult result={result} />);
+  const line = await screen.findByRole("status");
+  expect(line.textContent).toBe(`Добавлен «${name}». Цитаты: 0 из 6`);
+  expect(within(line).getByText(name)).toHaveAttribute("data-tip", "");
 });
 
 test("in the app the ticket of «Указать» serves «Ещё файл»; an old one opens the dialog again", async () => {
@@ -201,7 +220,7 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   expect(await within(line).findByText("Выбор устарел. Выберите снова.")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledTimes(1);
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect(await screen.findByText(ru.docs.find.added)).toBeInTheDocument();
+  expect((await screen.findByRole("status")).textContent).toBe("Добавлен «ветер.pdf»");
   expect(screen.queryByText(/Цитаты/)).toBeNull();
   expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
   expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
