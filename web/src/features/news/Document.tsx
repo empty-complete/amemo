@@ -91,6 +91,7 @@ export function Citation({
     <button
       type="button"
       className="news-cite"
+      aria-label={number ? `${name}${brief ? "," : ""} ${number}` : name}
       data-brief={brief || undefined}
       data-tip=""
       data-whole={name}
