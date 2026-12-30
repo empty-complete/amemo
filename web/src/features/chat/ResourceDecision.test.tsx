@@ -109,8 +109,8 @@ test("в разговоре предупреждение об оплате на�
 test.each([
   ["ru", {}, "Лимит Claude кончился, ответ в 14:45"],
   ["en", {}, "Claude limit used up, answer at 14:45"],
-  ["ru", { retry_estimated: true }, "Лимит Claude кончился, повторит в 14:45"],
-  ["en", { retry_estimated: true }, "Claude limit used up, tries again at 14:45"],
+  ["ru", { retry_estimated: true }, "Лимит Claude кончился. Каталист попробует снова в 14:45"],
+  ["en", { retry_estimated: true }, "Claude limit used up. Catalyst will try again at 14:45"],
 ] as const)("час ответа или новой попытки: %s %j", async (language, marks, words) => {
   await i18n.changeLanguage(language);
   const steps = [{ ...refusedStep("claude-code", "provider_limit"), step: "earlier" }];
@@ -119,6 +119,8 @@ test.each([
     <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
   );
   expect(await screen.findByText(words)).toBeVisible();
+  const stop = language === "ru" ? "Остановить" : "Stop";
+  expect(screen.getByRole("button", { name: stop })).toBeEnabled();
 });
 
 test.each(["dialectician", "reviewer"])("час для двух лимитов не назван часом одного: %s", async (step) => {
@@ -160,7 +162,7 @@ test.each([
   ["provider_timeout", NO, { waiting: "retry" }, SILENT, "S"],
   ["provider_limit", KEY, { waiting: "subscription" }, LIMIT, "SP"],
   ["provider_limit", NO, { waiting: "subscription" }, LIMIT, "S"],
-  ["runs_limit", KEY, { waiting: "subscription" }, "Продолжится в 14:30: запуски на сегодня кончились", "SP"],
+  ["runs_limit", KEY, { waiting: "subscription" }, "Продолжится в 14:30: запуски за сутки кончились", "SP"],
   ["amount_spent", KEY, { waiting: "subscription" }, "Продолжится в 14:30", "SP"],
   ["key_changed", KEY, { waiting: "subscription" }, "Продолжится в 14:30", "SP"],
   ["provider_refused", KEY, { waiting: "subscription" }, SIGN, "SLRP"],
@@ -187,8 +189,8 @@ test.each([
   ["key_changed", KEY, {}, "Подключения изменились", "SP"],
   ["independent_review", KEY, {}, "Ответ не проверен: нужна вторая модель", "SP"],
   ["independent_review", NO, { manual: true }, "Ответ не проверен: нужна вторая модель", "SR"],
-  ["runs_limit", KEY, { manual: true }, "На сегодня хватит", "SP"],
-  ["runs_limit", NO, { manual: true }, "На сегодня хватит", "S"],
+  ["runs_limit", KEY, { manual: true }, "Запуски за сутки кончились", "SP"],
+  ["runs_limit", NO, { manual: true }, "Запуски за сутки кончились", "S"],
   ["key_budget", NO, { manual: true }, BUDGET, "S"],
   // the answer of a paid step did not come: it is never sent again
   [null, NO, {}, "Оплата могла пройти", "S"],
@@ -287,20 +289,31 @@ test("время вопроса о ключе прошло: задача сей�
   expect(await screen.findByText("Сейчас спросит")).toBeVisible();
 });
 
-test("лимит сбросится позже срока задачи: так и сказано, остаются только ключ и остановка", async () => {
-  await renderWithApp(
-    <ResourceDecision
-      job={job(
-        { ...question, waiting: "subscription", retry: at(25, 9, 0, 0), late: true },
-        "waiting_budget",
-      )}
-      refresh={() => {}}
-    />,
-  );
-  const text = "Лимит модели кончился, обновится 25 декабря в 09:00 после срока задачи";
+test.each([
+  [at(25, 9, 0, 0), "Лимит модели кончился, вернётся 25 декабря в 09:00. Столько amemo не ждёт."],
+  [undefined, "Лимит модели кончился. amemo не будет ждать, пока он вернётся."],
+] as const)("amemo не ждёт лимита, остаются только ключ и остановка: %s", async (retry, text) => {
+  const proposal = { ...question, waiting: "subscription" as const, retry, late: true };
+  await renderWithApp(<ResourceDecision job={job(proposal, "waiting_budget")} refresh={() => {}} />);
   expect(await screen.findByText(text)).toBeInTheDocument();
   expect(screen.getByRole("button", PAY)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+});
+
+test.each([
+  ["ru", 2027, "Лимит Claude кончился, вернётся 1 января в 09:00. Столько amemo не ждёт."],
+  ["en", 2027, "Claude limit used up. It resets on January 1 at 09:00. amemo won’t wait that long."],
+  ["en", 2028, "Claude limit used up. It resets on January 1, 2028 at 09:00. amemo won’t wait that long."],
+] as const)("у ближайшего января год не нужен, у дальнего нужен: %s %i", async (language, year, text) => {
+  await i18n.changeLanguage(language);
+  const steps = [refusedStep("claude-code", "provider_limit")];
+  const retry = new Date(year, 0, 1, 9).getTime() / 1000;
+  const proposal = { ...question, waiting: "subscription" as const, retry, late: true };
+  await renderWithApp(
+    <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText(text)).toBeVisible();
 });
 
 test("ключ уже выбран для задачи: ожидание не предлагает его снова", async () => {

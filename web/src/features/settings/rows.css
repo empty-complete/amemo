@@ -517,6 +517,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.setlist--requests .setitem__sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .setitem__act {
   display: flex;
   flex: none;
@@ -689,11 +694,25 @@
     flex: 0 0 var(--set-btn);
     width: var(--set-btn);
   }
+  /* With only a name and a short list, let the name wrap beside the list, including its hint mark. */
+  .settings__row:not([data-long]):has(
+    > .settings__label + .settings__ctl:last-child > .uisel:not(.uisel--line):only-child
+  ) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s-xs);
+  }
   .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .uisel),
   .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .button:not(.button--icon-only)) {
     --ctl: 100%;
     --keep: 0rem;
     --lift: 0rem;
+  }
+  /* A status can be a sentence or just two words. Fit its one button by the actual width of the words. */
+  .settings__row[data-long]:not([data-short] > *):has(
+    > .settings__label + .settings__ctl:last-child > .button:not(.button--icon-only):only-child
+  ) > :is(.settings__label, .settings__ctl) {
+    flex-basis: auto;
   }
   /* a short value stays at the right of its name, one that has no room there goes under it */
   .settings__row[data-value] {
@@ -776,10 +795,6 @@
   [data-short] .setitem__sub {
     overflow-wrap: anywhere;
     white-space: normal;
-  }
-  /* Leave room for the arrow after «Администратор». */
-  .teamsec .setgroup__rows[data-short] .setitem__act > .uisel {
-    width: 9.5rem;
   }
   [data-short] .setitem__mark:has(> svg:only-child) {
     display: none;

@@ -179,7 +179,7 @@ test("«Работа в фоне»: включение, проход и выкл
   await expect(place.getByRole("button", { name: "Запустить", exact: true })).toHaveCount(0);
   await fits(page, ".setview__rows");
   await shot(page, "settings-before");
-  await place.getByRole("button", { name: "Выбрать", exact: true }).click();
+  await place.getByRole("button", { name: "Выбрать программу", exact: true }).click();
   await expect(place.getByRole("button", { name: /Отвечает/ })).toBeVisible();
 
   // Для проверки запуска показываем установленную программу. Сам запрос проходит через службу.

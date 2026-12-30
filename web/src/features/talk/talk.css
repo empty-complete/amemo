@@ -764,10 +764,13 @@
 }
 
 /* ---- what becomes a record: the sister of the field under it, open to writing, nothing written yet ---- */
+.tnote,
+.tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card) {
+  padding: 11px var(--s-md) var(--s-sm);
+}
 .tnote {
   position: relative;
   box-sizing: border-box;
-  padding: 11px 12px 10px 16px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--surface);
@@ -896,6 +899,11 @@
   min-height: 2rem;
   margin: var(--s-xs) 0 0;
 }
+/* Only the round arrow lines up with ×. Fields and paid buttons keep the full inset. */
+:is(.tnote__foot, .cat-choice):has(> .tnote__yes):not(.tbub *) {
+  margin-right: -4px;
+  margin-bottom: -2px;
+}
 :is(.tnote__foot, .cat-choice) > .iconbtn {
   flex: none;
   width: 2rem;
@@ -1017,11 +1025,14 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 }
 .tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card) {
   gap: var(--s-2xs) var(--s-xs);
-  padding: 11px 12px 10px 16px;
   border-color: var(--border);
   border-radius: 18px;
   font-size: var(--t-text);
   line-height: var(--t-text-line);
+}
+/* The card's 4 px row gap plus 4 px before the buttons, even after an open fold. */
+.tdeed .cat-card > * + :is(.cat-acts, .modal__foot) {
+  margin-top: var(--s-2xs);
 }
 .tdeed .tnote__foot > .tnote__ok {
   flex: 1 1 0;
@@ -1381,6 +1392,9 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   --row: 2.25rem;
   width: 18rem;
 }
+.fmenu--talks .fmenu__row > small {
+  margin-left: 0;
+}
 /* Leave whole names above the actions, also when a key brings a name into view. */
 .fmenu--talks > .fmenu__list {
   --actions: 0px;
@@ -1489,8 +1503,9 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 [data-w="slim"] .tfiles {
   margin-right: 6px;
 }
-[data-w="slim"] :is(.tnote, .tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card)) {
-  padding: 11px 6px 6px 16px;
+[data-w="slim"] :is(.tnote__foot, .cat-choice):has(> .tnote__yes):not(.tbub *) {
+  margin-right: -10px;
+  margin-bottom: -6px;
 }
 [data-w="slim"] .tdeed .cat-acts > .button,
 [data-w="slim"] .tdeed .cat-choice > .button {
@@ -1575,8 +1590,11 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   .him[data-is="rest"] .him__say > .iconbtn:nth-of-type(1) {
     margin-left: -14px;
   }
-  /* a wide window keeps 12 at the right: the middle of the arrow stays under that of × and over that of the field */
-  :root:not([data-w="slim"]) :is(.tnote__foot, .cat-choice, .talk .field-row) {
+  /* The larger arrow stays under × and over the arrow of the field. */
+  :root:not([data-w="slim"]) :is(.tnote__foot, .cat-choice):has(> .tnote__yes):not(.tbub *) {
+    margin-right: -10px;
+  }
+  :root:not([data-w="slim"]) .talk .field-row {
     margin-right: -6px;
   }
   .tnote__link > svg {

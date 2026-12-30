@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -298,9 +299,53 @@ test("проверка ждёт: одна фраза, одно действие 
 const HOUR = Math.floor(Date.now() / 1000) + 3600;
 const DAY = { id: ID, step: "analyst", switch: "key_budget", clients: [], cost: null, waiting: "budget" };
 const ASK = { ...DAY, retry: HOUR, will_ask: true };
-const LIMIT = { ...DAY, switch: "provider_limit", waiting: "subscription", retry: HOUR };
+const LIMIT = { ...DAY, switch: "provider_limit", waiting: "subscription" };
+
+async function heldReport(name: string, state: string, more: object) {
+  const value = report(true);
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () =>
+      HttpResponse.json({ ...value, state, job: { ...value.job, state, ...more } }),
+    ),
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      const { action } = (await request.json()) as { action: string };
+      sent.push(action);
+      const next = action === "cancel" ? "cancelled" : "queued";
+      return HttpResponse.json({ id: value.job.id, state: next, version: 4 });
+    }),
+  );
+  await renderWithApp(<RevisionReport id={ID} owner={`owner-${name}`} />);
+  return sent;
+}
+
+test.each([
+  ["ru", false, "Лимит модели кончился. Проверка продолжится в 14:45"],
+  ["en", false, "Model limit used up. The check goes on at 14:45"],
+  ["ru", true, "Лимит модели кончился. Каталист попробует снова в 14:45"],
+  ["en", true, "Model limit used up. Catalyst will try again at 14:45"],
+] as const)("лимит при проверке: %s, расчётная попытка — %s", async (lang, estimated, words) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 22, 10));
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await i18n.changeLanguage("ru");
+  });
+  await i18n.changeLanguage(lang);
+  const retry = new Date(2026, 11, 22, 14, 45).getTime() / 1000;
+  const proposal = { ...LIMIT, retry, ...(estimated ? { retry_estimated: true } : {}) };
+  const sent = await heldReport("limit", "waiting_budget", { proposal });
+  const name = lang === "ru" ? "Как продолжить задачу" : "How to continue the job";
+  const ask = within(await screen.findByRole("group", { name }));
+  expect(ask.getByText(words)).toBeVisible();
+  const [stop, resume] = lang === "ru" ? ["Остановить", "Продолжить"] : ["Stop", "Continue"];
+  expect(ask.getAllByRole("button").map((b) => b.textContent)).toEqual([stop, resume]);
+  await userEvent.click(ask.getByRole("button", { name: estimated ? stop : resume }));
+  await waitFor(() => expect(sent).toEqual([estimated ? "cancel" : "resume"]));
+});
+
 test.each<[string, string, object, string | RegExp, boolean]>([
-  ["лимит модели", "waiting_budget", { proposal: LIMIT }, /^Лимит модели кончился, продолжится /, true],
   ["сумма ключа на сутки", "waiting_budget", { proposal: { ...DAY, retry: HOUR } }, /: сумма ключа/, true],
   ["она же, но ключ ещё не выбран", "waiting_budget", { proposal: ASK }, /^Спросит .+: сумма ключа/, false],
   ["она же без вопроса, от 0.1.0a19", "waiting_budget", {}, "Ожидает бюджета", true],
@@ -311,19 +356,7 @@ test.each<[string, string, object, string | RegExp, boolean]>([
   // the settings are back, and a key can be spent: only the press goes on
   ["прежние настройки", "paused", { held: "ready" }, "Настройки снова прежние. Продолжить проверку?", true],
 ])("проверка стоит, и видно почему: %s", async (name, state, more, words, goes) => {
-  const value = report(true);
-  const sent: unknown[] = [];
-  server.use(
-    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
-    http.get(`*/api/v1/catalyst/reports/${ID}`, () =>
-      HttpResponse.json({ ...value, state, job: { ...value.job, state, ...more } }),
-    ),
-    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
-      sent.push(((await request.json()) as { action: string }).action);
-      return HttpResponse.json({ id: value.job.id, state: "queued", version: 4 });
-    }),
-  );
-  await renderWithApp(<RevisionReport id={ID} owner={`owner-${name}`} />);
+  const sent = await heldReport(name, state, more);
   expect(await screen.findByText(words)).toBeVisible();
   const ask = screen.getByRole("group", { name: "Как продолжить задачу" });
   const names = within(ask).getAllByRole("button");

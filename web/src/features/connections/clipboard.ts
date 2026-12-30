@@ -3,13 +3,17 @@ import { desktop, openLink } from "../../ui/desktop";
 import { failed, remark } from "../write/submitQueue";
 
 /** Into the clipboard, and a word about it. False: the browser did not let it. */
-export async function copy(text: string, said = i18n.t("apps.said.copied")): Promise<boolean> {
+export async function copy(
+  text: string,
+  said = i18n.t("apps.said.copied"),
+  onFailure = () => failed(i18n.t("apps.said.not_copied")),
+): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     remark(said);
     return true;
   } catch {
-    failed(i18n.t("apps.said.not_copied"));
+    onFailure();
     return false;
   }
 }

@@ -193,6 +193,7 @@ test("projects: only pending folders ask for trust on the list", async () => {
   const pending = within(list).getByRole("listitem");
   expect(pending).toHaveTextContent("/home/ann/robot"); // путь целиком
   expect(pending).toHaveTextContent("Её агенты хотят писать в «Манипулятор»");
+  expect(within(pending).getByRole("button", { name: "Отказать" })).toBeVisible();
   await user.click(within(pending).getByRole("button", { name: "Разрешить" }));
   await waitFor(() =>
     expect(decided).toEqual([{ root: "/home/ann/robot", crystal: WORK, decision: "trust" }]),

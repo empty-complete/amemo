@@ -25,7 +25,7 @@ import { isOwn } from "./own";
 import { Failed, OneOf, Toggle } from "./parts";
 import { type Bar, barsOf, moneyText, partOf, partText, spentRows, sureText } from "./spent";
 import { type Spent, useSpent } from "./state";
-import { readText, resetText, tokensText, untilDay } from "./words";
+import { readText, resetText, tokenTotal, untilDay } from "./words";
 import "./catalyst.css";
 
 /** The limits are read every five minutes: an older number says when it was read. */
@@ -107,6 +107,7 @@ function LimitBar({ bar }: { bar: Bar }) {
   // the name of a model alone is enough: its window is a week too
   const name = (bar.kind === "model" && bar.scope) || windowName(t, bar);
   const his = partText(t, i18n.language, bar);
+  const spoken = bar.partial ? partText(t, i18n.language, bar, true) : his;
   const reset = resetText(t, i18n.language, bar.resets_at);
   const used = Math.min(100, bar.percent);
   const part = Math.min(used, bar.share?.points ?? 0);
@@ -119,7 +120,7 @@ function LimitBar({ bar }: { bar: Bar }) {
       <meter
         className="sr-only"
         aria-label={name}
-        aria-valuetext={[percent(bar.percent), his, reset].filter(Boolean).join(", ")}
+        aria-valuetext={[percent(bar.percent), spoken, reset].filter(Boolean).join(", ")}
         min={0}
         max={100}
         value={used}
@@ -160,11 +161,11 @@ function Bill({ name, spent }: { name: string | null; spent?: Spent }) {
   const lang = i18n.language;
   const money = spent?.money;
   const pricesOf = money && new Date(`${money.prices_of}T12:00:00`).toLocaleDateString(lang);
-  const least = (sum: string, partial: boolean) => (partial ? t("keeper.from", { tokens: sum }) : sum);
+  const cost = money && moneyText(lang, money.micros, money.partial);
   const sums = spent?.runs
     ? [
-        spent.tokens > 0 && least(tokensText(t, lang, spent.tokens), spent.partial),
-        money && least(moneyText(lang, money.micros), money.partial),
+        spent.tokens > 0 && tokenTotal(t, lang, spent.tokens, spent.partial),
+        money?.partial ? t("keeper.from", { tokens: cost }) : cost,
       ]
     : [];
   return (

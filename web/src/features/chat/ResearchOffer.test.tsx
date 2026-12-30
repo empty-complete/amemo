@@ -77,12 +77,26 @@ test("слова, которые уйдут, видны до нажатия; о�
   expect(asked[1]?.body).toMatchObject({ id: OFFER, fingerprint: "f1", decision: "once" });
 });
 
-test("без вопроса отказ стоит под полем вопроса, и ничего не уходит", async () => {
+test("отказ относится только к полю со знаком и словами, и ничего не уходит", async () => {
   const asked = service();
   const { user, form } = await card("");
+  const question = form.getByLabelText("Вопрос");
+  const words = form.getByLabelText("Слова, которые уйдут в Europe PMC");
   await user.click(form.getByRole("button", { name: "Найти" }));
-  expect(form.getByRole("alert")).toHaveTextContent("Напишите, что искать");
-  expect(form.getByLabelText("Вопрос")).toBeInvalid();
+  expect(form.getByRole("alert")).toHaveClass("fielderr");
+  expect(question).toBeInvalid();
+  expect(question).toHaveAccessibleDescription("Напишите, что искать");
+  expect(words).not.toHaveAttribute("aria-invalid");
+  expect(words).not.toHaveAttribute("aria-describedby");
+
+  await user.type(question, QUESTION);
+  expect(form.queryByRole("alert")).toBeNull();
+  await user.clear(words);
+  expect(form.getByRole("alert")).toHaveClass("fielderr");
+  expect(words).toBeInvalid();
+  expect(words).toHaveAccessibleDescription("Напишите, что искать");
+  expect(question).not.toHaveAttribute("aria-invalid");
+  expect(question).not.toHaveAttribute("aria-describedby");
   expect(asked).toEqual([]);
 });
 

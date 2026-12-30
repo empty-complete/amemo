@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
 import { catalystUsage } from "../../mocks/catalystUsage";
 import { server } from "../../mocks/node";
 import { catalyst, catalystPage, ownModel, rowOf, working } from "../../test/catalyst";
@@ -15,7 +16,10 @@ type Spent = components["schemas"]["CatalystUsage"];
 const press = (name: string | RegExp) => screen.findByRole("button", { name });
 const spent = (part: Partial<Spent>) =>
   server.use(http.get("*/api/v1/catalyst/usage", () => HttpResponse.json({ ...catalystUsage(), ...part })));
-afterEach(() => usagePolling.set(true));
+afterEach(async () => {
+  usagePolling.set(true);
+  await i18n.changeLanguage("ru");
+});
 
 test("a bar for each window with his part of it, and what the week went to", async () => {
   catalyst();
@@ -34,6 +38,26 @@ test("a bar for each window with his part of it, and what the week went to", asy
     "Сравнениепригодилось 63 из 6724 %63 из 67",
     "Документы2 %",
   ]);
+});
+
+test.each([
+  ["ru", "Неделя", "Каталист ≥ 1,8 млн токенов", /Каталист: не меньше 1,8\sмлн токенов, сброс /],
+  ["en", "Week", "Catalyst ≥ 1.8M tokens", /Catalyst: at least 1\.8M tokens, resets /],
+] as const)("the meter shows and speaks the same lower bound in %s", async (lang, name, shown, spoken) => {
+  await i18n.changeLanguage(lang);
+  catalyst();
+  const { limits } = catalystUsage();
+  for (const bar of limits.flatMap((limit) => limit.windows)) {
+    if (bar.kind !== "week") continue;
+    bar.share = { level: "tokens", points: null };
+    bar.tokens = 1_850_000;
+    bar.partial = true;
+  }
+  spent({ limits });
+  await catalystPage("usage");
+  expect(await screen.findByText(shown)).toBeInTheDocument();
+  const week = screen.getByRole("meter", { name });
+  expect(week.getAttribute("aria-valuetext")).toMatch(spoken);
 });
 
 test("beside an own model the limit is of the one who works in the background", async () => {
@@ -136,16 +160,32 @@ test("the message about the new defaults is no offer: it is not here", async () 
   expect(screen.queryByText("Работаю в фоне раз в день")).toBeNull();
 });
 
-test("by a key: the tokens and the money of the week, and how much a day may take", async () => {
-  const user = userEvent.setup();
+async function bill(part: Partial<Spent>) {
   const sent = catalyst();
-  spent({ money: { micros: 2_400_000, partial: false, prices_of: "2026-12-21" } });
+  spent(part);
   await api.POST("/chat/providers/{provider}/accounts", {
     params: { path: { provider: "claude" } },
     body: { label: "Рабочий", key: "sk-ant-test-key-1234" },
   });
   sent.length = 0;
   await catalystPage("usage");
+  return sent;
+}
+
+test.each([
+  ["ru", true, true, 1_006_000, "≥ 999 тыс. токенов · ≥ $1,00"],
+  ["en", true, false, 1_006_000, "≥ 999K tokens · $1.01"],
+  ["ru", false, true, 1, "1 млн токенов · ≥ $0,000001"],
+  ["en", false, false, 1_006_000, "1M tokens · $1.01"],
+] as const)("bill bounds: %s, tokens %s, cost %s", async (lang, partial, costPartial, micros, words) => {
+  await i18n.changeLanguage(lang);
+  await bill({ tokens: 999_600, partial, money: { micros, partial: costPartial, prices_of: "2026-12-21" } });
+  expect(await screen.findByText(words)).toBeVisible();
+});
+
+test("by a key: the tokens and the money of the week, and how much a day may take", async () => {
+  const user = userEvent.setup();
+  const sent = await bill({ money: { micros: 2_400_000, partial: false, prices_of: "2026-12-21" } });
   const row = rowOf(await screen.findByText("Ключ «Рабочий»"));
   await waitFor(() => expect(row).toHaveTextContent("890 тыс. токенов · $2,40"));
   expect(row).toHaveTextContent("По ценам от 21.12.2026.");

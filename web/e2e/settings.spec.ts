@@ -168,6 +168,41 @@ test("People caps long Pass Card descriptions at one line or two on a phone", as
   if (!isMobile) await expect(note).toHaveCSS("text-overflow", "ellipsis");
 });
 
+const expectBesideOnPhone = async (page: Page, row: Locator) => {
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await still(page);
+    const beside = await row.evaluate((el) => {
+      const label = el.querySelector(".settings__label")?.getBoundingClientRect();
+      const control = el.querySelector(".settings__ctl > :only-child")?.getBoundingClientRect();
+      if (!label || !control) return false;
+      const center = (rect: DOMRect) => rect.top + rect.height / 2;
+      return label.right <= control.left && Math.abs(center(label) - center(control)) < 1;
+    });
+    expect(beside, `at ${width}px`).toBe(true);
+  }
+};
+
+test("the weekly limit without a value keeps its list beside the label on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page);
+  const sheet = await openPlace(page, "keeper/usage");
+  const row = sheet.locator(".settings__row").filter({ hasText: "Каталисту в неделю" });
+  await expect(row.locator(".uisel")).toBeVisible();
+  await expect(row.locator(".setvalue")).toHaveCount(0);
+  await expectBesideOnPhone(page, row);
+});
+
+test("a short status fits beside its button in a row that allows long messages", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page);
+  await page.addInitScript(() => localStorage.setItem("amemo.locale", "en"));
+  const sheet = await openPlace(page, "keeper");
+  const row = sheet.locator(".settings__row.catalyst__me");
+  await expect(row.getByRole("button", { name: "Turn on" })).toBeVisible();
+  await expectBesideOnPhone(page, row);
+});
+
 test("the weekly limit on a phone puts the name above the value and the list", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);

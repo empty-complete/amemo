@@ -411,10 +411,13 @@
 .small-trouble + .small-trouble {
   margin-top: var(--s-md);
 }
-.small-trouble h3 > svg {
+.small-trouble h3 > :is(svg, .roundsign) {
   position: absolute;
-  top: calc(var(--s-2xs) + var(--s-3xs));
+  top: var(--s-2xs);
   left: 0;
+}
+.small-trouble h3 > svg {
+  margin-top: var(--s-3xs);
   color: var(--ink-2);
 }
 .small .sbar__meter {

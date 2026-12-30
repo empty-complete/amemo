@@ -15,13 +15,22 @@ export const bare = (words: string) => words.replace(/\.$/, "");
 const small = (words: string) => words.charAt(0).toLocaleLowerCase() + words.slice(1);
 
 /** «1,8 млн токенов», «84 тыс. токенов», «640 токенов». */
-export function tokensText(t: TFunction, lang: string, n: number): string {
+export function tokensText(t: TFunction, lang: string, count: number, partial = false): string {
+  // Drop the remainder in whole tokens first. A lower bound of 999,600 must stay below a million.
+  const unit = count < 1_000_000 ? 1_000 : count < 10_000_000 ? 100_000 : 1_000_000;
+  const n = partial && count >= 1_000 ? count - (count % unit) : count;
   const text = (value: number, digits = 0) =>
     new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(value);
   // from here on it is no longer «1 000 тыс.»
   if (n >= 999_500) return t("keeper.tokens_m", { n: text(n / 1_000_000, n < 9_950_000 ? 1 : 0) });
   if (n >= 1_000) return t("keeper.tokens_k", { n: text(Math.round(n / 1_000)) });
   return t("keeper.tokens", { count: n });
+}
+
+/** A total in the log, on the bill or in the week summary. */
+export function tokenTotal(t: TFunction, lang: string, count: number, partial: boolean): string {
+  const tokens = tokensText(t, lang, count, partial);
+  return partial ? t("keeper.from", { tokens }) : tokens;
 }
 
 /** A moment of these two days: «Только что», «Сегодня, 09:12», «Вчера, 21:40»; an older one has no such words. */
@@ -99,11 +108,10 @@ export function outcome(t: TFunction, pass: Pass): string {
 export function passLine(t: TFunction, lang: string, pass: Pass, now = Date.now()): string {
   const minutes = Math.round((Date.parse(pass.finished_at) - Date.parse(pass.started_at)) / MINUTE);
   const { tokens, partial } = pass;
-  const spent = tokens ? tokensText(t, lang, tokens) : "";
   return [
     momentText(t, lang, pass.finished_at, now),
     minutes >= 1 && t("keeper.log.minutes", { n: minutes }),
-    spent && (partial ? t("keeper.from", { tokens: spent }) : spent),
+    tokens && tokenTotal(t, lang, tokens, partial),
     !started(pass) && t("keeper.log.free"),
   ]
     .filter(Boolean)

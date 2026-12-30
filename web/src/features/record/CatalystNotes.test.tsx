@@ -282,16 +282,22 @@ test("«Перепроверить» of the menu sends one's own text that waits
   });
   await press(user, "Ещё");
   await press(user, "Перепроверить", "menuitem");
-  expect(await screen.findByText("Каталист выключен")).toBeInTheDocument();
+  expect(await screen.findByText("Каталист перепроверит, когда его включат")).toBeInTheDocument();
   expect(went).toEqual(["text", "look"]);
 });
 
-test("a pending check without an account says so and can still be cancelled", async () => {
+test.each([
+  ["ru", "Каталист перепроверит, когда подключится", "Не нужно"],
+  ["en", "Catalyst will check again once connected", "Not needed"],
+])("a pending check without an account can still be cancelled: %s", async (language, text, cancel) => {
+  await i18n.changeLanguage(language);
   server.use(...chatHandlers(undefined, { signedOut: ["claude", "openai"] }));
-  await open({ marks: [{ id: id(4), kind: "again", state: "open" }] });
-  expect(await screen.findByText("Каталист не подключён")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Не нужно" })).toBeVisible();
-  expect(screen.queryByText("Каталист перепроверит")).toBeNull();
+  const user = await open({ marks: [{ id: id(4), kind: "again", state: "open" }] });
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.queryByText(i18n.t("notes.waits"))).toBeNull();
+  await user.click(screen.getByRole("button", { name: cancel }));
+  await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+  expect(screen.queryByRole("button", { name: cancel })).toBeNull();
 });
 
 test("what he left is one short line without a button", async () => {

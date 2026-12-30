@@ -165,7 +165,11 @@ export async function ownFetch(input: string | Request, init?: RequestInit): Pro
   // another person or another base than the page knew: nothing of this page goes there by itself
   if (was && !same(was, session)) return code === "read" ? first : outOfDate(first, was);
   first.body?.cancel().catch(() => {});
-  const second = await send(again());
+  // The renewal is shared, but this caller may have cancelled while it was waiting.
+  const retry = again();
+  const signal = init?.signal === undefined && retry instanceof Request ? retry.signal : init?.signal;
+  signal?.throwIfAborted();
+  const second = await send(retry);
   const left = await refusal(second);
   if (left === "session_old" || left === "person_required") return outOfDate(second, session);
   // a read still answered as to a program («read») says that the cookie does not hold

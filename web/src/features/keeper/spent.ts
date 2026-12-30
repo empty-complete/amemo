@@ -3,7 +3,7 @@
 import type { TFunction } from "i18next";
 import type { ProviderUsage } from "../statusbar/limits";
 import type { Spent } from "./state";
-import { tokensText } from "./words";
+import { tokensText, tokenTotal } from "./words";
 
 type Kept = Spent["limits"][number]["windows"][number];
 /** One window of the limit: percent — used by every program of the account, share — the part of it that was his. */
@@ -30,11 +30,14 @@ export function barsOf(spent: Spent | undefined, live: ProviderUsage | undefined
 }
 
 /** What is said of his part: «Каталист ≈ 6 % лимита»; the tokens only while the part is not known. */
-export function partText(t: TFunction, lang: string, { share, tokens, partial }: Bar): string {
+export function partText(t: TFunction, lang: string, bar: Bar, spoken = false): string {
+  const { share, tokens, partial } = bar;
   if (share && share.level !== "tokens" && share.points !== null)
     return t(share.level === "bound" ? "keeper.usage.bound" : "keeper.usage.share", { n: share.points });
   if (!tokens) return "";
-  return t(partial ? "keeper.usage.partial" : "keeper.usage.tokens", { tokens: tokensText(t, lang, tokens) });
+  const amount = tokensText(t, lang, tokens, partial);
+  if (!partial) return t("keeper.usage.tokens", { tokens: amount });
+  return t(spoken ? "keeper.usage.partial_aria" : "keeper.usage.partial", { tokens: amount });
 }
 
 /** How sure the numbers of these bars are, for the mark at their title. */
@@ -54,8 +57,7 @@ export function weekText(t: TFunction, lang: string, spent: Spent | undefined, p
   const share = barsOf(spent, undefined, provider).find((b) => b.kind === "week")?.share;
   if (share && share.level !== "tokens" && share.points !== null)
     return t(share.level === "bound" ? "keeper.week_bound" : "keeper.week", { n: share.points });
-  const tokens = tokensText(t, lang, spent.tokens);
-  return t("keeper.week_tokens", { tokens: spent.partial ? t("keeper.from", { tokens }) : tokens });
+  return t("keeper.week_tokens", { tokens: tokenTotal(t, lang, spent.tokens, spent.partial) });
 }
 
 type Purpose = Spent["purposes"][number]["purpose"];
@@ -91,11 +93,13 @@ export function spentRows(spent: Spent): SpentRow[] {
 export const partOf = (n: number) => (n > 0 && n < 1 ? "<\u00a01\u00a0%" : `${Math.round(n)}\u00a0%`);
 
 /** «$2,40», «$5». */
-export function moneyText(lang: string, micros: number): string {
+export function moneyText(lang: string, micros: number, partial = false): string {
+  // Round a lower bound down in microdollars. Below one cent keep the exact amount.
+  const shown = partial && micros >= 10_000 ? micros - (micros % 10_000) : micros;
   const digits = micros % 1_000_000 ? 2 : 0;
-  const sum = (micros / 1_000_000).toLocaleString(lang, {
+  const sum = (shown / 1_000_000).toLocaleString(lang, {
     minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
+    maximumFractionDigits: partial && micros < 10_000 ? 6 : digits,
   });
   return `$${sum}`;
 }

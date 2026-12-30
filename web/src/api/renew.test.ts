@@ -79,6 +79,20 @@ test("a request of the client goes itself, and once more with the same body and 
   expect(second?.headers.get("Accept-Language")).toBe("en");
 });
 
+test("cancellation up to the moment of renewal prevents even dispatching the retry", async () => {
+  const seen = restarted();
+  const attempt = new AbortController();
+  const options = { ...post("cancelled"), signal: attempt.signal };
+  onTestFinished(onRenewed(() => attempt.abort()));
+  // The transport takes even an aborted request. Only the other caller may send again.
+  await Promise.all([
+    expect(ownFetch(new KeptRequest(SUBMIT, options))).rejects.toMatchObject({ name: "AbortError" }),
+    expect(ownFetch(SUBMIT, options)).rejects.toMatchObject({ name: "AbortError" }),
+    expect(ownFetch(SUBMIT, post("other"))).resolves.toMatchObject({ status: 200 }),
+  ]);
+  expect(seen).toEqual({ sessions: 1, refused: 3, taken: ["other"] });
+});
+
 test("the page asks for /session by itself meanwhile: no second one is sent", async () => {
   const seen = restarted();
   const [answer] = await Promise.all([ownFetch(SUBMIT, post("typed")), ownFetch(SESSION)]);

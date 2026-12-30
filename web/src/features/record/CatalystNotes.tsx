@@ -33,7 +33,7 @@ function PendingCheck() {
   const { t } = useTranslation();
   const { power } = useKeeper(false);
   if (power.state === "none") return t("notes.disconnected");
-  if (power.state === "off") return t("keeper.idle");
+  if (power.state === "off") return t("notes.off");
   return t("notes.waits");
 }
 

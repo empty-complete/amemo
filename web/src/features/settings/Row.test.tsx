@@ -1,6 +1,22 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Gray, GrayRows, Group, Item, None, PageRow, Row, Waiting } from "./Row";
+import { Fault, Gray, GrayRows, Group, Item, None, PageRow, Row, Waiting } from "./Row";
+
+test("only a visible value takes a cell, including zero and a file error", () => {
+  const { container, rerender } = render(<Row label="Список" />);
+  const row = container.firstElementChild;
+  for (const value of [false, "", null, undefined]) {
+    rerender(<Row label="Список" value={value} />);
+    expect(row).not.toHaveAttribute("data-value");
+    expect(container.querySelector(".setvalue")).toBeNull();
+  }
+  rerender(<Row label="Список" value={0} />);
+  expect(row).toHaveAttribute("data-value");
+  expect(screen.getByText("0")).toHaveClass("setvalue");
+  rerender(<Row label="Файл" value={<Fault role="alert">Это не файл стиля</Fault>} />);
+  expect(row).toHaveAttribute("data-value");
+  expect(screen.getByRole("alert").closest(".setvalue")).not.toBeNull();
+});
 
 test("a fault stands under its row: the sign with the reason, the words at once for a reader", async () => {
   const user = userEvent.setup();
