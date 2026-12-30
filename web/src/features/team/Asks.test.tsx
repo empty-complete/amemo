@@ -244,7 +244,7 @@ test("a request: the name and «Просит впустить»; where it came f
   expect(within(origin).getByText("По ссылке «для лаборатории»")).toBeInTheDocument();
   expect(screen.getByText("см. https://example.org")).toBeInTheDocument();
   // neither answer is filled: there may be many rows
-  for (const word of [S.decline, S.accept])
+  for (const word of ["Отказать", S.accept])
     expect(screen.getByRole("button", { name: word })).toHaveClass("button--outline");
   // the message is plain text: an address in it is no link
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -438,7 +438,7 @@ test("the id of a signed request was declined meanwhile: «Этот номер �
   expect(screen.getByRole("button", { name: S.is_author })).toBeInTheDocument();
 });
 
-test("«Новый номер»: the name whole and the number under it; «Отклонить» asks first", async () => {
+test("«Новый номер»: the name whole and the number under it; «Отказать» asks first", async () => {
   const decided: unknown[] = [];
   const row = { since: "2026-12-26T10:00:00Z", days: null, first: false, stolen: false };
   const waiting = [
@@ -464,8 +464,8 @@ test("«Новый номер»: the name whole and the number under it; «От�
   expect(within(other).getByText("KK-KK · ноутбук")).toBeInTheDocument();
   expect(within(other).getByText("Прежний ключ украден")).toBeInTheDocument();
   expect(within(other).getByRole("button", { name: ru.team.ids.accept })).toHaveClass("button--outline");
-  await userEvent.click(within(other).getByRole("button", { name: ru.team.ids.decline }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Отклонить: Борис?" });
+  await userEvent.click(within(other).getByRole("button", { name: "Отказать" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Отказать: Борис?" });
   expect(decided).toEqual([]);
   await userEvent.click(within(dialog).getByRole("button", { name: ru.team.ids.decline }));
   await waitFor(() => expect(decided).toEqual([["u2", { id: "b", accept: false }]]));

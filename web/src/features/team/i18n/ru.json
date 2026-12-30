@@ -305,9 +305,9 @@
       "first_many": "Примется само через {{count}} дней",
       "first_other": "Примется само через {{count}} дней",
       "accept": "Принять",
-      "decline": "Отклонить",
+      "decline": "Отказать",
       "stolen": "Прежний ключ украден",
-      "decline_title": "Отклонить: {{name}}?",
+      "decline_title": "Отказать: {{name}}?",
       "decline_line": "Доступ компьютера «{{name}}» закроется."
     },
     "pair": {
@@ -342,7 +342,7 @@
       "title": "Заявки: {{count}}",
       "role": "Роль: {{role}}",
       "accept": "Впустить",
-      "decline": "Отклонить",
+      "decline": "Отказать",
       "by_link": "По ссылке «{{label}}»",
       "calls": "Называет себя: {{name}}",
       "no_addresses": "Сервер не видит адресов",

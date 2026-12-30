@@ -1,6 +1,6 @@
 // «Новый номер» of the administrator (net-6; spec 2026-12-24-amemo-person-keys-design, «Команда, администратор»): the
 // first id of a member waits quietly and is accepted by itself in a few days; another id of a member with an accepted
-// one waits for «Принять» or «Отклонить». «Отклонить» closes the access of that computer.
+// one waits for «Принять» or «Отказать». «Отказать» closes the access of that computer.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
