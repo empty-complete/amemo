@@ -85,8 +85,8 @@ export function Computers({
       setBusy("");
     }
   };
-  // «Повторить»: the closing that met no connection goes again (a crystal in brief has no exchange that would repeat
-  // it). No password: a cancel signed before goes with it
+  // «Повторить» also covers a refusal by a reachable server. A crystal in brief has no background exchange.
+  // No password: a cancel signed before goes with it.
   const retry = async (c: Computer) => {
     setBusy(c.key);
     setFailure("");
@@ -110,9 +110,10 @@ export function Computers({
   };
   const since = (c: Computer) => {
     if (c.state === "revoked" || c.state === "closed") {
-      const state =
-        c.state === "revoked" ? t("identity.revoked_at", { date: date(c.revoked) }) : t("identity.closed");
-      return c.waiting?.length ? t("identity.offline", { state, crystals: c.waiting.join(", ") }) : state;
+      const revoked = c.state === "revoked" && t("identity.revoked_at", { date: date(c.revoked) });
+      if (!c.waiting?.length) return revoked || t("identity.closed");
+      const pending = t("identity.offline", { crystals: c.waiting.join(", ") });
+      return revoked ? `${revoked} · ${pending}` : pending;
     }
     if (c.waits_for) return t("identity.waits_for", { name: computerName(c), other: c.waits_for });
     return c.since ? t("identity.since", { date: date(c.since) }) : undefined;

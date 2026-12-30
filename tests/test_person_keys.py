@@ -331,6 +331,48 @@ def test_retry_sends_the_signed_cancel_again_and_a_disconnected_crystal_does_not
     assert asked == ["kitchen"] and pushed == [True] and got["signed"] is False
 
 
+@pytest.mark.parametrize("failure", ["offline", "GET", "POST"])
+def test_revoke_waits_for_a_silent_or_refusing_server_and_retries_in_brief(monkeypatch, failure):
+    """Без связи и при 403 на чтение или закрытие доступов результат один. Повтор возможен и без обмена."""
+    from types import SimpleNamespace
+
+    from amemo import keyfile, sync
+
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4(), state=None, sync=False)
+    calls = []
+
+    def request(method, path, json_body=None):
+        calls.append((method, path, json_body))
+        if failure == "offline":
+            raise sync.TransportError("no answer")
+        if method == failure:
+            return sync.Answer(403, b"")
+        if method == "GET":
+            return SimpleNamespace(status=200, json=lambda: {"tokens": [{"id": "laptop", "key": lost}]})
+        return sync.Answer(200, b"{}")
+
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [remote])
+    monkeypatch.setattr(person_keys, "_push_all", lambda *args: None)
+    conn, uid = _Conn(), uuid.uuid4()
+    transports = {remote.name: SimpleNamespace(request=request)}
+    get = ("GET", "/api/v1/team/tokens", None)
+    post = ("POST", "/api/v1/team/tokens/revoke", {"tokens": ["laptop"]})
+    result = person_keys.revoke(conn, None, uid, lost, transports=transports)
+    assert result["crystals"][0]["state"] == "waiting"
+    assert calls == ([get, post] if failure == "POST" else [get])
+    assert not any("array_remove" in sql for sql in conn.sql)
+
+    calls.clear()
+    failure = None
+    result = person_keys.revoke(conn, None, uid, lost, transports=transports)
+    assert result["crystals"][0]["state"] == "closed"
+    assert calls == [get, post]
+    assert any("array_remove" in sql for sql in conn.sql)
+
+
 def test_revoke_writes_what_waits_before_it_asks_a_server(monkeypatch):
     """a20: список полон до первого запроса — amemo, закрытый посреди, закроет остальное следующим обменом. Уходит из
     него только дошедшее; отключённый здесь кристалл не ждёт никогда."""

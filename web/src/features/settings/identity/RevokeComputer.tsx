@@ -1,4 +1,4 @@
-// Access closes on each connected server. Keep the places still open until the person presses «Готово».
+// Keep the servers that have not confirmed revocation in sight until the person presses «Готово».
 import { Button } from "@heroui/react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
