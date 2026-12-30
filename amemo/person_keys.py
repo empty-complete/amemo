@@ -1337,10 +1337,6 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
         raise KeysRefused("this is not your key here", code="not_own")
     remotes = _remotes(conn)
     with conn.transaction():
-        # closing: кристаллы, где закрытие ещё не подтверждено; [] — ни один подключённый сервер не ждёт.
-        # Отключённый здесь не ждёт: своего токена там нет, повтор не поможет — «закройте там»
-        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s",
-                     ([r.crystal for r in remotes if r.state != "detached"], key))
         if pair is not None:
             env = keys.sign_claim(pair, {"what": "cancel", "at": _iso(_now()), "id": own_id, "key": key})
             conn.execute("INSERT INTO computer_key (id, key, person, cancel_signed, cancel_sig, cancelled) "
@@ -1348,6 +1344,10 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
                          "cancel_signed = EXCLUDED.cancel_signed, cancel_sig = EXCLUDED.cancel_sig, "
                          "cancelled = coalesce(computer_key.cancelled, now())",
                          (own_id, key, uid, env["signed"], keys.unb64url(env["sig"])))
+        # После смены номера подпись могла только что создать строку, которую покажет GET /identity.
+        # Ожидание нужно и ей. Отключённый здесь сервер не ждёт: своего токена там нет, повтор не поможет.
+        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s",
+                     ([r.crystal for r in remotes if r.state != "detached"], key))
         sent = conn.execute("SELECT 1 FROM computer_key WHERE key = %s AND cancel_signed IS NOT NULL",
                             (key,)).fetchone() is not None
 
