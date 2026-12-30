@@ -266,6 +266,22 @@ def test_crystal_list_keeps_the_merge_count_for_the_person(start, kb):
     assert counts() == (2, 4)
 
 
+def test_unfinished_connections_are_only_listed_for_the_person(start, kb):
+    person, program = start(person=True), start()
+    before = asked(program, "/crystals")
+    assert before["crystals"] and before["unfinished"] == []
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, sync_error) "
+               "VALUES (%s, 'workshop', 'https://workshop.example', 'amt_test', %s, 'Мастерская', 'Сбой входа')",
+               (uuid7(), uuid7()))
+    assert asked(program, "/crystals") == before
+    choose(kb, "codex", "deny", sort="own")
+    choose(kb, "codex", "deny", sort="cloud")
+    assert asked(program, "/crystals") == {"crystals": [], "unfinished": []}
+    listed = contract.check(person.get(f"{V1}/crystals"), "/crystals")
+    assert listed["unfinished"] == [{"name": "workshop", "url": "https://workshop.example",
+                                     "crystal_name": "Мастерская", "error": "Сбой входа"}]
+
+
 def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb, monkeypatch):
     lab, shut = cloud_crystal(kb), own_crystal(kb, "shut")
     hidden = write(kb, note("Рама"), crystal=shut)

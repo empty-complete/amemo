@@ -2273,7 +2273,7 @@ def crystal_list(conn: psycopg.Connection) -> dict:
         if conn.execute("SELECT to_regclass('read_mark')").fetchone()[0] is not None:
             c["unread"] = news.count(conn, uuid.UUID(str(c["id"])), person=reader)
     unfinished = []
-    if synced:
+    if synced and visibility.current() is None:  # no local crystal to check against the caller's grants
         # подключения, у которых кристалл здесь ещё не заведён (вход удался, первая настройка — нет): видны, чтобы
         # их можно было завершить (POST /remotes/finish), а не висели молча
         unfinished = [{"name": n, "url": u, "crystal_name": cn, "error": err} for n, u, cn, err in conn.execute(
