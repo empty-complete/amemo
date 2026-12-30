@@ -32,7 +32,7 @@ import {
   quoteLeft,
 } from "./pdfFit";
 import { findQuote } from "./quote";
-import { type Picked, picked, Selection } from "./Selection";
+import { type Picked, Selection, usePickerSelection } from "./Selection";
 import "../record/i18n/load";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -305,7 +305,9 @@ export default function PdfPage({
 
   const pages = doc?.numPages ?? 0;
   const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
-  const target = quotePage ?? initial;
+  const held = usePickerSelection(root, onSelectText, { target: quotePage ?? initial, quotes });
+  const target = held?.target ?? quotePage ?? initial;
+  const marked = held?.quotes ?? quotes;
   const room = Math.max(1, width - 16);
   const magnify = zoom ? 1.5 : 1;
   const paper = base?.w ?? 1;
@@ -385,7 +387,7 @@ export default function PdfPage({
   const onMarked = useCallback(
     (found: HTMLElement | null | undefined) => {
       if (found === undefined) return setState("loading");
-      setState(quotes.length && !found ? "missing" : "ok");
+      setState(marked.length && !found ? "missing" : "ok");
       if (picker) quoteX.current = undefined;
       if (!found || (!picker && opened.current)) return;
       if (!picker) {
@@ -401,7 +403,7 @@ export default function PdfPage({
         if (!picker && (zoom || panel)) view.current.scrollLeft = quoteLeft(sheet, quoteX.current);
       }
     },
-    [quotes.length, zoom, picker, panel],
+    [marked.length, zoom, picker, panel],
   );
 
   const onScroll = () => {
@@ -448,8 +450,9 @@ export default function PdfPage({
       data-original={original || undefined}
       data-full={full || undefined}
       data-empty={state === "error" || undefined}
+      data-selecting={held ? true : undefined}
     >
-      {state === "missing" && current === target && !onOpen && (
+      {state === "missing" && current === target && !onOpen && !held && (
         <p className="pdf__note">{t("page.quote_none")}</p>
       )}
       {state === "error" && (
@@ -529,18 +532,7 @@ export default function PdfPage({
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью в слое текста; с клавиатуры цитата вводится полем рядом */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: с клавиатуры документ открывает его название над страницей */}
-        <div
-          className="pdf__page"
-          onClick={onOpen && press}
-          onMouseUp={() => {
-            if (!onSelectText) return;
-            const sel = picked(view.current, window.getSelection());
-            if (!sel || !view.current) return;
-            const selector = `[data-page="${sel.page}"] .textLayer span:not(.markedContent)`;
-            const spans = [...view.current.querySelectorAll(selector)].map((span) => span.textContent ?? "");
-            onSelectText(sel.text, sel.page, spans);
-          }}
-        >
+        <div className="pdf__page" onClick={onOpen && press}>
           {doc &&
             base &&
             Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
@@ -554,7 +546,7 @@ export default function PdfPage({
                 size={layout.sizes.get(n) ?? base}
                 onSize={onSize}
                 root={root}
-                quotes={n === target ? quotes : []}
+                quotes={n === target ? marked : []}
                 onText={onText}
                 onMarked={n === target ? onMarked : undefined}
               />

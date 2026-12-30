@@ -2,7 +2,7 @@
 // pressing it hands the quote and the page of the file to the page that shows the PDF. The page is the sheet the
 // selection starts on (data-page of the sheet); a selection across two pages counts from its first page.
 import { Button } from "@heroui/react";
-import { type RefObject, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "../documents/i18n/load";
 
@@ -21,6 +21,79 @@ export function picked(root: HTMLElement | null, sel: Selection | null): Picked 
   if (!text || !sheet || !root.contains(sheet)) return null;
   const page = Number(sheet.dataset.page);
   return Number.isInteger(page) && page > 0 ? { text, page } : null;
+}
+
+type Marks = { target: number; quotes: string[] };
+
+/** В выборе источника текст попадает в поле сразу. Пока за ручку тянут, оставляем прежние узлы
+ * слоя текста на месте: оборачивание слова в mark оборвало бы выделение браузера. */
+export function usePickerSelection(
+  root: HTMLElement | null,
+  onSelect: ((text: string, page: number, spans: string[]) => void) | undefined,
+  marks: Marks,
+) {
+  const [held, setHeld] = useState<Marks>();
+  const latest = useRef({ onSelect, marks });
+  latest.current = { onSelect, marks };
+  const enabled = !!onSelect;
+  useEffect(() => {
+    if (!root || !enabled) return;
+    let touch = false;
+    let last: Picked | null = null;
+    const read = () => {
+      const sel = window.getSelection();
+      const inside = sel?.rangeCount && root.contains(sel.getRangeAt(0).commonAncestorContainer);
+      const got = inside ? picked(root, sel) : null;
+      if (!got) {
+        last = null;
+        setHeld(undefined);
+        return;
+      }
+      if (last?.page === got.page && last.text === got.text) return;
+      last = got;
+      const { marks, onSelect } = latest.current;
+      if (touch) setHeld((before) => before ?? marks);
+      const selector = `[data-page="${got.page}"] .textLayer span:not(.markedContent)`;
+      const spans = [...root.querySelectorAll(selector)].map((span) => span.textContent ?? "");
+      onSelect?.(got.text, got.page, spans);
+    };
+    const start = () => {
+      touch = true;
+    };
+    const end = () => {
+      touch = true;
+      read();
+    };
+    const pointer = (e: PointerEvent) => {
+      touch = e.pointerType === "touch";
+    };
+    const change = () => {
+      // Маркеры ОС могут изменить границу без нового touchend на странице.
+      if (touch || window.getSelection()?.isCollapsed) read();
+    };
+    const leave = (e: FocusEvent) => {
+      if (root.contains(e.target as Node)) return;
+      touch = false;
+      setHeld(undefined);
+    };
+    root.addEventListener("pointerdown", pointer);
+    root.addEventListener("touchstart", start);
+    root.addEventListener("touchend", end);
+    root.addEventListener("mouseup", read);
+    root.addEventListener("keyup", read);
+    document.addEventListener("selectionchange", change);
+    document.addEventListener("focusin", leave);
+    return () => {
+      root.removeEventListener("pointerdown", pointer);
+      root.removeEventListener("touchstart", start);
+      root.removeEventListener("touchend", end);
+      root.removeEventListener("mouseup", read);
+      root.removeEventListener("keyup", read);
+      document.removeEventListener("selectionchange", change);
+      document.removeEventListener("focusin", leave);
+    };
+  }, [root, enabled]);
+  return held;
 }
 
 export function Selection({
