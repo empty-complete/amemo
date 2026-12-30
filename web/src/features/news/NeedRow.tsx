@@ -199,7 +199,7 @@ export function NeedRow({
   const [again, setAgain] = useState("");
   const [aim, setAim] = useState<"copy" | "back">();
   const box = useRef<HTMLLIElement>(null);
-  const reading = useReading(row, visit, box, guard, retry);
+  const reading = useReading(row, visit, box, retry);
   const { doc, inDocument } = reading;
   const first = left[0] ?? items[0] ?? row;
   const view = group && left.length ? { ...row, items: left, n: left.length } : row;
@@ -276,7 +276,7 @@ export function NeedRow({
   const citedValues = !inside && !group && v.facts.some((fact) => fact.as === "value" && fact.place);
   useLayoutEffect(() => {
     // Keep the row still during the press, but a failed retry must not pin the phone layout on a wide sheet.
-    if ((!citedValues && !reading.revised) || !guard.error) return;
+    if (!reading.revised && !(citedValues && guard.error)) return;
     box.current?.style.removeProperty("--question");
     box.current?.style.removeProperty("--facts");
     box.current?.style.removeProperty("min-height");
@@ -332,6 +332,7 @@ export function NeedRow({
     void guard.run(
       action,
       async (signal) => {
+        reading.reviewed();
         lock();
         if (kind === "backup") {
           setAgain("");
@@ -379,10 +380,11 @@ export function NeedRow({
   const repeated = open && failedChildren > 0 && guard.error === "news.failed";
   const error =
     (retry && t("news.refreshFailed")) ||
+    (reading.revised && t(reading.revised)) ||
     again ||
     (guard.error && !visit.checking.has(key) && !repeated && t(guard.error)) ||
     (save.error && dialog ? t("news.failed") : "");
-  const separate = citedValues || reading.revised || retry;
+  const separate = citedValues || !!reading.revised || retry;
   let facts = v.facts;
   if (shownField) {
     const { fields, value } = values(row, "edit");
@@ -436,7 +438,7 @@ export function NeedRow({
             key={action}
             label={guard.wheel && kind === "accepted" ? t("news.connecting") : label}
             name={`${label}, ${full || question}`}
-            busy={guard.wheel === action && kind !== "accepted"}
+            busy={!reading.revised && guard.wheel === action && kind !== "accepted"}
             // a stop is for good: alone, it has only the key it has beside another button (NewsPage)
             keys={footer ? undefined : buttons.length === 1 && action !== "left" ? "1 2" : String(i + 1)}
             className={inside ? "news-word" : "news-btn"}

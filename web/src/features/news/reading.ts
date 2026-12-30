@@ -1,6 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { useDocumentFooter } from "./Document";
-import type { useGuard } from "./guard";
 import { type Need, type Place, values } from "./kinds";
 import { isValueQuestion, mark, type Visit } from "./state";
 
@@ -24,10 +23,11 @@ export function useReading(
   row: Need | undefined,
   visit: Visit,
   root: RefObject<HTMLElement | null>,
-  { error, setError }: ReturnType<typeof useGuard>,
   retry: boolean,
 ) {
   const [opened, set] = useState<Reading>();
+  // A late failure belongs to the submitted key. Only a fresh choice acknowledges its replacement.
+  const [change, setChange] = useState<{ key: string; message: string }>();
   const key = row?.key;
   const previous = useRef(key);
   const reading = row && opened && visit.reading === opened.key ? opened : undefined;
@@ -37,7 +37,7 @@ export function useReading(
       ? { ...reading, place: live.place, ref: live.ref }
       : undefined;
   const inDocument = useDocumentFooter(!!doc);
-  const revised = ["news.revised", "news.sourceChanged", "news.sourceGone"].includes(error);
+  const revised = change && change.key === key ? change.message : "";
   const wasRetry = useRef(false);
   const focus = useRef(false);
   useLayoutEffect(() => {
@@ -49,10 +49,8 @@ export function useReading(
       const lost = live?.place ? "news.sourceChanged" : "news.sourceGone";
       const message = reading && !doc ? lost : "news.revised";
       if (reading && !doc) set(undefined);
-      if (message !== error) {
-        setError(message);
-        return;
-      }
+      setChange({ key: row.key, message });
+      return;
     }
     if (retry !== wasRetry.current) focus.current = true;
     wasRetry.current = retry;
@@ -81,5 +79,8 @@ export function useReading(
     if (doc?.by.isConnected) doc.by.focus();
     else root.current?.querySelector<HTMLElement>(".need-error, .need-title, h1")?.focus();
   };
-  return { doc, inDocument, revised, open, close, clear: () => set(undefined) };
+  const reviewed = () => {
+    if (revised) setChange(undefined);
+  };
+  return { doc, inDocument, revised, reviewed, open, close, clear: () => set(undefined) };
 }

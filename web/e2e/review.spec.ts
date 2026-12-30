@@ -20,14 +20,21 @@ async function renameInNeeds(page: Page, before: string, after: string) {
   );
 }
 
-type WithAnswers = typeof window & { sentAnswers: { key: string; answer: string }[] };
+type WithAnswers = typeof window & {
+  sentAnswers: { key: string; answer: string }[];
+  refuseAnswer: () => void;
+  reread: boolean;
+};
 
-// Only this test's GET changes after the refusal. All other questions and scenes use the original mock.
-async function reviseValues(page: Page, outcome: "replaced" | "unavailable" | "gone") {
+// Only this test's GET changes after the first press, even if its POST is still pending.
+async function reviseValues(page: Page, outcome: "replaced" | "late" | "unavailable" | "gone") {
+  if (outcome === "late") await page.clock.install();
   await page.addInitScript((outcome) => {
     const fetch = window.fetch;
     const posts: WithAnswers["sentAnswers"] = [];
-    (window as WithAnswers).sentAnswers = posts;
+    const state = window as WithAnswers;
+    state.sentAnswers = posts;
+    let refused = false;
     let failed = false;
     window.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -38,8 +45,14 @@ async function reviseValues(page: Page, outcome: "replaced" | "unavailable" | "g
         const key = path.slice("/api/v1/needs/".length);
         posts.push({ key, answer });
         if (key.endsWith(".22222222")) return Response.json({ undo: "new-answer" });
+        if (outcome === "late")
+          await new Promise<void>((resolve) => {
+            state.refuseAnswer = resolve;
+          });
+        refused = true;
         return Response.json({ code: "changed" }, { status: 409 });
       }
+      const afterRefusal = refused;
       const response = await fetch(input, init);
       if (path !== "/api/v1/needs" || !response.ok) return response;
       const data: S["Needs"] = await response.json();
@@ -61,6 +74,7 @@ async function reviseValues(page: Page, outcome: "replaced" | "unavailable" | "g
         right.value.amount = 19;
         sides.reverse();
         row.refs.reverse();
+        if (afterRefusal) state.reread = true;
       }
       return Response.json(data);
     };
@@ -349,7 +363,7 @@ test("a failed answer keeps the facts and height of a row and its open group", a
 });
 
 for (const comparison of [false, true]) {
-  for (const outcome of ["replaced", "unavailable", "gone"] as const) {
+  for (const outcome of ["replaced", "late", "unavailable", "gone"] as const) {
     test(`changed question in the ${comparison ? "comparison" : "list"} is ${outcome}`, async ({ page }) => {
       const posts = await reviseValues(page, outcome);
       await page.setViewportSize({ width: comparison ? 390 : 360, height: 844 });
@@ -389,6 +403,21 @@ for (const comparison of [false, true]) {
         return;
       }
       const alert = footer.getByRole("alert");
+      const warning = "Вопрос изменился. Сверьте значения заново.";
+      const question = "Скорость ветра: 19 м/с или 18 м/с?";
+      const choices = comparison ? ["18 м/с"] : ["19 м/с", "18 м/с"];
+      if (outcome === "late") {
+        await expect.poll(posts).toEqual([first]);
+        // Returning to a stale tab triggers an independent GET before the 15 s answer timeout.
+        await page.clock.fastForward(5_100);
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(alert).toHaveText(warning);
+        await expect(alert).toBeFocused();
+        await expect(footer.locator("strong")).toHaveText(question);
+        await expect(buttons).toHaveText(choices);
+        await page.evaluate(() => (window as WithAnswers).refuseAnswer());
+        await expect.poll(() => page.evaluate(() => (window as WithAnswers).reread)).toBe(true);
+      }
       if (outcome === "unavailable") {
         await expect(alert).toHaveText("Не удалось обновить вопрос");
         await expect(buttons).toHaveText(["Повторить"]);
@@ -396,11 +425,12 @@ for (const comparison of [false, true]) {
         await expect(pager).toHaveText("Стр. 13 из 36");
         await press("Enter");
       }
-      await expect(alert).toHaveText("Вопрос изменился. Сверьте значения заново.");
+      await expect(alert).toHaveText(warning);
+      await page.waitForTimeout(450); // the old press is no longer held by guard.ts
       await expect(alert).toBeFocused();
       await expectReadable(alert);
-      await expect(footer.locator("strong")).toHaveText("Скорость ветра: 19 м/с или 18 м/с?");
-      await expect(buttons).toHaveText(comparison ? ["18 м/с"] : ["19 м/с", "18 м/с"]);
+      await expect(footer.locator("strong")).toHaveText(question);
+      await expect(buttons).toHaveText(choices);
       await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
       await expect(pager).toHaveText("Стр. 13 из 36");
       if (comparison) await expect(sheet.locator(".news-value > strong")).toHaveText([/^19\s/, /^18\s/]);
@@ -408,7 +438,6 @@ for (const comparison of [false, true]) {
         await expect(row).toHaveAttribute("data-question", next);
         await expect(row.locator(".need-fact > [data-name]")).toHaveText([/^19\s/, /^18\s/]);
       }
-      await page.waitForTimeout(450); // the old press is no longer held by guard.ts
       await press("Enter");
       expect(await posts()).toEqual([first]);
       await press("Tab");
@@ -417,6 +446,7 @@ for (const comparison of [false, true]) {
       await press("Enter");
       await expect(panel).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Отменить" })).toBeFocused();
+      await expect(page.locator(".news-page .need-error")).toHaveCount(0);
       expect(await posts()).toEqual([first, { key: next, answer: comparison ? ref : "right" }]);
     });
   }

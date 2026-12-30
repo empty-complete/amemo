@@ -73,7 +73,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const [last, setLast] = useState("");
   const root = useRef<HTMLElement>(null);
   const retry = !!row && list.isError && visit.checking.has(row.key);
-  const reading = useReading(row, visit, root, guard, retry);
+  const reading = useReading(row, visit, root, retry);
   const { doc, inDocument, revised } = reading;
   const said = row && visit.answers[row.key];
   const missing = [gone, ...visit.checking.keys()].some((key) => key && mark(key) === mark(item));
@@ -100,15 +100,17 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const question = property.label || property.code;
   const error =
     (retry && t("news.refreshFailed")) ||
+    (revised && t(revised)) ||
     (guard.error && !visit.checking.has(row.key) && t(guard.error)) ||
     "";
-  const notice = revised || retry;
+  const notice = !!revised || retry;
   const documentError = inDocument && (notice || last === doc?.ref);
   const picked = said?.action;
   const selected = picked === "left" ? sides[0]?.ref : picked === "right" ? sides[1]?.ref : picked;
   const all = t(sides.length === 2 ? "news.both" : "news.all");
   const act = (action: Action) =>
     void guard.run(action, async (signal) => {
+      reading.reviewed();
       setLast(action === "undo" ? (selected ?? "") : action);
       setAttempt(row.key);
       if (action !== "undo") {
@@ -144,7 +146,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
           <Word
             label={label}
             className="news-btn"
-            busy={guard.wheel === key}
+            busy={!revised && guard.wheel === key}
             onClick={() => act(key as Action)}
           />
         )}
