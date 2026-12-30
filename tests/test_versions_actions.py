@@ -300,6 +300,22 @@ def test_different_records_are_never_shown_as_versions(kb):
     assert view.record_versions(kb, mine, agent=PERSON)["other"]["state"] == "newer"
 
 
+@pytest.mark.parametrize("status", store.RETIRED)
+def test_equal_retired_cloud_copies_leave_both_summary_counts_in_sql_and_in_facts(kb, status):
+    lab, _, plain = mine_and_twin(kb)
+    mine = write(kb, note("Проверка"))
+    other = twin(kb, mine, lab, note("Проверка", confidence=0.5))  # equal keys, different hashes
+    same, rest = store.crystal_pairs_split(kb, lab)
+    assert same == 1 and [p.mine for p in rest] == [mine]
+    live = store.summary(kb, lab)
+    assert live["total"] == live["shared"] == live["counts"]["same"] == 2
+    kb.execute("UPDATE atom SET status = %s WHERE id = ANY(%s)", (status, [plain, other]))
+    retired = store.summary(kb, lab)
+    assert retired["total"] == retired["shared"] == 0 and not any(retired["counts"].values())
+    assert store.shown(kb, lab, retired["stamp"]).heads == {}
+    assert store.row_of(store.record_facts(kb, mine)[0]) is None
+
+
 def test_pair_equal_pairs_equal_records_and_is_undone(kb):
     lab = cloud_crystal(kb)
     mine = write(kb, note("Одинаковая запись"))

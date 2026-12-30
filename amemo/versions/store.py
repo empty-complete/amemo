@@ -1398,8 +1398,10 @@ _PLAIN = (
     "  AND r.review_state <> 'declined' ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC), "
     "last AS (SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision FROM version_answer va "
     "  WHERE va.pair IN (SELECT id FROM p) AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC), "
-    f"plain AS (SELECT p.id, {records.library_row_sql('a')} AS is_record "
+    f"plain AS (SELECT p.id, (b.crystal = %(c)s AND {records.in_use_sql('b')} "
+    f"  AND {records.library_row_sql('a')} AND {records.library_row_sql('b')}) AS is_record "
     "  FROM p JOIN atom a ON a.id = p.mine JOIN crystal cr ON cr.id = a.crystal "
+    "  JOIN atom b ON b.id = p.cloud "
     "  JOIN cur co ON co.atom_id = p.mine "
     "  JOIN cur cc ON cc.atom_id = p.cloud LEFT JOIN last l ON l.pair = p.id "
     f"  WHERE a.status <> ALL(%(retired)s) AND {PERSONAL_CRYSTAL} AND co.content_hash = cc.content_hash "
@@ -1413,7 +1415,7 @@ _MINE_HOME = ("EXISTS (SELECT 1 FROM atom a JOIN crystal cr ON cr.id = a.crystal
 def crystal_pairs_split(conn: psycopg.Connection, crystal: uuid.UUID) -> tuple[int, list[Pair]]:
     """The number of plainly equal record pairs and the other pairs that need facts()."""
     params = {"c": crystal, "retired": list(RETIRED)}
-    # Equal cards stay in plain so they do not go through facts(), but only library records count.
+    # Equal cards and equal retired cloud copies need no facts(), but only live library records count.
     rows = conn.execute(
         _PLAIN + f", rest AS (SELECT {PAIR_COLUMNS} FROM version_pair v WHERE crystal = %(c)s "
         f"AND NOT EXISTS (SELECT 1 FROM plain WHERE plain.id = v.id) AND {_MINE_HOME}) "
@@ -1466,7 +1468,8 @@ def row_of(f: PairFacts) -> str | None:
     if s.quiet:
         return "kept"
     if s.kind == state.Kind.SAME:
-        return "same"
+        # Equal keys win over CLOUD_RETIRED in the state machine. Only live copies count as matches.
+        return "same" if f.cloud is not None and f.cloud.status in LIVE else None
     if s.kind == state.Kind.CLOUD_NEWER:
         # the cloud side alone changed, and only in sets (a tag added there): one line «Разные только теги» and one
         # click for it, not «Обновить»
@@ -1547,11 +1550,13 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
     for f in items:
         if f.pair.id in card_pairs:
             continue
-        if f.pair.different is None and f.cloud is not None:
-            shared += 1
         row = row_of(f)
         if row:
             counts[row] += 1
+            # A changed retired copy still needs a look, but is no longer in the cloud total.
+            if f.cloud is not None and f.cloud.crystal == cid and f.cloud.status in LIVE \
+                    and not card_sync.is_card(f.cloud.payload):
+                shared += 1
     documents = card_sync.summary(conn, cid)
     counts["equal"] = len(equal_candidates(conn, cid))
     total = conn.execute(f"SELECT count(*) FROM atom a WHERE a.crystal = %s AND {records.in_use_sql('a')} "

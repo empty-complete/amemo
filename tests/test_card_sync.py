@@ -185,6 +185,21 @@ def test_summary_counts_shared_records_separately_from_equal_and_changed_cards(k
     assert store.shown(kb, lab, apart["stamp"]).heads == {}
 
 
+@pytest.mark.parametrize("cloud_card", [False, True])
+def test_a_document_card_on_either_side_is_not_a_shared_library_record(kb, cloud_card):
+    from amemo.versions import store
+    from versions_support import cloud_crystal, twin, write
+
+    lab = cloud_crystal(kb)
+    document = {"kind": "document", "label": {"en": "Wind"}}
+    mine = write(kb, document if cloud_card else card())
+    twin(kb, mine, lab, card() if cloud_card else document)
+    summary = store.summary(kb, lab)
+    assert summary["total"] == (0 if cloud_card else 1)
+    assert summary["shared"] == summary["counts"]["same"] == 0
+    assert store.shown(kb, lab, summary["stamp"]).heads == {}
+
+
 def test_the_preview_of_sending_a_version_takes_no_home_field_of_the_cloud_card_for_a_removal(kb):
     """The cloud card has an abstract, my version leaves without one: a server with card_home keeps it, so it is
     neither a place to decide nor a change of the main text."""

@@ -306,6 +306,26 @@ def test_a_bulk_run_has_its_total_at_the_click_and_stays_readable_until_its_undo
 
 # --- decision 15: a cloud row that is itself newer gets no mark; a withdrawn cloud line says so ---
 
+@pytest.mark.parametrize("retire_cloud", [False, True])
+def test_only_a_changed_retired_cloud_copy_still_needs_a_look(app, kb, retire_cloud):
+    lab, mine, cloud = pair(kb)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Облачная правка"}})
+    path = f"/crystals/{lab}/versions"
+    live = get(app, path)
+    assert live["total"] == live["shared"] == live["counts"]["newer"] == 1
+    pair_id = str(store.pairs_of(kb, mine)[0].id)
+    assert set(store.shown(kb, lab, live["stamp"]).heads) == {pair_id}
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (cloud if retire_cloud else mine,))
+    retired = get(app, path)
+    assert retired["total"] == (0 if retire_cloud else 1) and retired["shared"] == 0
+    assert {k: v for k, v in retired["counts"].items() if v} == ({"look": 1} if retire_cloud else {})
+    assert store.shown(kb, lab, retired["stamp"]).heads == {}
+    assert set(store.shown(kb, lab, live["stamp"]).heads) == {pair_id}
+    page = get(app, "/records", crystal=str(lab), versions="look")
+    assert [r["ref"] for r in page["items"]] == ([ref(mine)] if retire_cloud else [])
+    assert get(app, "/records", crystal=str(lab), versions="newer")["items"] == []
+
+
 def test_a_cloud_row_that_is_newer_has_no_mark_and_a_retired_cloud_line_says_so(app, kb):
     lab, mine, cloud = pair(kb)
     cloud_edit(kb, cloud, {"summary_plain": {"ru": "Облачная правка"}})
