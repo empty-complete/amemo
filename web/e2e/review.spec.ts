@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { MOCK_APP, stillProfile } from "./russian-profile";
 
@@ -21,22 +22,24 @@ async function renameInNeeds(page: Page, before: string, after: string) {
 async function expectReadable(label: Locator) {
   // IntersectionObserver sees clipping by ancestors. The text must also fit inside its own box.
   await expect(label).toBeInViewport({ ratio: 0.99 });
-  expect(
-    await label.evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const text = range.getBoundingClientRect();
-      const box = el.getBoundingClientRect();
-      return (
-        text.width > 0 &&
-        text.height > 0 &&
-        text.left >= box.left - 1 &&
-        text.right <= box.right + 1 &&
-        text.top >= box.top - 1 &&
-        text.bottom <= box.bottom + 1
-      );
-    }),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      label.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return (
+          text.width > 0 &&
+          text.height > 0 &&
+          text.left >= box.left - 1 &&
+          text.right <= box.right + 1 &&
+          text.top >= box.top - 1 &&
+          text.bottom <= box.bottom + 1
+        );
+      }),
+    )
+    .toBe(true);
 }
 
 async function expectRefusal(page: Page, key: string | null, button: Locator, answer: string) {
@@ -615,11 +618,14 @@ for (const brief of [false, true]) {
     const name = brief ? `${word} приложение` : word;
     await renameInNeeds(page, "Паспорт канатной дороги", name);
     await page.goto(brief ? "./news?needs=crowded" : "./news?needs=two_values");
-    const cite = page.locator(brief ? ".news-cite[data-brief]" : ".news-cite");
+    const selector = brief ? ".news-cite[data-brief]" : ".news-cite";
+    const cite = page.locator(selector);
     const number = brief ? "стр. 33" : "стр. 12";
+    let narrow = 0;
     for (const width of [360, 390, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await cite.scrollIntoViewIfNeeded();
+      await page.evaluate(async () => void (await document.fonts.ready));
       await expect(cite).toHaveAccessibleName(`${name}${brief ? "," : ""} ${number}`);
       const pageNumber = cite.locator(".news-page-number");
       await expect(pageNumber).toHaveText(number);
@@ -632,11 +638,41 @@ for (const brief of [false, true]) {
       }
       const shown = cite.locator(".news-fit[data-cut] > :last-child");
       await expect(shown).toHaveText(/^SP_.+[^.\s…]…,$/);
+      // The old cut can still fit after widening. Wait until even the next letter would not fit.
+      await expect
+        .poll(() =>
+          shown.evaluate((el) => {
+            const room = el.parentElement;
+            const original = el.previousElementSibling?.firstChild;
+            const ending = el.lastElementChild;
+            if (!room || !original?.textContent || !ending) return false;
+            const length = (el.textContent ?? "").slice(0, -2).length;
+            const next = original.textContent.slice(length).search(/[^.]/);
+            if (next < 0) return false;
+            const range = document.createRange();
+            range.setStart(original, 0);
+            range.setEnd(original, length + next + 1);
+            const longer = range.getBoundingClientRect().width + ending.getBoundingClientRect().width;
+            const available = room.getBoundingClientRect().width;
+            return el.getBoundingClientRect().width <= available + 1 && longer > available;
+          }),
+        )
+        .toBe(true);
       await expectReadable(shown);
       const ending = shown.locator("span");
       await expect(ending).toHaveText("…,");
       await expectReadable(ending);
-      expect(word.startsWith((await shown.innerText()).slice(0, -2))).toBe(true);
+      const prefix = (await shown.innerText()).slice(0, -2);
+      expect(word.startsWith(prefix)).toBe(true);
+      if (width === 360) {
+        narrow = prefix.length;
+        const audit = await new AxeBuilder({ page })
+          .include(selector)
+          .withRules(["label-content-name-mismatch"])
+          .analyze();
+        expect(audit.violations).toEqual([]);
+      }
+      if (width === 390) expect(prefix.length).toBeGreaterThan(narrow);
     }
   });
 }

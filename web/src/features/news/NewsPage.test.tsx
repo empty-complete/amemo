@@ -125,6 +125,21 @@ test("a web citation and its open document use the address when there is no titl
   expect(within(panel).getByText(url)).toBeVisible();
 });
 
+test.each([1, 2])("the first page is named only for a multi-page source (%i pages)", async (pages) => {
+  needsMock.show("refuted");
+  const row = needsMock.rows[0] as Need;
+  row.place = { object: "obj:manual", title: null, version: 1, page: 1, quote: null };
+  server.use(
+    http.get("/api/v1/objects/manual", () =>
+      HttpResponse.json({ id: "manual", kind: "file", original_name: "Схема.pdf", pages, versions: [] }),
+    ),
+  );
+  await renderWithApp(<NewsPage />);
+  // The name and the page count come from the same response.
+  const name = pages === 1 ? "Схема.pdf" : "Схема.pdf стр. 1";
+  expect(await screen.findByRole("button", { name })).toBeVisible();
+});
+
 test("questions answered together can be undone separately, an earlier choice stands", () => {
   needsMock.show("import");
   const visit = new Visit();
