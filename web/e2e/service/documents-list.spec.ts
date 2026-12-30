@@ -160,6 +160,8 @@ async function openLibrary(page: Page, locale: string, theme: "light" | "dark") 
       zotero: trash ? { library: "user", item: "A1234567", trash: true } : null,
     };
   });
+  await page.route("**/api/v1/documents/jobs", (route) => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/v1/zotero", (route) => route.fulfill({ json: { enabled: false } }));
   await page.route("**/api/v1/documents/care", (route) =>
     route.fulfill({
       json: {
@@ -295,6 +297,13 @@ test.describe("document list on a touch screen", () => {
         await input.fill("978-0-00-000000-2");
         await expect(input).toHaveValue("978-0-00-000000-2");
         await expect(input).toBeInViewport({ ratio: 1 });
+        const dialog = page.getByRole("dialog").last();
+        await dialog.locator(".settings__label .infotip__btn").tap();
+        const hint = dialog.getByRole("tooltip");
+        await expect(hint).toBeVisible();
+        await expect(hint).toContainText("arXiv");
+        const notice = ru ? "В сеть уйдёт только этот номер." : "Only this number goes online.";
+        await expect(hint).toContainText(notice);
         expect(requests).toEqual([]);
       });
 
