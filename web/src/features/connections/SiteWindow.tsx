@@ -15,6 +15,7 @@ import {
   startCloud,
   stopCloud,
 } from "../cloud/api";
+import { remark } from "../write/submitQueue";
 import { Code, Give, useChoices } from "./Ask";
 import { useApps } from "./apps";
 import { copy, copyLink, openPage } from "./clipboard";
@@ -24,6 +25,9 @@ import { appOfSite, siteOf } from "./view";
 import { visit } from "./visit";
 
 type Trouble = { bad: string; why?: string };
+
+// × keeps the attempt alive. Cancel or a newer attempt may come from a reopened window.
+let chatGPTAttempt: symbol | undefined;
 
 export function SiteWindow({ site, onClose }: { site: string | null; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -38,6 +42,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const guard = useChoices(onClose);
 
   const cancel = () => {
+    if (gpt) chatGPTAttempt = undefined;
     onClose();
     if (site) {
       visit.stopWaiting(site);
@@ -65,33 +70,52 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const copyFailed = trouble === "copy";
 
   const add = async () => {
+    const attempt = Symbol();
+    if (gpt) chatGPTAttempt = attempt;
+    const current = () => !gpt || chatGPTAttempt === attempt;
     if (!copyFailed) setTrouble(null);
     setBusy(true);
     try {
-      const now = addressReady(cloud) ? cloud : put(await startCloud());
+      const now = addressReady(cloud) ? cloud : await startCloud();
+      if (!current()) return;
+      if (now !== cloud) put(now);
       if (!addressReady(now)) {
         const { key, port } = whyClosed(now);
         setTrouble({ bad: t("apps.site.no_address"), why: t(key, { port }) });
         return;
       }
       const url = now.connector_url ?? "";
-      // the address is copied before the page of the site takes the focus: a page without it may not write there
+      // The write cannot be undone. Check the attempt before even announcing success.
       if (gpt) {
-        if (!(await copy(url, t("apps.said.address"), () => setTrouble("copy")))) return;
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch {
+          if (current()) setTrouble("copy");
+          return;
+        }
+        if (!current()) return;
+        remark(t("apps.said.address"));
         setTrouble(null);
       }
       openPage(gpt ? CHATGPT_PAGE : claudeLink(url));
-      const open = put(await openCloudWindow());
+      const open = await openCloudWindow();
+      // The service may already have opened its shared window. Never revive a cancelled site's wait.
+      if (!current()) return;
+      put(open);
       if (site && open.window_until) visit.wait(site, Date.parse(open.window_until));
     } catch (e) {
-      setTrouble({ bad: errorText(e, t("region.offline")) });
+      if (current()) setTrouble({ bad: errorText(e, t("region.offline")) });
     } finally {
-      setBusy(false);
+      if (current()) {
+        if (gpt) chatGPTAttempt = undefined;
+        setBusy(false);
+      }
     }
   };
 
   const close = (open: boolean) => !open && guard.close();
   const refuse = () => {
+    if (gpt) chatGPTAttempt = undefined;
     onClose();
     if (request) void deeds.refuse(request);
   };
