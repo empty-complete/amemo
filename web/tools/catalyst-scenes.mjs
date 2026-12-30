@@ -1102,19 +1102,30 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await walk(() => page.waitForTimeout(500));
       await page.route("**/api/v1/**", (route) => route.abort());
       await win(page).locator(".setlost").waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(500);
-      // On a phone the first group can be missing from the capture even after the rows have faded.
-      // Give the settings body a frame to repaint one pixel away, then restore its position.
-      if (phone) {
-        const body = win(page).locator(".setview__body");
-        await body.evaluate(async (el) => {
-          const top = el.scrollTop;
-          el.scrollTop = top + 1;
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          el.scrollTop = top;
-        });
-      }
-      await usual(page, "catalyst-main-offline");
+      await atWidths(page, phone, async (width) => {
+        // Inert controls have no accessible role. Read the label and the face of each list on the page.
+        for (const [key, value] of [
+          ["who", CLAUDE.name],
+          ["model", MODELS.claude[0].label],
+          ["account", CLAUDE.account.label],
+        ]) {
+          const label = t(`keeper.${key}`);
+          const shown = await row(page, label).evaluate((el) => {
+            const group = el.closest(".setgroup__rows");
+            if (!group?.closest(".setview__rows[inert]")) return false;
+            const opacity = Number(getComputedStyle(group).opacity) * Number(getComputedStyle(el).opacity);
+            const visible = (part) => {
+              const node = el.querySelector(part);
+              if (!node?.checkVisibility({ opacityProperty: true })) return null;
+              const box = node.getBoundingClientRect();
+              return box.top >= 0 && box.bottom <= innerHeight && node.textContent.trim();
+            };
+            return opacity === 0.5 && visible(".settings__label") && visible(".uisel__value");
+          });
+          if (shown !== value) throw new Error(`Не видна приглушённая строка «${label}» под inert`);
+        }
+        await shot(page, "catalyst-main-offline" + width);
+      });
       await walk((id) => shot(page, `catalyst-${id}-offline`));
     },
     // his card over the talk: an offer and both ends of it, the new defaults, the week that is nearly gone, two at once

@@ -405,6 +405,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
           ) : (
             <Select
               label={t("keeper.who")}
+              className="catalyst__who"
               line
               value={provider?.id ?? OTHER}
               disabled={managed && !own.open}

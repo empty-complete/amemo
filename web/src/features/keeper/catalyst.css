@@ -12,6 +12,15 @@
 .catalyst__me + .setgroup {
   margin-top: var(--s-2xs);
 }
+/* On a phone the three stacked selects can disappear when faded as a single layer. */
+@container settings (max-width: 29.99rem) {
+  .setview__page[data-lost] .setgroup__rows:has(.catalyst__who) {
+    opacity: 1;
+    > .settings__row {
+      opacity: 0.5;
+    }
+  }
+}
 
 .setvalue:has(> .setwait > code) {
   white-space: normal;
