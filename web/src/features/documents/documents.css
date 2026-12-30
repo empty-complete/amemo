@@ -71,7 +71,8 @@
 /* StepMenu renders in a portal. Scope the sizing to the key of the Add document item. */
 .palette.stepmenu:has(.stepmenu__row[data-key="docs-add-link"]) {
   width: max-content;
-  max-width: calc(100vw - 2 * var(--s-md));
+  /* At the right of + sit the gap, the 32px More button and the two page insets. Keep one inset left. */
+  max-width: calc(100vw - 3 * var(--s-md) - var(--s-xs) - 32px);
 }
 .stepmenu__row[data-key="docs-add-link"] .palette__label {
   flex-basis: auto;
@@ -486,6 +487,7 @@
     display: block;
     min-width: 0;
     max-width: 100%;
+    padding-block: var(--s-2xs);
   }
   .docs-filters__small .uisel__field {
     height: auto;
