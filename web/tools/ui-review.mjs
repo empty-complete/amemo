@@ -1408,6 +1408,7 @@ async function fakeTeam(
         ? fakeIds.has(u.searchParams.get("crystal") ?? "")
         : false,
     (route) => {
+      if ("x-amemo-agent" in route.request().headers()) return route.fallback();
       const url = new URL(route.request().url());
       url.searchParams.delete("crystal");
       return route.fallback({ url: url.toString() });
@@ -1681,6 +1682,35 @@ const VREV = (n) => `0193b7c2-0000-7000-8000-0000000f${n.toString(16).padStart(4
 const V_LAB = { id: teamId(0), name: NAMES[0] };
 const V_FIELD = { id: teamId(1), name: NAMES[1] };
 const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOString();
+
+// Only this invented crystal needs kinds here. Wait for both reads and the member's read-only list.
+async function openTeamSummary(page) {
+  await kindsMock(page, V_LAB.id, ["decision", "deviation", "question", "note"]);
+  const read = (matches) =>
+    page.waitForResponse((r) => teamPageRead(r.request()) && matches(new URL(r.url())));
+  const show = async () => {
+    await openTeamStorage(page);
+    await page.locator(`[data-to="storage/c-${V_LAB.id}"]`).click();
+  };
+  const [kinds, vocab] = await Promise.all([
+    read(
+      (u) => u.pathname === `/api/v1/crystals/${V_LAB.id}/kinds` && u.searchParams.get("counts") === "true",
+    ),
+    read((u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === V_LAB.id),
+    show(),
+  ]);
+  expect(kinds.status()).toBe(200);
+  expect(vocab.status()).toBe(200);
+  expect((await kinds.json()).crystal).toBe(V_LAB.id);
+  expect(await vocab.json()).toContainEqual(expect.objectContaining({ code: "note" }));
+  const row = page.locator(`[data-team-crystal="${V_LAB.id}"]`);
+  const excluded = row.locator(".settings__row", { hasText: t("storage.kinds") });
+  await expect(excluded.locator(".setvalue")).toHaveText(/\S+/);
+  await expect(row.locator(".setfault")).toHaveCount(0);
+  const lines = row.getByRole("group", { name: t("versions.summary.title", { crystal: V_LAB.name }) });
+  return { row, lines };
+}
+
 const ANNA_V = { name: "Анна", others: false };
 const vnode = (id, line, n, parents, h, over = {}) => ({
   id,
@@ -3798,8 +3828,7 @@ const scenes = {
         });
       },
     );
-    const row = await openCloud(page);
-    const lines = row.getByRole("group", { name: t("versions.summary.title", { crystal: V_LAB.name }) });
+    const { row, lines } = await openTeamSummary(page);
     const more = lines.getByRole("button", { name: t("versions.summary.open") });
     await more.waitFor();
     await shot(page, "65-versions-summary-line");
@@ -6667,15 +6696,20 @@ async function kindsMock(page, crystal, allowed) {
   await page.route(
     (u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === crystal,
     async (route) => {
+      if (!teamPageRead(route.request())) return route.fallback();
       const url = new URL(route.request().url());
+      notTimed.add(url.pathname + url.search);
       url.searchParams.delete("crystal");
       await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
     },
   );
   await page.route(
     (u) => u.pathname === `/api/v1/crystals/${crystal}/kinds`,
-    (route) =>
-      json(route, {
+    (route) => {
+      if (!teamPageRead(route.request())) return route.fallback();
+      const url = new URL(route.request().url());
+      notTimed.add(url.pathname + url.search);
+      return json(route, {
         crystal,
         restricted: true,
         stored: false,
@@ -6686,7 +6720,8 @@ async function kindsMock(page, crystal, allowed) {
         upgraded_at: null,
         defaults: { allowed: ["decision", "deviation", "question", "note"], personal: ["person"] },
         counts: { decision: 14, deviation: 3, question: 6, note: 41 },
-      }),
+      });
+    },
   );
 }
 
@@ -7336,7 +7371,7 @@ const literature = await literatureScenes({
   find,
   deed,
   // the cloud crystal of the team fakes (lit-32: the summary of a cloud crystal in its row of Settings)
-  team: { fake: fakeTeam, storage: openStorage, json, crystal: V_LAB },
+  team: { fake: fakeTeam, summary: openTeamSummary, json, crystal: V_LAB },
 });
 Object.assign(scenes, literature.scenes);
 Object.assign(ONLY, literature.only);
