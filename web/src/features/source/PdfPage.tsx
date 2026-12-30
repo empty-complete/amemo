@@ -158,6 +158,11 @@ function Sheet({
       const text = new TextLayer({ textContentSource: content, container: layer, viewport });
       await Promise.all([render.promise, text.render()]);
       if (cancelled) return;
+      // На широком листе внешний scale увеличивает и округление размеров слоя до целых CSS-пикселей.
+      if (picker) {
+        layer.style.width = canvas.style.width;
+        layer.style.height = canvas.style.height;
+      }
       const els = picker
         ? [...layer.querySelectorAll<HTMLElement>("span:not(.markedContent)")]
         : (text.textDivs as HTMLElement[]);
