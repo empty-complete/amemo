@@ -45,6 +45,7 @@ test("the owner signs a new address: copy the signed text offline and retry with
   await user.click(screen.getByRole("button", { name: "Повторить" }));
   const signed = await screen.findByRole("status");
   expect(within(signed).getByText("https://new.example.org")).toBeVisible();
+  expect(signed).toHaveTextContent(`https://new.example.org ${A.done}`);
   expect(within(signed).getByText(A.done)).toHaveClass("sr-only");
   expect(signed.querySelector("svg")).toBeInTheDocument();
   expect(screen.queryByText(A.statement)).toBeNull();

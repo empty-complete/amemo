@@ -156,7 +156,7 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
             <Row
               label={
                 <span className="moved__signed" role="status">
-                  <bdi dir="ltr">{address}</bdi>
+                  <bdi dir="ltr">{address}</bdi>{" "}
                   <Icon name="check" />
                   <span className="sr-only">{t("about.done")}</span>
                 </span>
@@ -182,12 +182,7 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
             </>
           ) : (
             <div className="about__actions">
-              <Button
-                size="sm"
-                type="submit"
-                isPending={busy}
-                isDisabled={!address || (locked && !password)}
-              >
+              <Button size="sm" type="submit" isPending={busy} isDisabled={!address || (locked && !password)}>
                 {t("about.sign")}
               </Button>
             </div>
