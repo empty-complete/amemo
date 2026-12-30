@@ -117,3 +117,52 @@ test("the question about a possible file follows the last word of the title on a
     expect(gap.x).toBeLessThan(8);
   }
 });
+
+test("removed titles and merge destinations each get up to two lines on a phone", async ({ page }) => {
+  const label = "Подбор толщины защитного покрытия для конструкций в условиях Крайнего Севера";
+  const items = [
+    {
+      id: "first",
+      card: "first",
+      object: "file1",
+      label: "Прочность стекла при изгибе",
+      author: "Иванов",
+      year: "2020",
+      merged: { id: "target", label },
+    },
+    { id: "second", card: "second", object: "file2", label, author: "Ветрова", year: "2021" },
+  ];
+  await page.route("**/api/v1/documents/care", (route) =>
+    route.fulfill({
+      json: {
+        lines: [],
+        filters: { drafts: 0, proposals: 0, copy: 0, removed: items.length },
+        checked_at: null,
+        partial: false,
+        due: false,
+        jobs: [],
+      },
+    }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/v1/documents" && url.searchParams.get("filter") === "removed",
+    (route) => route.fulfill({ json: { items, cursor: null, no_card: 0 } }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./documents");
+  await page.locator(".docs-filters__small button").first().click();
+  await page.getByRole("option", { name: /Убранные/ }).click();
+  const rows = page.locator(".docs-row[data-removed]");
+  await expect(rows.locator(".docs-row__state")).toHaveText([`Вошла в «${label}»`, "Файл на месте"]);
+  await page.evaluate(async () => void (await document.fonts.ready));
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const text = rows.locator(".docs-row__label, .docs-row__state");
+    const lines = await text.evaluateAll((els) =>
+      els.map((el) => Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight))),
+    );
+    expect(lines).toEqual([2, 2, 2, 1]);
+    await expect(rows.first().locator(".docs-row__state")).toHaveCSS("-webkit-line-clamp", "2");
+    await expect(rows.last().locator(".docs-row__label")).toHaveCSS("-webkit-line-clamp", "2");
+  }
+});

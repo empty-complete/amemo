@@ -451,7 +451,12 @@
     flex-shrink: 0;
     max-width: 100%;
   }
+  .docs-row[data-removed] .docs-row__label,
   .docs-row[data-removed] .docs-row__state {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     white-space: normal;
     overflow-wrap: anywhere;
   }
