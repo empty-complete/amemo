@@ -365,10 +365,12 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   if (again) facts = facts.slice(1);
   if (code) facts = [{ text: t("news.expires", { n: minutes(until) }) }];
   if (expired) facts = [{ text: t("news.again", { host: sign?.host }) }];
+  // The two alternatives already fill the height saved by lock(), including on a second attempt.
+  const separateError = !inside && !group && facts.some((fact) => fact.as === "value" && fact.place);
   const info = (
     <Facts
       facts={facts}
-      error={error}
+      error={separateError ? "" : error}
       brief={kind === "refuted" && !values(row, "refuted").says}
       open={(value, by) => {
         visit.reading = key;
@@ -472,6 +474,11 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
             </span>,
           )}
         </h2>
+        {separateError && error && (
+          <div className="need-error" role="alert">
+            {error}
+          </div>
+        )}
         {info}
       </div>
       {actions}

@@ -1,4 +1,26 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
+
+async function expectReadable(label: Locator) {
+  // IntersectionObserver sees clipping by ancestors. The text must also fit inside its own box.
+  await expect(label).toBeInViewport({ ratio: 0.99 });
+  expect(
+    await label.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return (
+        text.width > 0 &&
+        text.height > 0 &&
+        text.left >= box.left - 1 &&
+        text.right <= box.right + 1 &&
+        text.top >= box.top - 1 &&
+        text.bottom <= box.bottom + 1
+      );
+    }),
+  ).toBe(true);
+}
 
 test("an old bookmark leads to the matching question", async ({ page }) => {
   await page.goto("./review/0194a3c0-0000-7000-8000-000000015000?needs=edit");
@@ -149,6 +171,77 @@ test("a failed answer keeps the facts and height of a row and its open group", a
   }
 });
 
+for (const lang of ["ru", "en"] as const) {
+  test.describe(`a refused value in ${lang}`, () => {
+    if (lang === "en") test.use({ locale: "en-US", storageState: stillProfile(MOCK_APP) });
+
+    for (const width of [360, 390]) {
+      test(`both values and the citation survive two refusals at ${width}`, async ({ page, isMobile }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto("./news?needs=two_values&refuse=yes");
+        const row = page.locator('[data-question^="two_values:"]');
+        const choices = row.locator(".need-actions button");
+        const facts = row.locator(".need-fact > [data-name]");
+        const cite = row.locator(".news-cite");
+        const alert = row.getByRole("alert");
+        const unit = lang === "ru" ? "м/с" : "m/s";
+        const joined = unit.replace("/", "/\u2060");
+        const number = lang === "ru" ? "стр. 12" : "p. 12";
+        const press = (x: number, y: number) =>
+          isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+        for (const answer of ["left", "right"]) {
+          if (answer === "right") await page.waitForTimeout(450); // guard.ts holds a press for 400 ms
+          const sent = page.waitForResponse(
+            (r) => r.request().method() === "POST" && r.url().includes("/api/v1/needs/"),
+          );
+          await choices.nth(answer === "left" ? 0 : 1).click();
+          const response = await sent;
+          expect(response.request().postDataJSON()).toEqual({ answer });
+          expect(response.status()).toBe(409);
+          expect(await response.json()).toMatchObject({ code: "changed" });
+          await expect(alert).toHaveText(lang === "ru" ? "Не получилось" : "It did not work");
+          await expect(row).not.toHaveAttribute("data-done", "true");
+          await expect(choices).toHaveText([`12 ${unit}`, `15 ${unit}`]);
+          await expect(facts).toHaveText([`12 ${joined} –`, `15 ${joined} – Когда останавливать кабины`]);
+          await expect(cite).toHaveAccessibleName(`Паспорт канатной дороги ${number}`);
+          await row.locator("a.need-title").press("Tab");
+          await expect(cite).toBeFocused();
+          await expect(cite).toBeInViewport({ ratio: 0.99 });
+          await expect(cite).toHaveCSS("outline-style", "solid");
+          await expect(cite).toHaveCSS("outline-offset", "-2px");
+          const short = cite.locator(".news-short");
+          const pageNumber = cite.locator(".news-page-number");
+          await expect(short).toHaveText("Паспорт…,");
+          await expect(pageNumber).toHaveText(number);
+          for (const line of [alert, facts.first(), facts.last(), short, pageNumber]) {
+            await expectReadable(line);
+          }
+          const link = await cite.boundingBox();
+          const plain = await facts.last().boundingBox();
+          if (!link || !plain) throw new Error("Missing citation or second value");
+          expect(link.height).toBeGreaterThanOrEqual(44);
+          expect(plain.y).toBeGreaterThanOrEqual(link.y + link.height - 1);
+          const hits = await cite.evaluate((button) => {
+            const { x, top, bottom, width } = button.getBoundingClientRect();
+            const center = x + width / 2;
+            return [top + 3, bottom - 3].map((y) => button.contains(document.elementFromPoint(center, y)));
+          });
+          expect(hits).toEqual([true, true]);
+          const panel = page.locator(".news-document");
+          await press(plain.x + plain.width / 2, plain.y + plain.height / 2);
+          await expect(panel).toBeHidden();
+          const y = answer === "left" ? link.y + 3 : link.y + link.height - 3;
+          await press(link.x + link.width / 2, y);
+          await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
+          await page.keyboard.press("Escape");
+          await expect(panel).toBeHidden();
+          await expect(cite).toBeFocused();
+        }
+      });
+    }
+  });
+}
+
 test("the remaining file count follows the visible names on resize", async ({ page }) => {
   await page.goto("./news?needs=crowded");
   const group = page.locator('[data-question^="file:g:"]');
@@ -214,7 +307,6 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   await page.goto("./news?needs=two_values");
   await expect(facts).toHaveCount(2);
   expect(await firstGap()).toBeCloseTo(plainGap, 0);
-  expect(await gap()).toBeCloseTo(0, 0);
   const link = await cite.boundingBox();
   if (!link) throw new Error("Missing first citation");
   const headingEnd = await row.locator("h2").evaluate((el) => el.getBoundingClientRect().bottom);
@@ -223,6 +315,7 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   expect(link.y).toBeCloseTo(headingEnd, 0);
   expect((await short.boundingBox())?.y).toBeCloseTo(link.y, 0);
   expect(link.y + link.height).toBeLessThanOrEqual(factsEnd);
+  expect((await facts.last().boundingBox())?.y).toBeCloseTo(link.y + link.height, 0);
 });
 
 test("the long name of one document cuts neither value on the line", async ({ page }) => {
