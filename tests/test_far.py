@@ -145,6 +145,11 @@ def test_a_press_closes_a_lost_computer_first_and_a_silent_server_keeps_it_waiti
     far.records(kb, lab, agent=PERSON, tag="ножи")           # the list of tokens does not answer: the page still opens
     assert [r[1] for r in wire.requests] == ["/api/v1/team/tokens", "/api/v1/records"] and closing() == [lab]
     wire.requests.clear()
+    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [{"id": "t1"}]})
+    assert far.records(kb, lab, agent=PERSON, tag="ножи")["state"] == "fresh"
+    assert [(r[0], r[1]) for r in wire.requests] == [("GET", "/api/v1/team/tokens"), ("GET", "/api/v1/records")]
+    assert closing() == [lab]                              # the token is not linked to any key yet
+    wire.requests.clear()
     wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [
         {"id": "t1", "key": lost, "revoked_at": None}, {"id": "t2", "key": "M" * 43, "revoked_at": None,
                                                         "current": True}]})
