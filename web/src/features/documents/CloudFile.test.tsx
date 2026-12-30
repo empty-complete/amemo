@@ -50,6 +50,7 @@ test("the sender takes the file back only after the line about copies", async ()
     }),
   );
   await renderWithApp(<CloudFile o={view({ mine: true, sender: null, may_take_back: true })} owner />);
+  expect(screen.getByRole("button", { name: ru.docs.file.do.open })).toHaveClass("button--outline");
   const start = screen.getByRole("button", { name: ru.docs_cloud.do.take_back });
   expect(start).toHaveClass("button--outline");
   await userEvent.click(start);

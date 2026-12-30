@@ -73,7 +73,7 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
         {away && owner && (
           <Button
             size="sm"
-            variant="secondary"
+            variant="outline"
             isDisabled={view.isPending}
             onPress={() => view.mutate({ n: last.n, tab: desktop() ? null : window.open("", "_blank") })}
           >
