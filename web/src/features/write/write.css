@@ -54,6 +54,9 @@ body:has(.talk) .undo-stack__talk {
   padding-block: var(--s-xs);
   color: var(--warn);
 }
+.undo-failed > span {
+  text-wrap: balance;
+}
 .undo button {
   flex: none;
   height: 36px;
