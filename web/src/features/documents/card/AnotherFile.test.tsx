@@ -25,6 +25,10 @@ const FIRST = "0193b7c2-5e1a-7d40-9f2e-0000000000f1";
 const SECOND = "0193b7c2-5e1a-7d40-9f2e-0000000000f2";
 const ANOTHER = ru.docs.file.do.another_file;
 const attachment = { card: CARD, object: FILE, version: 1, name: "ветер.pdf" };
+const record = (sources: S["SourceView"][]) =>
+  http.get("/api/v1/records/:ref", ({ params }) =>
+    HttpResponse.json({ ...views[A3], ref: params.ref, sources }),
+  );
 
 const object = (id: string, state: string) =>
   ({
@@ -190,17 +194,12 @@ test("the selected name stays next to its count and the card names the same obje
   const sent = way(added, { found: 0, total: 6 });
   const missing = { ...object(OLD, "not_found"), logical_paths: ["/private/ветер.pdf"] };
   server.use(
-    http.get("/api/v1/records/:ref", ({ params }) =>
-      HttpResponse.json({
-        ref: params.ref,
-        sources: [
-          { object: OLD, object_version: 1, object_name: "ветер.pdf" },
-          { object: FILE, object_version: 2, object_name: "wrong-version.pdf" },
-          { object: FILE, object_version: 1, object_name: "quote.pdf", quote: "private" },
-          { object: FILE, object_version: 1, object_name: "C:\\private\\edition.pdf" },
-        ],
-      }),
-    ),
+    record([
+      { object: OLD, object_version: 1, object_name: "ветер.pdf", verdict: null },
+      { object: FILE, object_version: 2, object_name: "wrong-version.pdf", verdict: null },
+      { object: FILE, object_version: 1, object_name: "quote.pdf", quote: "private", verdict: null },
+      { object: FILE, object_version: 1, object_name: "C:\\private\\edition.pdf", verdict: null },
+    ]),
   );
   await renderWithApp(<FileBlock o={missing} owner />);
   const user = userEvent.setup();
@@ -219,8 +218,7 @@ test("the selected name stays next to its count and the card names the same obje
 
 test("a failed reread leaves only the selection and this comparison, never a cached alias", async () => {
   const result = { ...attachment, added: true, quotes: { found: 5, total: 6 } };
-  const source = { object: FILE, object_version: 1, object_name: "earlier.pdf" };
-  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.json({ sources: [source] })));
+  server.use(record([{ object: FILE, object_version: 1, object_name: "earlier.pdf", verdict: null }]));
   const { client } = await renderWithApp(<AttachmentResult result={result} missing={OLD} />);
   await screen.findByText("earlier.pdf");
   server.use(http.get("/api/v1/records/:ref", () => refused("not_found")));
