@@ -8,6 +8,7 @@ import { Icon } from "../../ui/icons";
 import { useDocumentNames } from "../source/documentNames";
 import { TextFragment } from "../source/TextFragment";
 import type { Place } from "./kinds";
+import { ShortName } from "./ShortName";
 import "../source/source.css";
 
 const PdfPage = lazy(() => import("../source/PdfPage"));
@@ -31,7 +32,8 @@ export function Citation({
 }) {
   const { t } = useTranslation();
   const { name, file } = usePlace(place);
-  const short = name.length > 16 && name.includes(" ") ? `${name.split(" ")[0]}…` : name;
+  const word = name.length > 16 ? name.split(" ", 1)[0] : name;
+  const short = word && word !== name ? `${word.replace(/[.…]+$/u, "")}…` : name;
   const page = place.page && (place.page > 1 || (file.data?.pages ?? 0) > 1) ? place.page : null;
   const number = page ? t("news.page", { n: page }) : "";
   return (
@@ -46,8 +48,7 @@ export function Citation({
       {/* Only the short form has a comma. A reader gets the full name and the same page. */}
       <span data-name="">{brief && number ? `${name}, ${number}` : name}</span>
       <span className="news-short" aria-hidden="true">
-        {short}
-        {page ? "," : ""}
+        <ShortName name={short} comma={!!number} />
       </span>
       {number && (
         <span className="news-page-number" aria-hidden={brief || undefined}>

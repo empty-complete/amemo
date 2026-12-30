@@ -316,6 +316,29 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-cite[data-brief] .news-short {
   display: inline;
 }
+/* The original supplies the natural width and stays readable by assistive technology. */
+.news-fit {
+  display: block;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.news-fit > span {
+  display: block;
+  width: max-content;
+}
+.news-fit > :last-child {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+}
+.news-fit[data-cut] > :first-child {
+  clip-path: inset(50%);
+}
+.news-fit[data-cut] > :last-child {
+  visibility: visible;
+}
 .need-actions {
   justify-content: flex-end;
   min-height: 2rem;

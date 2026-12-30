@@ -1,5 +1,22 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { MOCK_APP, stillProfile } from "./russian-profile";
+
+// Keep the mock's keys and actions, but send a different source name through the normal rendering path.
+async function renameInNeeds(page: Page, before: string, after: string) {
+  await page.addInitScript(
+    ({ before, after }) => {
+      const fetch = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await fetch(input, init);
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.pathname !== "/api/v1/needs" || !response.ok) return response;
+        const data = JSON.parse(await response.text(), (_, value) => (value === before ? after : value));
+        return Response.json(data);
+      };
+    },
+    { before, after },
+  );
+}
 
 async function expectReadable(label: Locator) {
   // IntersectionObserver sees clipping by ancestors. The text must also fit inside its own box.
@@ -209,7 +226,7 @@ for (const lang of ["ru", "en"] as const) {
           await expect(cite).toBeInViewport({ ratio: 0.99 });
           await expect(cite).toHaveCSS("outline-style", "solid");
           await expect(cite).toHaveCSS("outline-offset", "-2px");
-          const short = cite.locator(".news-short");
+          const short = cite.locator(".news-fit:not([data-cut]) > :first-child");
           const pageNumber = cite.locator(".news-page-number");
           await expect(short).toHaveText("Паспорт…,");
           await expect(pageNumber).toHaveText(number);
@@ -266,6 +283,8 @@ test("the remaining file count follows the visible names on resize", async ({ pa
 });
 
 test("a document link keeps the line spacing of plain facts and its full tap target", async ({ page }) => {
+  const name = "SP_50.13330.2012_Teplovaya_zaschita_zdaniy.pdf";
+  await renameInNeeds(page, "Паспорт канатной дороги", name);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./news?needs=three");
   const row = page.locator('[data-question^="refuted:"], [data-question^="two_values:"]').first();
@@ -287,12 +306,9 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   const plainGap = await firstGap();
   expect(await gap()).toBeCloseTo(0, 0);
   expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-  await cite.locator(".news-short").evaluate((el) => {
-    el.textContent = "SP_50.13330.2012_Teplovaya_zaschita_zdaniy.pdf";
-  });
-  expect(await gap()).toBeCloseTo(0, 0);
   const short = cite.locator(".news-short");
-  expect(await short.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(cite).toHaveAccessibleName(`${name} стр. 3`);
+  await expect(short.locator(".news-fit[data-cut] > :last-child")).toHaveText(/^SP_.+…,$/);
   expect(await cite.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   const actions = row.locator(".need-actions");
   expect((await actions.boundingBox())?.y).toBeCloseTo(
@@ -317,6 +333,38 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   expect(link.y + link.height).toBeLessThanOrEqual(factsEnd);
   expect((await facts.last().boundingBox())?.y).toBeCloseTo(link.y + link.height, 0);
 });
+
+for (const brief of [false, true]) {
+  test(`a long first word keeps the comma next to the ellipsis (brief: ${brief})`, async ({ page }) => {
+    const word = `SP_${"50.13330.2012_Teplovaya_zaschita_zdaniy_".repeat(4)}2026.pdf`;
+    const name = brief ? `${word} приложение` : word;
+    await renameInNeeds(page, "Паспорт канатной дороги", name);
+    await page.goto(brief ? "./news?needs=crowded" : "./news?needs=two_values");
+    const cite = page.locator(brief ? ".news-cite[data-brief]" : ".news-cite");
+    const number = brief ? "стр. 33" : "стр. 12";
+    for (const width of [360, 390, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await cite.scrollIntoViewIfNeeded();
+      await expect(cite).toHaveAccessibleName(`${name}${brief ? "," : ""} ${number}`);
+      const pageNumber = cite.locator(".news-page-number");
+      await expect(pageNumber).toHaveText(number);
+      await expectReadable(pageNumber);
+      await expect(cite.locator("svg")).toBeInViewport({ ratio: 0.99 });
+      if (width === 1440 && !brief) {
+        await expect(cite.locator(".news-short")).toBeHidden();
+        await expect(cite.locator("[data-name]")).toHaveText(name);
+        continue;
+      }
+      const shown = cite.locator(".news-fit[data-cut] > :last-child");
+      await expect(shown).toHaveText(/^SP_.+[^.\s…]…,$/);
+      await expectReadable(shown);
+      const ending = shown.locator("span");
+      await expect(ending).toHaveText("…,");
+      await expectReadable(ending);
+      expect(word.startsWith((await shown.innerText()).slice(0, -2))).toBe(true);
+    }
+  });
+}
 
 test("the long name of one document cuts neither value on the line", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -359,7 +407,7 @@ test("a long title gives way to the value and the document beside it", async ({ 
   expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(cite.locator(".news-short")).toBeVisible();
-  await expect(cite.locator(".news-short")).toHaveText("Паспорт…,");
+  await expect(cite.locator(".news-fit:not([data-cut]) > :first-child")).toHaveText("Паспорт…,");
   await expect(cite).toHaveAccessibleName("Паспорт канатной дороги стр. 12");
 });
 
