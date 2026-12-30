@@ -265,14 +265,16 @@ function Summary({ crystal, onLeave }: Place) {
     ? t("versions.summary.different", { count: differ })
     : c.equal
       ? t("versions.summary.apart", { count: c.equal })
-      : !docs && t("versions.summary.line_quiet");
+      : null;
   const shared =
     d.shared > 0 &&
     (canOpen || docs ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same"));
+  const value = !open && line ? <span className="vsum__count">{line}</span> : null;
+  const hint = open ? shared : !canOpen && !docs && t("versions.summary.line_quiet");
 
   return (
     <>
-      <Row label={t("versions.title")} hint={open ? shared : line}>
+      <Row label={t("versions.title")} value={value} hint={hint}>
         {!open && canOpen && (
           <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
             {t("versions.summary.open")}

@@ -448,8 +448,10 @@ test("«Показать» of the summary closes the windows over the page it op
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} />);
-  expect(await screen.findByText("Отличаются: 32")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: V.summary.open }));
+  const count = await screen.findByText("Отличаются: 32");
+  const open = screen.getByRole("button", { name: V.summary.open });
+  expect(count.closest(".settings__row > .setvalue")?.nextElementSibling).toContainElement(open);
+  await user.click(open);
   expect(await screen.findByText(V.summary.newer)).toBeInTheDocument();
   expect(screen.queryByText("Отличаются: 32")).toBeNull();
 });
@@ -479,7 +481,7 @@ test.each([
   const summary = summaryOf({ shared: newer, counts });
   server.use(http.get("/api/v1/crystals/:id/versions", () => HttpResponse.json(summary)));
   await renderWithApp(<CrystalSummary crystal={LAB} />);
-  expect(await screen.findByText(line)).toBeVisible();
+  expect((await screen.findByText(line)).closest(".setvalue")).toBeVisible();
   await openRows();
   expect(screen.getByText(V.summary.equal)).toBeVisible();
   expect(screen.getByRole("button", { name: V.summary.pair })).toBeVisible();
