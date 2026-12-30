@@ -17,7 +17,7 @@
     "cancelled": "Cancelled",
     "waiting_subscription": "Model limit used up",
     "waiting_retry": "Will try again",
-    "waiting_runs": "Waiting for new runs",
+    "waiting_runs": "24-hour run limit reached",
     "waiting_signin": "Waiting for a sign-in to Claude Code or Codex",
     "waiting_client": "Waiting for Claude Code or Codex to answer"
   },

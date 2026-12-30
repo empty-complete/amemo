@@ -88,6 +88,7 @@ test.each([
 });
 
 const BUDGET = "На ключ API сегодня нет бюджета. Поднять: «Каталист → Расходы».";
+const RUNS = "Запуски за сутки кончились";
 // Every question of a job that waits (WAYS in tests/test_catalyst_connections.py): the reason, the time of its
 // own next try, a ready key; then the words and the buttons.
 test.each<[string, number | null, boolean, string, string[]]>([
@@ -97,9 +98,9 @@ test.each<[string, number | null, boolean, string, string[]]>([
   ["provider_failed", null, false, "Codex не отвечает. Продолжить?", ["Остановить", "Продолжить"]],
   ["provider_refused", null, true, "Нужен вход в Codex. Продолжить за деньги?", ["Войти", "Продолжить"]],
   ["provider_refused", null, false, "Нужен вход в Codex", ["Остановить", "Войти"]],
-  ["runs_limit", 1, true, "Запуски за сутки кончились. Продолжить за деньги?", ["Подождать", "Продолжить"]],
-  ["runs_limit", null, true, "Запуски за сутки кончились. Продолжить за деньги?", ["Остановить", "Продолжить"]],
-  ["runs_limit", null, false, "Запуски за сутки кончились", ["Остановить"]],
+  ["runs_limit", 1, true, `${RUNS}. Продолжить за деньги?`, ["Подождать", "Продолжить"]],
+  ["runs_limit", null, true, `${RUNS}. Продолжить за деньги?`, ["Остановить", "Продолжить"]],
+  ["runs_limit", null, false, RUNS, ["Остановить"]],
   ["key_budget", null, false, BUDGET, ["Остановить"]],
   ["lost", null, false, "Ответ потерян, оплата могла пройти", ["Остановить"]],
   // held by the service, which tries it each minute

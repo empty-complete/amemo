@@ -17,7 +17,7 @@
     "cancelled": "Отменено",
     "waiting_subscription": "Лимит модели кончился",
     "waiting_retry": "Повторит сам",
-    "waiting_runs": "Ждёт новых запусков",
+    "waiting_runs": "Запуски за сутки кончились",
     "waiting_signin": "Ждёт входа в Claude Code или Codex",
     "waiting_client": "Ждёт ответа Claude Code или Codex"
   },

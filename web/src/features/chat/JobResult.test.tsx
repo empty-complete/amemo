@@ -179,7 +179,7 @@ test("задача закрыта сроком: так и сказано", async
 test.each([
   ["subscription", "provider_limit", "Лимит модели кончился"],
   ["retry", "provider_failed", "Повторит сам"],
-  ["subscription", "runs_limit", "Ждёт новых запусков"],
+  ["subscription", "runs_limit", "Запуски за сутки кончились"],
   ["subscription", "provider_refused", "Ждёт входа в Claude Code или Codex"],
   ["subscription", "provider_failed", "Ждёт ответа Claude Code или Codex"],
   ["budget", "key_budget", "Ожидает бюджета"],
