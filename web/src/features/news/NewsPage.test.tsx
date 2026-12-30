@@ -14,7 +14,7 @@ import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { changeText, choice, describeNeed, type Need, shortId, together } from "./kinds";
+import { changeText, choice, describeNeed, type Need, shortId, together, values } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -320,10 +320,93 @@ test.each(["list", "comparison"])("a retry in the document settles the %s only o
     expect(needsMock.gone.has(key)).toBe(true);
     expect(panel).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+    await ready();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(needsMock.gone.has(key)).toBe(false));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull());
+    expect(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ })).toBeEnabled();
   } finally {
     media.mockRestore();
   }
 });
+
+test("a second press cannot post the refused revision while the next read is pending", async () => {
+  needsMock.show("two_values");
+  const row = needsMock.rows[0] as Need;
+  const sent: string[] = [];
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reading = false;
+  server.use(
+    http.post("*/api/v1/needs/:key", ({ params }) => {
+      sent.push(String(params.key));
+      return HttpResponse.json({ code: "changed" }, { status: 409 });
+    }),
+    http.get("*/api/v1/needs", async () => {
+      if (!sent.length) return;
+      reading = true;
+      await pending;
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />, "/news");
+  try {
+    const answer = await screen.findByRole("button", { name: /^12 м\/с,/ });
+    await user.click(answer);
+    await waitFor(() => expect(reading).toBe(true));
+    await ready();
+    await user.click(answer);
+    expect(sent).toEqual([row.key]);
+  } finally {
+    release();
+  }
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось");
+  expect(sent).toEqual([row.key]);
+});
+
+for (const entry of ["list", "comparison"]) {
+  test.each(["version", "removed"])(`the %s source closes with an explanation in ${entry}`, async (why) => {
+    needsMock.show("two_values");
+    const row = needsMock.rows[0] as Need;
+    const next = structuredClone(row);
+    row.key += ".11111111";
+    next.key += ".22222222";
+    const first = values(next, "two_values").sides[0];
+    if (!first?.place) throw new Error("Missing citation");
+    if (why === "version") first.place.version = 2;
+    else first.place = null;
+    first.value.amount = 18;
+    const sent: string[] = [];
+    server.use(
+      http.post("*/api/v1/needs/:key", ({ params }) => {
+        sent.push(String(params.key));
+        needsMock.rows = [next];
+        return HttpResponse.json({ code: "changed" }, { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    const list = entry === "list";
+    await renderWithApp(list ? <NewsPage /> : <Values item={row.key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    const answers = screen.getAllByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
+    const answer = answers[0];
+    if (!answer) throw new Error("Missing answer");
+    await user.click(answer);
+    const message = await screen.findByText(
+      why === "version"
+        ? "Вопрос и источник изменились. Сверьте значения заново."
+        : "Вопрос изменился. Прежнего источника больше нет.",
+    );
+    expect(message).toHaveFocus();
+    expect(panel).not.toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toEqual([message]);
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([row.key]);
+  });
+}
 
 test("granting access needs a second press and the code is only in the question", async () => {
   needsMock.show("signin");

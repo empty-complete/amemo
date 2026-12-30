@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { S } from "../src/features/news/kinds";
 import { MOCK_APP, stillProfile } from "./russian-profile";
 
 // Keep the mock's keys and actions, but send a different source name through the normal rendering path.
@@ -17,6 +18,54 @@ async function renameInNeeds(page: Page, before: string, after: string) {
     },
     { before, after },
   );
+}
+
+type WithAnswers = typeof window & { sentAnswers: { key: string; answer: string }[] };
+
+// Only this test's GET changes after the refusal. All other questions and scenes use the original mock.
+async function reviseValues(page: Page, outcome: "replaced" | "unavailable" | "gone") {
+  await page.addInitScript((outcome) => {
+    const fetch = window.fetch;
+    const posts: WithAnswers["sentAnswers"] = [];
+    (window as WithAnswers).sentAnswers = posts;
+    let failed = false;
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const path = decodeURIComponent(url.pathname);
+      if (path.startsWith("/api/v1/needs/two_values:")) {
+        const request = input instanceof Request ? input : new Request(url, init);
+        const { answer } = await request.clone().json();
+        const key = path.slice("/api/v1/needs/".length);
+        posts.push({ key, answer });
+        if (key.endsWith(".22222222")) return Response.json({ undo: "new-answer" });
+        return Response.json({ code: "changed" }, { status: 409 });
+      }
+      const response = await fetch(input, init);
+      if (path !== "/api/v1/needs" || !response.ok) return response;
+      const data: S["Needs"] = await response.json();
+      const row = data.items[0];
+      if (!row || row.kind !== "two_values") throw new Error("Missing value question");
+      if (posts.length && outcome === "unavailable" && !failed) {
+        failed = true;
+        return Response.json({ code: "db_unavailable" }, { status: 503 });
+      }
+      if (posts.length > 1 || (posts.length && outcome === "gone"))
+        return Response.json({ ...data, items: [], count: 0 });
+      row.key += posts.length ? ".22222222" : ".11111111";
+      if (posts.length) {
+        const { sides } = row.values as NonNullable<S["NeedValues"]["two_values"]>;
+        const [left, right] = sides;
+        if (!left?.place || !right) throw new Error("Missing sides");
+        left.value.amount = 18;
+        left.place.page = 14;
+        right.value.amount = 19;
+        sides.reverse();
+        row.refs.reverse();
+      }
+      return Response.json(data);
+    };
+  }, outcome);
+  return () => page.evaluate(() => (window as WithAnswers).sentAnswers);
 }
 
 async function expectReadable(label: Locator) {
@@ -298,6 +347,80 @@ test("a failed answer keeps the facts and height of a row and its open group", a
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
+
+for (const comparison of [false, true]) {
+  for (const outcome of ["replaced", "unavailable", "gone"] as const) {
+    test(`changed question in the ${comparison ? "comparison" : "list"} is ${outcome}`, async ({ page }) => {
+      const posts = await reviseValues(page, outcome);
+      await page.setViewportSize({ width: comparison ? 390 : 360, height: 844 });
+      await page.goto("./news?needs=two_values");
+      const row = page.locator('[data-question^="two_values:"]');
+      const key = await row.getAttribute("data-question");
+      if (!key?.endsWith(".11111111")) throw new Error("Missing first revision");
+      const next = key.replace(".11111111", ".22222222");
+      if (comparison) await row.locator("a.need-title").press("Enter");
+      const sheet = comparison ? page.locator(".news-values") : row;
+      const panel = page.locator(".news-document");
+      const pager = panel.locator(".news-pager");
+      const footer = panel.locator("footer");
+      const buttons = footer.locator("button");
+      const press = (key: string) => page.keyboard.press(key);
+      await sheet.locator(".news-cite").press("Enter");
+      await expect(panel.locator("header button")).toBeFocused();
+      await expect(pager).toBeVisible();
+      await press("Tab");
+      await press("Tab");
+      await expect(pager.locator("button").last()).toBeFocused();
+      await press("Enter");
+      await expect(pager).toHaveText("Стр. 13 из 36");
+      await press("Tab");
+      await expect(buttons.first()).toBeFocused();
+      await press("Enter");
+      const ref = "atm:0194a3c0-0000-7000-8000-000000000202";
+      const first = { key, answer: comparison ? ref : "left" };
+      if (outcome === "gone") {
+        const message = page.getByText("Ответ не сохранён. Вопроса больше нет.");
+        await expect(message).toBeFocused();
+        await expect(panel).toHaveCount(0);
+        await expect(sheet).toHaveCount(0);
+        await expect(page.locator(".news-page [inert]")).toHaveCount(0);
+        await press("Enter");
+        expect(await posts()).toEqual([first]);
+        return;
+      }
+      const alert = footer.getByRole("alert");
+      if (outcome === "unavailable") {
+        await expect(alert).toHaveText("Не удалось обновить вопрос");
+        await expect(buttons).toHaveText(["Повторить"]);
+        await expect(buttons).toBeFocused();
+        await expect(pager).toHaveText("Стр. 13 из 36");
+        await press("Enter");
+      }
+      await expect(alert).toHaveText("Вопрос изменился. Сверьте значения заново.");
+      await expect(alert).toBeFocused();
+      await expectReadable(alert);
+      await expect(footer.locator("strong")).toHaveText("Скорость ветра: 19 м/с или 18 м/с?");
+      await expect(buttons).toHaveText(comparison ? ["18 м/с"] : ["19 м/с", "18 м/с"]);
+      await expect(panel).toHaveAccessibleName("Паспорт канатной дороги");
+      await expect(pager).toHaveText("Стр. 13 из 36");
+      if (comparison) await expect(sheet.locator(".news-value > strong")).toHaveText([/^19\s/, /^18\s/]);
+      else {
+        await expect(row).toHaveAttribute("data-question", next);
+        await expect(row.locator(".need-fact > [data-name]")).toHaveText([/^19\s/, /^18\s/]);
+      }
+      await page.waitForTimeout(450); // the old press is no longer held by guard.ts
+      await press("Enter");
+      expect(await posts()).toEqual([first]);
+      await press("Tab");
+      if (!comparison) await press("Tab");
+      await expect(buttons.last()).toBeFocused();
+      await press("Enter");
+      await expect(panel).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Отменить" })).toBeFocused();
+      expect(await posts()).toEqual([first, { key: next, answer: comparison ? ref : "right" }]);
+    });
+  }
+}
 
 for (const entry of ["refuted", "two_values", "comparison"]) {
   test(`only visible answers take keyboard input with a document open in ${entry}`, async ({ page }) => {
