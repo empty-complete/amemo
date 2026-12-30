@@ -210,9 +210,9 @@ export function FileBlock({
       {file && (
         <>
           <div className="rec__from" data-state={state}>
-            <button type="button" className="golink" data-tip={o.logical_paths?.[0]} onClick={onPreview}>
+            <button type="button" className="golink" onClick={onPreview}>
               <Icon name="file" size={14} />
-              <span>{name}</span>
+              <span data-tip="">{name}</span>
               <Icon name="chev" size={14} />
             </button>
             {state && !["in_place", "copy", "not_found"].includes(state) ? (

@@ -219,7 +219,10 @@
     "find": {
       "found": "Найдено {{found}} из {{total}}",
       "added": "Добавлен «{{file}}»",
-      "added_quotes": "Добавлен «{{file}}». Цитаты: {{found}} из {{total}}",
+      "other": "Добавлен другой файл «{{file}}»",
+      "already": "Файл «{{file}}» уже в карточке",
+      "already_other": "Другой файл «{{file}}» уже в карточке",
+      "in_card": "В карточке он называется «{{file}}»",
       "quotes": "Цитаты: {{found}} из {{total}}"
     },
     "selected_one": "Выбран {{count}}",

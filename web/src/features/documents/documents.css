@@ -610,16 +610,28 @@
   gap: var(--s-xs);
 }
 .file-block__added {
+  display: grid;
+  min-width: 0;
+  gap: var(--s-2xs);
+}
+.file-block__result,
+.file-block__named {
   display: flex;
   align-items: center;
   min-width: 0;
   white-space: nowrap;
 }
-.file-block__added > svg {
+.file-block__result {
+  flex-wrap: wrap;
+  column-gap: var(--s-2xs);
+}
+.file-block__named > svg {
+  flex: none;
   margin-inline-end: var(--s-xs);
   color: var(--muted);
 }
-.file-block__added > bdi {
+.file-block__named > bdi {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

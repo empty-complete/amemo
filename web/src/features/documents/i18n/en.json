@@ -219,7 +219,10 @@
     "find": {
       "found": "Found {{found}} of {{total}}",
       "added": "Added “{{file}}”",
-      "added_quotes": "Added “{{file}}”. Quotes: {{found}} of {{total}}",
+      "other": "Added a different file, “{{file}}”",
+      "already": "“{{file}}” is already on the card",
+      "already_other": "The other file, “{{file}}”, is already on the card",
+      "in_card": "It’s called “{{file}}” on the card",
       "quotes": "Quotes: {{found}} of {{total}}"
     },
     "selected_one": "{{count}} chosen",

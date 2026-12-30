@@ -1,46 +1,70 @@
 // «Ещё файл» for a card without a file, and beside «Это другой файл» of «Указать» (literature 6.5, 6.10).
 // The file comes through POST /documents/add by ticket, path or bytes, then joins the card through
 // POST /documents/{card}/files. Nothing is copied.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText, LocalError } from "../../../api/errors";
+import { q } from "../../../api/queries";
 import type { operations } from "../../../api/schema";
 import { FileButton } from "../../../ui/FileButton";
 import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
 import { landOwnSaves } from "../../write/afterOwnSaves";
 import { addBytes } from "../addBytes";
-import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
 import "../documents.css";
 
 type Chosen = { ticket: string } | { paths: string[] };
 type Joined = operations["documentFile"]["responses"][200]["content"]["application/json"];
-export type Attachment = Joined & { name: string };
+export type Attachment = Joined & { card: string; object: string; version: number; name: string };
 
 // Only the name can be cut. Leave the closing quote and the counts outside its box.
 const SLOT = "\n";
+const basename = (value?: string) => value?.split(/[\\/]/).at(-1)?.normalize();
 
-export function AttachmentResult({ result }: { result: Attachment }) {
+function NamedFile({ text, name, icon }: { text: string; name: string; icon?: boolean }) {
+  const [before, after] = text.split(SLOT);
+  return (
+    <span className="file-block__named">
+      {icon && <Icon name="file" size={14} />}
+      {before}
+      <bdi data-tip="">{name}</bdi>
+      {after}
+    </span>
+  );
+}
+
+export function AttachmentResult({ result, missing }: { result: Attachment; missing?: string }) {
   const { t } = useTranslation();
-  if (result.added) {
-    const text = result.quotes
-      ? t("docs.find.added_quotes", { file: SLOT, ...result.quotes })
-      : t("docs.find.added", { file: SLOT });
-    const [before, after] = text.split(SLOT);
-    return (
-      <span className="file-block__added" role="status">
-        <Icon name="file" size={14} />
-        {before}
-        <bdi data-tip="">{result.name}</bdi>
-        {after}
+  // An object with several cards has no active record query. Follow the card we actually wrote, even then.
+  const record = useQuery({ ...q.record(`atm:${result.card}`), enabled: !!missing, retry: false });
+  const source = record.isSuccess
+    ? record.data.sources.find(
+        (s) =>
+          !s.quote && s.object.replace(/^obj:/, "") === result.object && s.object_version === result.version,
+      )
+    : undefined;
+  const title =
+    source && "edition_label" in source && typeof source.edition_label === "string"
+      ? source.edition_label
+      : source?.object_name;
+  const saved = basename(title);
+  const chosen = basename(result.name) || t("docs.file.title");
+  const other = missing && missing !== result.object;
+  const text = result.added
+    ? t(other ? "docs.find.other" : "docs.find.added", { file: SLOT })
+    : t(other ? "docs.find.already_other" : "docs.find.already", { file: SLOT });
+  return (
+    <span className="file-block__added" role="status">
+      <span className="file-block__result">
+        <NamedFile icon text={result.quotes ? `${text}.` : text} name={chosen} />
+        {result.quotes && <span> {t("docs.find.quotes", { ...result.quotes })}</span>}
       </span>
-    );
-  }
-  if (result.quotes) return <QuotesFound quotes={result.quotes} />;
-  return <p role="status">{t("docs.added", { count: 0 })}</p>;
+      {saved && saved !== chosen && <NamedFile text={t("docs.find.in_card", { file: SLOT })} name={saved} />}
+    </span>
+  );
 }
 
 export function AnotherFile({
@@ -74,7 +98,7 @@ export function AnotherFile({
       await landOwnSaves(`atm:${card}`);
       const joined = data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
       // The open object is still the missing file, even after the card is read again.
-      return { ...joined, name: file.name };
+      return { ...joined, card, ...body, name: file.name };
     },
     onSuccess: (result) => onAdded?.(result),
     onError: () => setGiven(undefined),

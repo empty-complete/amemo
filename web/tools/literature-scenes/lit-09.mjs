@@ -45,7 +45,7 @@ export default ({ t, open, shot }) => ({
     await block.scrollIntoViewIfNeeded();
     await shot(page, "lit09-other-file");
     await block.getByRole("button", { name: t("docs.file.do.another_file") }).click();
-    const result = t("docs.find.added_quotes", { file: file.name, ...QUOTES });
+    const result = `${t("docs.find.other", { file: file.name })}. ${t("docs.find.quotes", QUOTES)}`;
     await block.getByText(result, { exact: true }).waitFor();
     await shot(page, "lit09-another-file");
   },

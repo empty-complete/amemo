@@ -24,6 +24,7 @@ const FILE = "0190a000-0000-7000-8000-00000000f1d1";
 const FIRST = "0193b7c2-5e1a-7d40-9f2e-0000000000f1";
 const SECOND = "0193b7c2-5e1a-7d40-9f2e-0000000000f2";
 const ANOTHER = ru.docs.file.do.another_file;
+const attachment = { card: CARD, object: FILE, version: 1, name: "ветер.pdf" };
 
 const object = (id: string, state: string) =>
   ({
@@ -172,7 +173,7 @@ test("«Это другой файл»: «Ещё файл» adds that very file 
   expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
   const result = await screen.findByRole("status");
-  expect(result.textContent).toBe("Добавлен «ветер.pdf». Цитаты: 5 из 6");
+  expect(result.textContent).toBe("Добавлен другой файл «ветер.pdf». Цитаты: 5 из 6");
   expect(screen.getByRole("button", { name: "статья.pdf" })).toBeVisible();
   expect(result.previousElementSibling).toHaveTextContent(ru.docs.file.missing);
   expect(screen.getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
@@ -185,20 +186,63 @@ test("«Это другой файл»: «Ещё файл» adds that very file 
   expect(result).not.toBeInTheDocument();
 });
 
-test("a file already on the card is not announced as added", async () => {
-  await renderWithApp(<AttachmentResult result={{ name: "ветер.pdf", added: false }} />);
-  expect((await screen.findByRole("status")).textContent).toBe("Добавлено: 0");
+test("the selected name stays next to its count and the card names the same object and version", async () => {
+  const sent = way(added, { found: 0, total: 6 });
+  const missing = { ...object(OLD, "not_found"), logical_paths: ["/private/ветер.pdf"] };
+  server.use(
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      HttpResponse.json({
+        ref: params.ref,
+        sources: [
+          { object: OLD, object_version: 1, object_name: "ветер.pdf" },
+          { object: FILE, object_version: 2, object_name: "wrong-version.pdf" },
+          { object: FILE, object_version: 1, object_name: "quote.pdf", quote: "private" },
+          { object: FILE, object_version: 1, object_name: "C:\\private\\edition.pdf" },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<FileBlock o={missing} owner />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.file.choose }));
+  await user.type(screen.getByLabelText(ru.docs.path), "/private/ветер.pdf{Enter}");
+  await user.click(await screen.findByRole("button", { name: ANOTHER }));
+  await screen.findByText("edition.pdf");
+  const line = screen.getByRole("status");
+  expect(line).toHaveTextContent("Добавлен другой файл «ветер.pdf». Цитаты: 0 из 6");
+  expect(line).toHaveTextContent("В карточке он называется «edition.pdf»");
+  expect(line).not.toHaveTextContent(/private|wrong-version|quote\.pdf/);
+  expect(screen.getByRole("button", { name: "ветер.pdf" }).outerHTML).not.toContain("private");
+  expect(screen.getByText(ru.docs.file.missing)).toBeVisible();
+  expect(sent).toEqual([{ paths: ["/private/ветер.pdf"] }, { object: FILE, version: 1 }]);
 });
 
-test("a file already on the card with a quote count shows only that count", async () => {
-  const result = { name: "ветер.pdf", added: false, quotes: { found: 5, total: 6 } };
+test("a failed reread leaves only the selection and this comparison, never a cached alias", async () => {
+  const result = { ...attachment, added: true, quotes: { found: 5, total: 6 } };
+  const source = { object: FILE, object_version: 1, object_name: "earlier.pdf" };
+  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.json({ sources: [source] })));
+  const { client } = await renderWithApp(<AttachmentResult result={result} missing={OLD} />);
+  await screen.findByText("earlier.pdf");
+  server.use(http.get("/api/v1/records/:ref", () => refused("not_found")));
+  await client.invalidateQueries({ queryKey: ["record"] });
+  await waitFor(() => expect(screen.queryByText("earlier.pdf")).toBeNull());
+  expect(screen.getByRole("status")).toHaveTextContent("Добавлен другой файл «ветер.pdf». Цитаты: 5 из 6");
+});
+
+test("a file already on the card is not announced as added", async () => {
+  await renderWithApp(<AttachmentResult result={{ ...attachment, added: false }} missing={OLD} />);
+  expect((await screen.findByRole("status")).textContent).toBe("Другой файл «ветер.pdf» уже в карточке");
+});
+
+test("a file already on the card keeps its own quote count when supplied", async () => {
+  const result = { ...attachment, added: false, quotes: { found: 5, total: 6 } };
   await renderWithApp(<AttachmentResult result={result} />);
-  expect((await screen.findByRole("status")).textContent).toBe("Цитаты: 5 из 6");
+  expect(screen.getByRole("status")).toHaveTextContent("Файл «ветер.pdf» уже в карточке. Цитаты: 5 из 6");
 });
 
 test("the full name can be cut independently of the quote count", async () => {
   const name = `${"WindLoad".repeat(20)}.pdf`;
-  const result = { name, added: true, quotes: { found: 0, total: 6 } };
+  const result = { ...attachment, name, added: true, quotes: { found: 0, total: 6 } };
   await renderWithApp(<AttachmentResult result={result} />);
   const line = await screen.findByRole("status");
   expect(line.textContent).toBe(`Добавлен «${name}». Цитаты: 0 из 6`);
@@ -220,7 +264,8 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   expect(await within(line).findByText("Выбор устарел. Выберите снова.")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledTimes(1);
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect((await screen.findByRole("status")).textContent).toBe("Добавлен «ветер.pdf»");
+  expect((await screen.findByRole("status")).textContent).toBe("Добавлен другой файл «ветер.pdf»");
+  expect(screen.getByRole("status").textContent).not.toContain(SECOND);
   expect(screen.queryByText(/Цитаты/)).toBeNull();
   expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
   expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
