@@ -109,8 +109,9 @@
   line-height: 18px;
 }
 @container settings (max-width: 29.99rem) {
+  /* The whole column leaves room for the arrow after «Администратор». */
   .teamsec {
-    --set-btn: 8.5rem;
+    --set-btn: 9.5rem;
   }
   /* A name and the invitation below it have the full line beside the portrait. */
   .teamsec__members .setitem__text {
