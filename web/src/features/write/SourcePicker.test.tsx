@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import objects from "../../mocks/fixtures/objects-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -195,6 +196,98 @@ test("таблица: протяжка по ячейкам — лист и ди�
       ],
     }),
   );
+});
+
+const uploadInput = () => screen.getByLabelText("Добавить файл", { selector: "input" });
+const slowFile = new File(["A"], "A.pdf", { type: "application/pdf" });
+const uploaded: Awaited<ReturnType<typeof uploadObject>> = {
+  id: "0193b7c2-5e1a-7d40-9f2e-0000000000ff",
+  kind: "file",
+  original_name: slowFile.name,
+  media_type: slowFile.type,
+  versions: [{ n: 1, digest: "sha256:abc", size: 1, recorded_at: "2026-03-01T00:00:00Z" }],
+  uploaded_version: 1,
+};
+
+function delayUpload() {
+  let finish!: (fail: boolean) => void;
+  const pending = new Promise<typeof uploaded>((resolve, reject) => {
+    finish = (fail) => (fail ? reject(new Error("Ошибка A")) : resolve(uploaded));
+  });
+  vi.mocked(uploadObject).mockReturnValueOnce(pending);
+  return async (fail: boolean) => {
+    await act(async () => {
+      finish(fail);
+      await pending.catch(() => {});
+    });
+  };
+}
+
+test.each([true, false])("поздний ответ A не меняет цитату из B (ошибка %s)", async (fail) => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  await user.click(await screen.findByRole("button", { name: "Следующая страница" }));
+  await user.click(screen.getByRole("button", { name: "выделить на странице 2" }));
+  await user.click(screen.getByRole("button", { name: "Контекст" }));
+  await user.type(screen.getByRole("textbox", { name: "До цитаты" }), "Начало");
+  await finish(fail);
+  expect(screen.queryByText("Ошибка A")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({
+      object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+      object_version: 2,
+      selectors: [{ type: "page", value: "2" }],
+      quote: "Погрешность ±2 % в диапазоне от 10 до 90 %",
+      prefix: "Начало",
+    }),
+  );
+});
+
+function ReopenPicker() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Открыть
+      </button>
+      <SourcePicker open={open} onClose={() => setOpen(false)} onPick={() => {}} />
+    </>
+  );
+}
+
+test.each([true, false])("отмена загрузки, повторное открытие и повтор после ошибки (%s)", async (fail) => {
+  const user = userEvent.setup();
+  const finish = delayUpload();
+  await renderWithApp(<ReopenPicker />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await user.click(await screen.findByRole("button", { name: "Открыть" }));
+  await finish(fail);
+  expect(screen.queryByText("Ошибка A")).toBeNull();
+  expect(screen.getByRole("searchbox")).toBeVisible();
+  vi.mocked(uploadObject).mockRejectedValueOnce(new Error("Повторите")).mockResolvedValueOnce(uploaded);
+  await user.upload(uploadInput(), slowFile);
+  expect(await screen.findByText("Повторите")).toBeVisible();
+  await user.upload(uploadInput(), slowFile);
+  expect(await screen.findByRole("button", { name: "выделить на странице 1" })).toBeVisible();
+  expect(screen.queryByText("Повторите")).toBeNull();
+});
+
+test("ответ предыдущей загрузки не вытесняет новую", async () => {
+  const user = userEvent.setup();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
+  await user.upload(uploadInput(), slowFile);
+  vi.mocked(uploadObject).mockResolvedValueOnce({ ...uploaded, original_name: "B.pdf" });
+  await user.upload(uploadInput(), new File(["B"], "B.pdf", { type: slowFile.type }));
+  await screen.findByText("B.pdf");
+  await finish(false);
+  expect(screen.getByText("B.pdf")).toBeVisible();
 });
 
 test("повторная загрузка прежней версии показывает и прикрепляет загруженный файл", async () => {

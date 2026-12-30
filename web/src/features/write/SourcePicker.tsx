@@ -148,6 +148,16 @@ export function SourcePicker({
   const found = list.data?.pages.flatMap((p) => p.items) ?? [];
   const [slide, setSlide] = useState(1);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Пока читается файл, можно выбрать другой, закрыть окно или начать новую загрузку.
+  const upload = useRef(0);
+  useLayoutEffect(() => {
+    if (!open) upload.current++;
+  }, [open]);
+  const choose = (file: Obj) => {
+    upload.current++;
+    setErr(null);
+    setChosen(file);
+  };
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
   // the list does not say where a file lies: the view of the chosen one does, and a file changed at its place gets its
@@ -165,6 +175,7 @@ export function SourcePicker({
   // until then there is no version: nothing is drawn or quoted from bytes that may be gone
   const version = looking ? undefined : present;
   const reset = () => {
+    upload.current++;
     setChosen(null);
     setIdentifier("");
     setPrefix("");
@@ -326,12 +337,16 @@ export function SourcePicker({
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
+                e.currentTarget.value = "";
+                const request = ++upload.current;
+                setErr(null);
                 try {
                   const o = await uploadObject(f);
                   qc.invalidateQueries({ queryKey: ["objects"] });
                   qc.invalidateQueries({ queryKey: ["documents"] }); // a document has its card at once
-                  setChosen(o);
+                  if (request === upload.current) choose(o);
                 } catch (x) {
+                  if (request !== upload.current) return;
                   setErr(x instanceof ApiError ? problemText(x) : (x as Error).message);
                 }
               }}
@@ -361,7 +376,7 @@ export function SourcePicker({
                 const folder = folderOf(o.logical_paths?.[0] ?? "");
                 return (
                   <li key={o.id}>
-                    <button type="button" className="cite" onClick={() => setChosen(o)}>
+                    <button type="button" className="cite" onClick={() => choose(o)}>
                       <span className="ft" aria-hidden="true">
                         {fileType(o, i18n.language)}
                       </span>
