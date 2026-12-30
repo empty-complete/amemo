@@ -782,10 +782,6 @@
     overflow-wrap: anywhere;
     white-space: normal;
   }
-  /* Leave room for the arrow after «Администратор». */
-  .teamsec .setgroup__rows[data-short] .setitem__act > .uisel {
-    width: 9.5rem;
-  }
   [data-short] .setitem__mark:has(> svg:only-child) {
     display: none;
   }
