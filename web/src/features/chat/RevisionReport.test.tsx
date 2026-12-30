@@ -300,7 +300,13 @@ const DAY = { id: ID, step: "analyst", switch: "key_budget", clients: [], cost: 
 const ASK = { ...DAY, retry: HOUR, will_ask: true };
 const LIMIT = { ...DAY, switch: "provider_limit", waiting: "subscription", retry: HOUR };
 test.each<[string, string, object, string | RegExp, boolean]>([
-  ["лимит модели", "waiting_budget", { proposal: LIMIT }, /^Лимит модели кончился, продолжится /, true],
+  [
+    "лимит модели",
+    "waiting_budget",
+    { proposal: LIMIT },
+    /^Лимит модели кончился\. Проверка продолжится (завтра )?в \d{2}:\d{2}$/,
+    true,
+  ],
   ["сумма ключа на сутки", "waiting_budget", { proposal: { ...DAY, retry: HOUR } }, /: сумма ключа/, true],
   ["она же, но ключ ещё не выбран", "waiting_budget", { proposal: ASK }, /^Спросит .+: сумма ключа/, false],
   ["она же без вопроса, от 0.1.0a19", "waiting_budget", {}, "Ожидает бюджета", true],

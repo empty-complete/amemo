@@ -311,7 +311,7 @@
     "when_tomorrow": "tomorrow at {{time}}",
     "when_date": "on {{date}} at {{time}}",
     "waiting_subscription": "{{limit}}, answer {{when}}",
-    "waiting_revision": "{{limit}}, continues {{when}}",
+    "waiting_revision": "{{limit}}. The check goes on {{when}}",
     "waiting_estimated": "{{limit}}, tries again {{when}}",
     "waiting_until": "Continues {{when}}",
     "waiting_runs": "Continues {{when}}: 24-hour run limit reached",

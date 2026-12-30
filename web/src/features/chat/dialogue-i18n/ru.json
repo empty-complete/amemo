@@ -311,7 +311,7 @@
     "when_tomorrow": "завтра в {{time}}",
     "when_date": "{{date}} в {{time}}",
     "waiting_subscription": "{{limit}}, ответ {{when}}",
-    "waiting_revision": "{{limit}}, продолжится {{when}}",
+    "waiting_revision": "{{limit}}. Проверка продолжится {{when}}",
     "waiting_estimated": "{{limit}}, повторит {{when}}",
     "waiting_until": "Продолжится {{when}}",
     "waiting_runs": "Продолжится {{when}}: запуски за сутки кончились",
