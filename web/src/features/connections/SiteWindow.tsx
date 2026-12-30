@@ -99,7 +99,11 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     );
 
   const word = gpt ? "add_gpt" : "add_claude";
-  const time = until === undefined ? "" : formatTime(new Date(until).toISOString(), i18n.language);
+  // Keep the AM or PM with the rest of the deadline.
+  const time =
+    until === undefined
+      ? ""
+      : formatTime(new Date(until).toISOString(), i18n.language).replace(/\s/g, "\u00a0");
   const last: Step = code
     ? { name: t("apps.ask.code"), sub: t("apps.ask.secret"), control: <Code code={code} /> }
     : { name: t("apps.site.ask") };

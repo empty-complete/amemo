@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { http } from "msw";
+import { i18n } from "../../app/i18n";
 import { cloudMock } from "../../mocks/access";
 import { server } from "../../mocks/node";
 import { appsPage, button, menu, press, resetApps, row, says, sentFromHere } from "../../test/apps";
@@ -15,9 +16,10 @@ const AMEMO = "https://amemo.tail0.ts.net/mcp";
 const NEW_TAB = ["_blank", "noopener,noreferrer"];
 
 const opened = vi.spyOn(window, "open").mockImplementation(() => null);
-afterEach(() => {
+afterEach(async () => {
   opened.mockClear();
   resetApps();
+  await i18n.changeLanguage("ru");
 });
 const dialog = (name = "Claude Cloud") => screen.findByRole("dialog", { name });
 /** The words of the step one is at. */
@@ -48,7 +50,7 @@ test("the whole way: each page opens by its own press, the rest goes on by itsel
   await reread();
   await waitFor(() => expect(now(steps)).toContain("Добавьте amemo в Claude"));
   await user.click(within(steps).getByRole("button", { name: "Добавить в Claude" }));
-  await waitFor(() => expect(now(steps)).toContain("Нажмите Add, затем Connect. Ждём до"));
+  await waitFor(() => expect(now(steps)).toContain("Нажмите Add, затем Connect. Ждём\u00a0до\u00a0"));
   // the link has the name and the address and nothing else of this computer
   expect(opened).toHaveBeenLastCalledWith(claudeLink(AMEMO), ...NEW_TAB);
   expect(row("claude-web")).toHaveTextContent(/Ждём Claude до/);
@@ -140,16 +142,44 @@ test("who has an address needs no Tailscale", async () => {
   ]);
 });
 
-test("ChatGPT takes no link: the address is copied before its page opens", async () => {
+test.each([
+  {
+    lang: "ru",
+    connect: "Подключить",
+    title: "Вставьте адрес в ChatGPT",
+    before: "Адрес скопируем. На странице плагинов выберите OAuth",
+    open: "Открыть ChatGPT",
+    copy: "Скопировать адрес",
+    waiting: "На странице плагинов вставьте адрес и выберите OAuth.",
+    deadline: /Ждём\u00a0до\u00a0\d\d:\d\d$/,
+  },
+  {
+    lang: "en",
+    connect: "Connect",
+    title: "Paste the address into ChatGPT",
+    before: "We copy the address. On the plugins page choose OAuth",
+    open: "Open ChatGPT",
+    copy: "Copy the address",
+    waiting: "On the plugins page paste the address and choose OAuth.",
+    deadline: /Waiting\u00a0until\u00a0\d\d:\d\d\u00a0[AP]M$/,
+  },
+])("ChatGPT explains the copy before opening and keeps the deadline together in $lang", async (words) => {
+  await i18n.changeLanguage(words.lang);
   const user = userEvent.setup();
   cloudMock.open();
   await appsPage();
-  await press(user, "Подключить, ChatGPT Cloud");
+  await press(user, `${words.connect}, ChatGPT Cloud`);
   const steps = await dialog("ChatGPT Cloud");
-  expect(now(steps)).toContain("Вставьте адрес в ChatGPT");
-  await user.click(within(steps).getByRole("button", { name: "Открыть ChatGPT" }));
+  expect(now(steps)).toContain(words.title);
+  expect(now(steps)).toContain(words.before);
+  expect(within(steps).queryByRole("button", { name: words.copy })).toBeNull();
+  await user.click(within(steps).getByRole("button", { name: words.open }));
   await waitFor(() => expect(opened).toHaveBeenCalledWith(CHATGPT_PAGE, ...NEW_TAB));
   expect(await navigator.clipboard.readText()).toBe(AMEMO);
+  await within(steps).findByRole("button", { name: words.copy });
+  expect(now(steps)).toContain(words.waiting);
+  expect(now(steps)).toMatch(words.deadline);
+  expect(now(steps)).not.toContain(words.before);
 });
 
 test("an earlier refusal stays hidden while a new sign-in starts", async () => {
