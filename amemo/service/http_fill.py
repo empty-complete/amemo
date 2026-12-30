@@ -56,9 +56,9 @@ async def endpoint(request):
             raise Refused("fill_changed", 409)
         if not inputs:
             raise Refused("fill_changed", 409)
-        generate = cards_fill.model(conn)
         if len(ids) == 1:
-            return cards_fill.ask(conn, store, ids[0], agent=agent, generate=generate, confirmed=inputs[0])
+            return cards_fill.ask(conn, store, ids[0], agent=agent, confirmed=inputs[0])
+        cards_fill.model(conn)  # Check availability before queuing. Each step resolves its own confirmed connection.
         return {"job": doc_jobs.start(conn, cards_fill.FILL, params={"inputs": inputs, "by": agent},
                                       total=len(inputs), by=agent)}
 

@@ -246,7 +246,7 @@
         "ask": "Fill in"
       },
       "none": "No file is available to fill in the fields.",
-      "changed": "The file or access to it changed. Reopen this window to review the plan.",
+      "changed": "The file, access or model connection changed. Reopen this window to review the plan.",
       "one": "1 card. We’ll use its first file.",
       "many_one": "{{count}} card. We’ll use its first file.",
       "many_few": "{{count}} cards. We’ll use the first file on each card.",

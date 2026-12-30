@@ -10,7 +10,9 @@ import pytest
 
 import contract
 from amemo import cards_fill, check, crystals, doc_jobs, objects, rights, scans, sources, visibility
+from amemo.agents import accounts, chat
 from amemo.catalyst import policy
+from amemo.maintenance import executors, runner
 from amemo.service import app
 from test_doc_jobs import _wait
 from test_service_write import PERSON, V1
@@ -508,6 +510,69 @@ def test_a_lost_runner_does_not_replay_an_uncertain_dispatch(kb, store, tmp_path
     assert asked == [_prompt("Paper 2")]
     result = doc_jobs.view(kb)[0]
     assert (result["state"], result["done"], result["failed"]) == ("done", 1, 1)
+
+
+@pytest.mark.parametrize("change", ["preview", "read", "setup", "paused", "model", "same"])
+def test_fill_uses_only_the_confirmed_connection(start, kb, store, tmp_path, monkeypatch, change):
+    tick = app._jobs_tick
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    monkeypatch.setattr(executors, "available", lambda *args, **kwargs: None)
+    asked = []
+
+    def completion(client, model, prompt, env):
+        asked.append((client, model, prompt, env.get(accounts.CLAUDE_KEY) == "fixture-first-1234"))
+        return "{}"
+
+    monkeypatch.setattr(chat, "completion", completion)
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Agreed"))
+    ids = [card]
+    if change == "paused":
+        ids.append(str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON)))
+    client = start(person=True)
+    monkeypatch.setenv(runner.ENV["linker"], "claude-code:claude-opus-5-5")
+    first = accounts.add(kb, "claude", "First", "fixture-first-1234")
+    second = accounts.add(kb, "claude", "Second", "fixture-second-1234", activate=False)
+    plan = _preview(client, ids, 1)
+    assert not asked
+    if change == "preview":
+        accounts.activate(kb, "claude", second)   # same provider, model and masked key hint
+    elif change == "model":
+        kb.execute("UPDATE maintenance_state SET cards_model = 'claude-code:claude-sonnet-5-5'")
+    elif change == "read":
+        read = cards_fill._model_pages
+
+        def remove(*args):
+            pages = read(*args)
+            accounts.remove(kb, "claude", first)
+            return pages
+
+        monkeypatch.setattr(cards_fill, "_model_pages", remove)
+    elif change == "setup":
+        resolve = cards_fill.model
+
+        def switch(conn):
+            accounts.activate(kb, "claude", second)
+            generate = resolve(conn)
+            accounts.activate(kb, "claude", first)
+            return generate
+
+        monkeypatch.setattr(cards_fill, "model", switch)
+    response = client.post(URL, json={"cards": ids, "ask": True, "plan": plan})
+    if change == "paused":
+        job = response.json()["job"]
+        params = kb.execute("SELECT params FROM doc_job WHERE id = %s", (job["id"],)).fetchone()[0]
+        assert all(value not in json.dumps(params) for value in (first, "fixture-first", "Agreed"))
+        doc_jobs.stop(kb, job["id"])
+        accounts.activate(kb, "claude", second)
+        doc_jobs.resume(kb, job["id"], agent=PERSON)
+        assert tick(client.app)
+        assert doc_jobs.view(kb)[0]["failed"] == 1 and not asked
+    elif change in ("same", "setup"):
+        assert response.status_code == 200
+        assert asked == [("claude-code", "claude-opus-5-5", _prompt("Agreed"), True)]
+    else:
+        assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+        assert not asked
 
 
 @pytest.mark.parametrize("change", ["missing", "replacement"])

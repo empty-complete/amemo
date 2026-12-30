@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -487,6 +488,27 @@ ASK = ("Read the available text from the first two pages and last page of one do
 ASK_CARDS = 40                  # карточек одного нажатия
 FILL = "fill"
 
+# Only local configuration. Preview neither probes a client nor reads a key. The system sign-in has no account ID.
+_CONNECTION = ("(SELECT jsonb_build_array(linker, cards_model, "
+               "(SELECT jsonb_object_agg(provider, id) FROM keeper_account WHERE active)) "
+               "FROM maintenance_state WHERE id = 1)")
+
+
+def _binding(connection) -> str:
+    """Bind the same background role as model(), including the active account that supplies its credentials."""
+    from .maintenance import runner
+
+    linker, cards_model, accounts = connection
+    override = os.environ.get(runner.ENV["linker"], "").strip()
+    profile = override or linker or ""
+    client = profile.partition(":")[0]
+    provider = {"claude-code": "claude", "codex": "openai", "codex-api": "openai"}.get(client)
+    if client == "opencode" and (profile.startswith("opencode:openai/") or
+                                 (cards_model or "").startswith("opencode:openai/")):
+        provider = "openai"
+    chosen = [bool(override), profile, cards_model, (accounts or {}).get(provider)]
+    return hashlib.sha256(json.dumps(chosen).encode()).hexdigest()
+
 
 def _asked(reply: str) -> dict:
     """Ответ модели → поля bib: только переменные CSL, очищенные как ответ сети; type — только названный."""
@@ -522,7 +544,7 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
             # Pin the actual saved text, not just its page numbers. last is only for rechecking one older PDF.
             "ARRAY(SELECT page::text || ':' || encode(sha256(convert_to(text, 'UTF8')), 'hex') "
             "FROM object_text WHERE digest = v.digest AND page > 0 AND page IN (1, 2, bounds.n) "
-            "AND (bounds.n IS NULL OR page <= bounds.n) ORDER BY page) "
+            "AND (bounds.n IS NULL OR page <= bounds.n) ORDER BY page), " + _CONNECTION + " "
             "FROM atom a JOIN atom_current r ON r.atom_id = a.id "
             "JOIN LATERAL (SELECT f.object_id, f.object_version FROM source f JOIN object o ON o.id = f.object_id "
             "WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND o.kind = 'file' ORDER BY f.position LIMIT 1) s "
@@ -551,10 +573,10 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, j
              "visible": list(visible), "job": job, "sent": sent,
              "write": list(effective(modes, modes, None, service=True))}).fetchall()
     return [{"card": str(card), "crystal": str(crystal), "object": str(oid), "version": n, "digest": digest,
-             "epoch": epoch, "grant": grant.isoformat() if grant else None,
+             "epoch": epoch, "grant": grant.isoformat() if grant else None, "connection": _binding(connection),
              "reading": {"saved": top is not None or read, "cached": top is not None, "total": total,
                          "later": bool(not total and top and top > 2), "covers": covers}}
-            for card, crystal, oid, n, digest, grant, total, read, top, covers in rows]
+            for card, crystal, oid, n, digest, grant, total, read, top, covers, connection in rows]
 
 
 def _local_pdf(conn, store, source: dict) -> Path | None:
@@ -666,8 +688,16 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
     if any(private.marked(p) for p in pages) or private.marked("".join(p.strip() for p in pages)):
         raise Refused("private_mark", 409)
     prompt = ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        raise Refused("fill_changed", 409)
     if pages and generate is None:
-        generate = model(conn)
+        # _agents and accounts.effective read separately. Resolve both from the same confirmed configuration,
+        # including a switch away and back during setup. The transaction ends before the last authorization read.
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            if _binding(conn.execute("SELECT " + _CONNECTION).fetchone()[0]) != source["connection"]:
+                raise Refused("fill_changed", 409)
+            generate = model(conn)
     # Finish any slow local reads and model setup before the last check of the card and the owner's rights.
     expected = {k: v for k, v in source.items() if k not in ("pdf", "last")}
     if _uses_pdf(conn, store, source) != source["pdf"] \
@@ -676,8 +706,6 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
     if not pages:
         return {"written": [], "proposal": None}
     # The statement above is the final authorization snapshot. A later revocation cannot recall a dispatched prompt.
-    if conn.info.transaction_status != TransactionStatus.IDLE:
-        raise Refused("fill_changed", 409)
     try:
         fields = _asked(generate(prompt))
     except Exception:                                   # noqa: BLE001 — a client diagnostic can echo the prompt
@@ -710,8 +738,6 @@ def _apply_answer(conn, store, atom_id, fields: dict, *, agent: str) -> dict:
 
 def model(conn):
     """generate(prompt) Каталиста, которого человек подключил в настройках (связующий); не подключён — отказ."""
-    import os
-
     from .agents import accounts, chat
     from .catalyst import spending
     from .maintenance import runs
