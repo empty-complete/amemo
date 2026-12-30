@@ -29,10 +29,13 @@
 .people__page {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--s-xs);
 }
 .people__page p {
   margin: 0;
+}
+.people__page > .uifield {
+  margin-top: var(--s-2xs);
 }
 /* The menu beside this button keeps it out of the rule for a single window action. */
 .modal__foot > .people__merge {

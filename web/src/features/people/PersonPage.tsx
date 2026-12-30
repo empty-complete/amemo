@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
+import { Field } from "../../ui/Field";
 import { dayText } from "../../ui/format";
 import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
@@ -65,36 +66,32 @@ function Label({ page }: { page: Page }) {
     }
   };
   return (
-    <label className="people__label">
-      <span>{t("people.my_name")}</span>
-      <input
-        className="fld"
-        maxLength={80}
-        value={text ?? page.label ?? ""}
-        aria-invalid={error ? true : undefined}
-        onChange={(e) => {
-          setError("");
-          setText(e.target.value);
-        }}
-        onBlur={() => void save()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void save();
-          }
-          if (e.key === "Escape" && text !== null) {
-            e.preventDefault();
-            e.stopPropagation();
-            setText(null);
-          }
-        }}
-      />
-      {error && (
-        <span className="fielderr" role="alert">
-          {error}
-        </span>
+    <Field label={t("people.my_name")} wrong={error ? { text: error, quiet: true } : null}>
+      {(input) => (
+        <input
+          {...input}
+          className="fld"
+          maxLength={80}
+          value={text ?? page.label ?? ""}
+          onChange={(e) => {
+            setError("");
+            setText(e.target.value);
+          }}
+          onBlur={() => void save()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void save();
+            }
+            if (e.key === "Escape" && text !== null) {
+              e.preventDefault();
+              e.stopPropagation();
+              setText(null);
+            }
+          }}
+        />
       )}
-    </label>
+    </Field>
   );
 }
 

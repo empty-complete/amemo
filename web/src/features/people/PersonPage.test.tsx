@@ -46,6 +46,21 @@ test("the page lists shared crystals and lets a person hide and restore a contac
   expect(await screen.findByRole("button", { name: "Ещё" })).toBeInTheDocument();
 });
 
+test("a failed save on blur describes the name field and leaves focus where it went", async () => {
+  const user = userEvent.setup();
+  server.use(http.patch("*/api/v1/people/:who", () => HttpResponse.error()));
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(SECOND));
+  const field = await screen.findByRole("textbox", { name: ru.people.my_name });
+  await user.type(field, "Аня");
+  await user.tab();
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.people.failed);
+  expect(field).toHaveAccessibleName(ru.people.my_name);
+  expect(field).toHaveAccessibleDescription(ru.people.failed);
+  expect(field).toHaveValue("Аня");
+  expect(field).not.toHaveFocus();
+});
+
 test("a person opened again: the focus is on the window with their name, not in «Имя у меня»", async () => {
   await renderWithApp(<PersonPage />);
   const named = { name: "Анна Петрова (2)" };
