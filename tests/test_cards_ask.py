@@ -197,6 +197,61 @@ def _document(kb, store, version):
     return str(cards_fill.from_file(kb, store, version.object_id, version.n, agent=PERSON))
 
 
+def test_fill_request_contract_matches_the_service_and_walkthrough(start, kb, store, tmp_path, monkeypatch):
+    # The walkthrough replays the same requests, substituting its own IDs and opaque preview markers.
+    table = Path(__file__).resolve().parents[1] / "web/src/test/documents-fill.json"
+    schema = contract.operation("/documents/fill", "post")["requestBody"]["content"]["application/json"]["schema"]
+    assert all(branch["additionalProperties"] is False for branch in schema["oneOf"])
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    a = _document(kb, store, _text(kb, store, tmp_path / "a.txt", "Paper A"))
+    b = _document(kb, store, _text(kb, store, tmp_path / "b.txt", "Paper B"))
+    x = str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON))
+    tokens = {"$a": a, "$A": a.upper(), "$b": b, "$x": x, "$max": [a] * 40, "$over": [a] * 41}
+
+    def expand(value):
+        if isinstance(value, dict):
+            return {k: expand(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [expand(v) for v in value]
+        return tokens.get(value, value)
+
+    client = start(person=True)
+    for case in json.loads(table.read_text(encoding="utf-8")):
+        if "raw" in case:
+            data = case["raw"]
+        else:
+            body = expand(case["body"])
+            if case["status"] in (400, 422):
+                with pytest.raises(AssertionError):
+                    contract.check_request(body, "/documents/fill", "post")
+            else:  # Stale and empty plans are valid requests, rejected only at execution.
+                contract.check_request(body, "/documents/fill", "post")
+            data = json.dumps(body)
+        asked.clear()
+        reply = client.post(URL, content=data, headers={"content-type": "application/json"})
+        assert reply.status_code == case["status"], case
+        result = contract.check(reply, "/documents/fill", "post")
+        if "code" in case:
+            assert result["code"] == case["code"] and not asked, case
+        elif "files" in case:
+            expected = {"files": case["files"]}
+            if "plan" in case:
+                assert result["plan"], case
+                expected["plan"] = tokens.setdefault(case["plan"], result["plan"])
+            assert result == expected and not asked, case
+        elif "job" in case:
+            job = result["job"]
+            assert (job["kind"], job["total"]) == ("fill", case["job"]) and not asked, case
+            assert doc_jobs.tick(kb, SimpleNamespace(store=store, agent=PERSON), budget=5)
+            assert doc_jobs._row(kb, job["id"])["state"] == "done"
+            assert asked == [_prompt("Paper A"), _prompt("Paper B")][:case["job"]], case
+        else:
+            assert case["done"] and result == {"written": [], "proposal": None}, case
+            assert asked == [_prompt("Paper A")], case
+
+
 def _reread(kb, digest, text, page=1):
     with kb.transaction():
         kb.execute("SELECT set_config('amemo.text_forget', 'on', true)")

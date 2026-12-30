@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 import { readLocale } from "../app/i18n";
 import { readTheme } from "../app/theme";
 import { appsPage, resetApps, row } from "../test/apps";
+import fillCases from "../test/documents-fill.json";
 import { agentName, writerLine } from "../ui/format";
 import { readEffectsChoice } from "../ui/motion/effects";
 import { resetConnections } from "./connections";
@@ -394,6 +395,74 @@ test("a snapshot and file permissions are visible on the next read", async () =>
   await call(`${file}/forget-text`, {});
   expect(await call(`${version}/text`)).toEqual({ pages: [] });
   expect(await call("documents/find", { paths: ["D:\\Документы"] })).toMatchObject({ found: 1 });
+});
+
+test("the walkthrough accepts the same fill requests as the personal service", async () => {
+  prepareShow("sample");
+  async function add(name: string) {
+    const response = await fetch(`${location.origin}/api/v1/documents/add?name=${name}.txt&source=drop`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: `Paper ${name}`,
+    });
+    const { added } = (await response.json()) as S["DocumentAdded"];
+    return added[0]?.card;
+  }
+  const a = await add("A");
+  const b = await add("B");
+  const x = (await call<S["DocumentAdded"]>("documents/add", { identifier: "10.1234/absent" })).cards?.[0];
+  if (!a || !b || !x) throw new Error("Missing sample cards");
+  const tokens = new Map<string, string | string[]>([
+    ["$a", a],
+    ["$A", a.toUpperCase()],
+    ["$b", b],
+    ["$x", x],
+    ["$max", Array(40).fill(a)],
+    ["$over", Array(41).fill(a)],
+  ]);
+  function expand(_key: string, value: unknown) {
+    if (typeof value !== "string") return value;
+    return tokens.get(value) ?? value;
+  }
+  const contents = () => JSON.stringify([db.views[`atm:${a}`], db.views[`atm:${b}`]]);
+  const cases: {
+    raw?: string;
+    body?: unknown;
+    status: number;
+    code?: string;
+    files?: number;
+    plan?: string;
+    job?: number;
+    done?: boolean;
+  }[] = fillCases;
+  for (const item of cases) {
+    const before = contents();
+    const body = item.raw ?? JSON.stringify(item.body, expand);
+    const response = await fetch(`${location.origin}/api/v1/documents/fill`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    const context = JSON.stringify(item);
+    expect(response.status, context).toBe(item.status);
+    const result = await response.json();
+    if (item.code) {
+      expect(result, context).toMatchObject({ status: item.status, code: item.code });
+    } else if (item.plan) {
+      expect(result.plan, context).toEqual(expect.any(String));
+      expect(result.plan, context).toBeTruthy();
+      if (!tokens.has(item.plan)) tokens.set(item.plan, result.plan);
+      expect(result, context).toEqual({ files: item.files, plan: tokens.get(item.plan) });
+    } else if (item.files !== undefined) {
+      expect(result, context).toEqual({ files: item.files });
+    } else if (item.job) {
+      expect(result, context).toMatchObject({ job: { kind: "fill", total: item.job } });
+    } else {
+      expect(item.done, context).toBe(true);
+      expect(result, context).toEqual({ written: expect.any(Array), proposal: null });
+    }
+    if (!item.done && !item.job) expect(contents(), context).toBe(before);
+  }
 });
 
 test("a file becomes a card, takes missing fields and exports only the chosen document", async () => {
